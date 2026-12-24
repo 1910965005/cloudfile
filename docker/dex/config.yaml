@@ -1,0 +1,22 @@
+# Development-only OIDC provider. Never use these credentials outside local dev.
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: cloudfile-web
+    name: cloudfile Web
+    secret: cloudfile-web-dev-secret
+    redirectURIs:
+      - http://127.0.0.1:5173/auth/callback
+      - http://localhost:5173/auth/callback
+staticPasswords:
+  - email: admin@cloudfile.local
+    # bcrypt hash of "password"; development login only.
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: admin
+    userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"

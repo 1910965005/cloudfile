@@ -4,7 +4,46 @@
 
 ## 当前阶段
 
-架构设计已确定技术选型，进入阶段 0 工程骨架与兼容性验证。当前架构版本：**v0.4**。
+架构设计已确定技术选型，阶段 0 已完成工程骨架、容器化开发环境、OpenAPI 契约、PostgreSQL 任务表与 RustFS 兼容性验证。当前架构版本：**v0.4**。
+
+## 容器化开发
+
+开发、构建、测试和运行全部在容器内完成，不在宿主机安装 Rust、Node.js、PostgreSQL 或 RustFS。需要 Docker Engine 与 Docker Compose v2。
+
+```bash
+# 首次构建工具镜像并启动依赖：PostgreSQL、RustFS、Dex
+make tools
+make up
+
+# 运行完整开发栈（API + Web + 依赖）
+make api          # http://127.0.0.1:5173 ，API 在 http://127.0.0.1:8080
+
+# 常用质量检查
+make rust-fmt
+make rust-lint
+make rust-test
+make rust-compat  # RustFS 兼容性套件（需先 make up）
+make contract-check
+make web-build
+make web-test
+
+# 停止；make clean 会连同数据卷一起删除
+make down
+```
+
+如果当前用户没有 Docker 权限，可覆盖 Compose 命令，例如：`make up COMPOSE="sudo docker compose"`。
+
+Compose 默认提供以下开发服务：
+
+| 服务 | 地址 | 说明 |
+| --- | --- | --- |
+| `postgres` | `127.0.0.1:5432` | PostgreSQL 18.6，用户/密码/库名均为 `cloudfile` |
+| `rustfs` | `127.0.0.1:9000`（控制台 `9001`） | 固定版本 `rustfs/rustfs:1.1.0` |
+| `dex` | `http://127.0.0.1:5556/dex` | 开发用 OIDC，测试账号 `admin@cloudfile.local` / `password` |
+| `api` | `http://127.0.0.1:8080` | `api` 与 `web-dev` 位于 `app` profile，由 `make api` 启动 |
+| `web-dev` | `http://127.0.0.1:5173` | Vite 开发服务器，`/api`、`/readyz` 代理到 `api` |
+
+所有数据、Cargo 缓存和 pnpm 缓存均保存在 Docker 命名卷中。`.env.example` 仅记录容器内使用的环境变量名，Compose 已内置开发默认值。API 的 `/readyz` 会同时检查 PostgreSQL 与 RustFS 对象存储的连通性。
 
 ## 核心方向
 
@@ -26,11 +65,13 @@
 - 契约：utoipa 生成并提交 OpenAPI，前端生成 TypeScript 客户端。
 - 前端：React + TypeScript + Vite + pnpm，TanStack Query / Router，独立 `upload-core` 包。
 - Worker / CLI：Rust；桌面端后续用 Tauri 2 复用 SPA。
+- 工程：`crates/cloudfile`（API、迁移、任务队列）与 `crates/cloudfile-storage`（S3 适配与 RustFS 兼容性套件）；`web/` 为 React SPA。
 
 ## 文档
 
 - [架构设计（当前 v0.4）](docs/architecture.md)：总体架构、身份与空间模型、上传下载体系、预览缩略图、数据模型、任务生命周期、技术选型与演进路线。
 - [决策记录（v0.4）](docs/decisions.md)：D1-D10、O1-O8、T1-T8 决策、缩略图存储分析、方案对比与参考资料。
+- [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
 
 ## 架构版本
 

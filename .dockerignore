@@ -1,0 +1,14 @@
+.git
+.github
+target
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+*.log
+.env
+.env.*
+!.env.example
+data
+uploads

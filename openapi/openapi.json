@@ -1,0 +1,164 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cloudfile API",
+    "description": "API-first cloud drive built on PostgreSQL and S3-compatible object storage.",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/system/info": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Return service metadata and the current process instance ID.",
+        "operationId": "systemInfo",
+        "responses": {
+          "200": {
+            "description": "Service metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Health check endpoint.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Service is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Readiness check, including PostgreSQL and object storage probes.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Service, PostgreSQL and object storage are ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL or object storage is unavailable or not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "description": "Liveness response for the API process.",
+        "required": [
+          "status",
+          "service",
+          "version"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "Service name."
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok` when the process is able to serve requests."
+          },
+          "version": {
+            "type": "string",
+            "description": "Build version of the running binary."
+          }
+        }
+      },
+      "ReadinessResponse": {
+        "type": "object",
+        "description": "Readiness response including the PostgreSQL and object storage checks.",
+        "required": [
+          "status",
+          "database",
+          "storage"
+        ],
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "`ok`, `unavailable` or `not_configured`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`ready` or `not_ready`."
+          },
+          "storage": {
+            "type": "string",
+            "description": "`ok`, `unavailable` or `not_configured`."
+          }
+        }
+      },
+      "SystemInfoResponse": {
+        "type": "object",
+        "description": "Basic service metadata used by clients and diagnostics.",
+        "required": [
+          "name",
+          "version",
+          "apiVersion",
+          "instanceId"
+        ],
+        "properties": {
+          "apiVersion": {
+            "type": "string",
+            "description": "Public API major version."
+          },
+          "instanceId": {
+            "type": "string",
+            "description": "UUIDv7 identifier of this process instance."
+          },
+          "name": {
+            "type": "string",
+            "description": "Service name."
+          },
+          "version": {
+            "type": "string",
+            "description": "Build version of the running binary."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  DATABASE_URL: postgres://cloudfile:cloudfile@127.0.0.1:5432/cloudfile?sslmode=disable
+  CLOUDFILE_S3_ENDPOINT: http://127.0.0.1:9000
+  CLOUDFILE_S3_REGION: us-east-1
+  CLOUDFILE_S3_BUCKET: cloudfile-test
+  CLOUDFILE_S3_ACCESS_KEY_ID: cloudfile-dev
+  CLOUDFILE_S3_SECRET_ACCESS_KEY: cloudfile-dev-secret-0123456789
+  CLOUDFILE_S3_FORCE_PATH_STYLE: "true"
+  AWS_EC2_METADATA_DISABLED: "true"
+
+jobs:
+  backend:
+    name: Rust workspace + integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: cloudfile
+          POSTGRES_PASSWORD: cloudfile
+          POSTGRES_DB: cloudfile
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cloudfile -d cloudfile"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      rustfs:
+        image: rustfs/rustfs:1.1.0
+        env:
+          RUSTFS_ACCESS_KEY: cloudfile-dev
+          RUSTFS_SECRET_KEY: cloudfile-dev-secret-0123456789
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_CONSOLE_ENABLE: "false"
+          RUSTFS_CORS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+          RUSTFS_OBS_LOGGER_LEVEL: error
+        ports:
+          - 9000:9000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-rust
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit and database tests
+        run: cargo test --workspace --all-targets
+      - name: Wait for RustFS
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9000/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "RustFS did not become healthy" >&2
+          exit 1
+      - name: RustFS compatibility suite
+        run: cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture
+
+  contract-and-web:
+    name: OpenAPI contract + Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-contract
+          save-if: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Check committed OpenAPI contract
+        run: |
+          cargo run -q -p cloudfile -- openapi --output /tmp/openapi.json
+          diff -u openapi/openapi.json /tmp/openapi.json
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: Check generated TypeScript schema
+        working-directory: web
+        run: |
+          pnpm generate:api
+          git diff --exit-code -- src/api/schema.d.ts
+      - name: Web tests
+        working-directory: web
+        run: pnpm test
+      - name: Web build
+        working-directory: web
+        run: pnpm build

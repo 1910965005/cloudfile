@@ -1,0 +1,15 @@
+#![forbid(unsafe_code)]
+
+//! cloudfile backend library.
+//!
+//! The crate starts as a modular monolith. HTTP routes, domain policies and
+//! storage adapters will be added as separate modules while keeping the
+//! binary layout (`api`, `worker`, `cli`) stable.
+
+pub mod db;
+pub mod http;
+pub mod openapi;
+pub mod state;
+pub mod task;
+
+pub use http::router;

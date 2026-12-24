@@ -1,0 +1,107 @@
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use cloudfile::{openapi, router, state::AppState};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+#[tokio::test]
+async fn healthz_returns_service_status() {
+    let response = router(AppState::new())
+        .oneshot(
+            Request::builder()
+                .uri("/healthz")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+
+    assert_eq!(json["status"], "ok");
+    assert_eq!(json["service"], "cloudfile");
+    assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
+}
+
+#[tokio::test]
+async fn system_info_returns_uuid_v7_instance_id() {
+    let response = router(AppState::new())
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/info")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+
+    assert_eq!(json["name"], "cloudfile");
+    assert_eq!(json["apiVersion"], "v1");
+
+    let instance_id = json["instanceId"]
+        .as_str()
+        .expect("instanceId is a string")
+        .parse::<uuid::Uuid>()
+        .expect("instanceId is a UUID");
+    assert_eq!(instance_id.get_version_num(), 7);
+}
+
+#[tokio::test]
+async fn readiness_without_database_is_service_unavailable() {
+    let response = router(AppState::new())
+        .oneshot(
+            Request::builder()
+                .uri("/readyz")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+    assert_eq!(json["status"], "not_ready");
+    assert_eq!(json["database"], "not_configured");
+    assert_eq!(json["storage"], "not_configured");
+}
+
+#[test]
+fn openapi_contract_contains_system_endpoints() {
+    let spec = serde_json::to_value(openapi::openapi_spec()).expect("spec serializes");
+
+    assert!(
+        spec["openapi"]
+            .as_str()
+            .is_some_and(|version| version.starts_with("3.1"))
+    );
+    assert!(spec["paths"]["/healthz"]["get"].is_object());
+    assert!(spec["paths"]["/readyz"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/system/info"]["get"].is_object());
+}

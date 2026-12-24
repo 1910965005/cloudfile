@@ -19,7 +19,8 @@ logs/
 tmp/
 temp/
 
-# 依赖与构建产物（技术栈确定后补充）
+# 依赖与构建产物
+target/
 node_modules/
 dist/
 build/
