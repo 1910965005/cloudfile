@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    preview::{self, PreviewError},
     quota,
     spaces::{self, SpaceRole},
     task::{self, NewTask},
@@ -40,6 +41,24 @@ impl From<spaces::SpaceError> for MetadataError {
             spaces::SpaceError::NotFound => Self::NotFound,
             spaces::SpaceError::Forbidden => Self::Forbidden,
             spaces::SpaceError::Conflict(message) => Self::Conflict(message),
+        }
+    }
+}
+
+impl From<PreviewError> for MetadataError {
+    fn from(error: PreviewError) -> Self {
+        match error {
+            PreviewError::Database(error) => Self::Database(error),
+            PreviewError::Storage(_) => Self::Database(sqlx::Error::Protocol(
+                "storage is not available in metadata transactions".to_owned(),
+            )),
+            PreviewError::Metadata(error) => error,
+            PreviewError::Validation(message) => Self::Validation(message),
+            PreviewError::NotFound => Self::NotFound,
+            PreviewError::Unsupported => {
+                Self::Validation("preview is not supported for this file".to_owned())
+            }
+            PreviewError::NotReady => Self::Conflict("preview is not ready".to_owned()),
         }
     }
 }
@@ -1105,6 +1124,7 @@ pub async fn delete_file(
                     .idempotency_key(format!("file.cleanup.{blob_id}")),
                 )
                 .await?;
+                preview::mark_blob_previews_stale(&mut tx, tenant_id, blob_id).await?;
             }
         }
     }

@@ -3,6 +3,7 @@ pub mod download;
 pub mod error;
 pub mod metadata;
 pub mod ops;
+pub mod preview;
 pub mod session;
 pub mod spaces;
 pub mod system;
@@ -133,6 +134,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/files/{file_id}/content",
             get(download::download_file_content),
+        )
+        .route(
+            "/api/v1/files/{file_id}/preview/{variant}",
+            get(preview::get_file_preview),
+        )
+        .route(
+            "/api/v1/files/{file_id}/preview/{variant}/status",
+            get(preview::get_file_preview_status),
         )
         .route(
             "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",

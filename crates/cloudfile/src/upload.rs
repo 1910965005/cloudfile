@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     audit::{self, AuditEntry},
     metadata::{self, File, MetadataError},
+    preview::{self, PreviewError},
     task::{self, NewTask},
 };
 use cloudfile_storage::{
@@ -151,6 +152,22 @@ impl From<MetadataError> for UploadError {
             MetadataError::NotFound => Self::NotFound,
             MetadataError::Forbidden => Self::Forbidden,
             MetadataError::Conflict(message) => Self::Conflict(message),
+        }
+    }
+}
+
+impl From<PreviewError> for UploadError {
+    fn from(error: PreviewError) -> Self {
+        match error {
+            PreviewError::Database(error) => Self::Database(error),
+            PreviewError::Storage(error) => Self::Storage(error),
+            PreviewError::Metadata(error) => Self::Metadata(error),
+            PreviewError::Validation(message) => Self::Validation(message),
+            PreviewError::NotFound => Self::NotFound,
+            PreviewError::Unsupported => {
+                Self::Validation("preview is not supported for this file".to_owned())
+            }
+            PreviewError::NotReady => Self::Conflict("preview is not ready".to_owned()),
         }
     }
 }
@@ -1467,6 +1484,14 @@ pub async fn complete_upload(
                 "sizeBytes": committed.size_bytes,
                 "strategy": committed.strategy,
             })),
+    )
+    .await?;
+    preview::enqueue_for_upload(
+        &mut tx,
+        committed.tenant_id,
+        committed.blob_id,
+        committed.content_type.as_deref(),
+        &committed.name,
     )
     .await?;
     tx.commit().await?;

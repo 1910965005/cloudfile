@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::{
     download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
-    spaces::SpaceError, upload::UploadError,
+    preview::PreviewError, spaces::SpaceError, upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -222,6 +222,43 @@ impl From<DownloadError> for ApiError {
                 StatusCode::RANGE_NOT_SATISFIABLE,
                 "range_not_satisfiable",
                 "requested range is not satisfiable",
+            ),
+        }
+    }
+}
+
+impl From<PreviewError> for ApiError {
+    fn from(error: PreviewError) -> Self {
+        match error {
+            PreviewError::Database(error) => {
+                tracing::error!(error = %error, "preview database operation failed");
+                Self::internal("internal server error")
+            }
+            PreviewError::Storage(error) => {
+                tracing::warn!(error = %error, "preview storage operation failed");
+                match error {
+                    cloudfile_storage::StorageError::NotFound(_) => {
+                        Self::not_found("preview content not found")
+                    }
+                    cloudfile_storage::StorageError::InvalidConfig(message) => {
+                        tracing::error!(error = %message, "storage configuration is invalid");
+                        Self::internal("storage is not configured correctly")
+                    }
+                    _ => Self::bad_gateway("object storage request failed"),
+                }
+            }
+            PreviewError::Metadata(error) => Self::from(error),
+            PreviewError::Validation(message) => Self::bad_request(message),
+            PreviewError::NotFound => Self::not_found("resource not found"),
+            PreviewError::Unsupported => Self::new(
+                StatusCode::NOT_FOUND,
+                "preview_unavailable",
+                "preview is not available for this file",
+            ),
+            PreviewError::NotReady => Self::new(
+                StatusCode::NOT_FOUND,
+                "preview_not_ready",
+                "preview is still being generated",
             ),
         }
     }

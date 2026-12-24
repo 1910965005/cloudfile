@@ -14,6 +14,7 @@ use crate::http::{
         RenameRequest, SetGrantRequest,
     },
     ops::{DeadTaskDto, OpsSummaryResponse, TaskStatusCounts},
+    preview::{PreviewStatusDto, PreviewStatusQuery},
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
     upload::{
@@ -83,6 +84,8 @@ use crate::http::{
         crate::http::download::download_file,
         crate::http::download::download_file_content,
         crate::http::ops::get_ops_summary,
+        crate::http::preview::get_file_preview,
+        crate::http::preview::get_file_preview_status,
     ),
     components(schemas(
         HealthResponse,
@@ -127,6 +130,8 @@ use crate::http::{
         TaskStatusCounts,
         DeadTaskDto,
         OpsSummaryResponse,
+        PreviewStatusQuery,
+        PreviewStatusDto,
     ))
 )]
 pub struct ApiDoc;

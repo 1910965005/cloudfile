@@ -755,6 +755,144 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/preview/{variant}": {
+      "get": {
+        "tags": [
+          "previews"
+        ],
+        "summary": "Return a ready preview/thumbnail image. Missing or not-yet-generated\npreviews return 404 with a stable error code while status polling or an\nupload-triggered task completes.",
+        "operationId": "getFilePreview",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "File ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "Preview variant: sm or md",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview image bytes",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File not found, unsupported or preview not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/preview/{variant}/status": {
+      "get": {
+        "tags": [
+          "previews"
+        ],
+        "summary": "Return preview generation status, enqueueing the requested variant on\ndemand when its metadata row does not exist yet.",
+        "operationId": "getFilePreviewStatus",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "File ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "Preview variant: sm or md",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "retry",
+            "in": "query",
+            "description": "Reset failed/stale preview to pending",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File not found or preview unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/folders/{folder_id}": {
       "get": {
         "tags": [
@@ -3156,6 +3294,76 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "PreviewStatusDto": {
+        "type": "object",
+        "required": [
+          "fileId",
+          "variant",
+          "status",
+          "updatedAt"
+        ],
+        "properties": {
+          "byteLength": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "variant": {
+            "type": "string"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PreviewStatusQuery": {
+        "type": "object",
+        "properties": {
+          "retry": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Retry a failed or stale preview by resetting it to pending."
           }
         }
       },

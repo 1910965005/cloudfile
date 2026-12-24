@@ -14,6 +14,7 @@ pub mod identity;
 pub mod metadata;
 pub mod oidc;
 pub mod openapi;
+pub mod preview;
 pub mod quota;
 pub mod spaces;
 pub mod state;
