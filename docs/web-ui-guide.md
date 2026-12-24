@@ -1,0 +1,541 @@
+# Web 界面需求与开发指南（v0.6）
+
+| 项目 | 内容 |
+| --- | --- |
+| 文档状态 | v0.6 需求与开发指导基线 |
+| 日期 | 2026-12-24 |
+| 对应架构 | [架构设计 v0.6](architecture.md) |
+| 对应决策 | [决策记录 v0.6](decisions.md)（W1-W8） |
+| 任务规划 | [当前状态与任务规划 v0.6](roadmap.md) |
+| 当前实现基线 | 标签 `stage7-preview`：预览首期已完成，Web 仍为过渡形态 |
+| 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
+
+## 1. 目标与设计原则
+
+### 1.1 产品目标
+
+Web 端从当前的「单页功能展示 + 工作区卡片」升级为 Nextcloud 式一站式 Web 管理体验：
+
+- 未登录状态有独立的登录页。
+- 登录后默认进入文件主界面 `/files`。
+- 主界面采用统一应用壳（左侧全局导航 + 顶部上下文栏 + 主工作区 + 浮层）。
+- 文件、设置、管理后台通过路由分区，而不是堆叠在一个长页面。
+- 日常操作符合网盘直觉：浏览、搜索、上传、下载、预览、重命名、移动、删除。
+- 管理员可在独立管理面板查看任务队列、死信、上传会话、应急模式，并预留配额/用户/审计扩展位。
+- 视觉主题模块化：必须支持浅色/深色/自动；默认主题为 **Windows Fluent**，并预留 Google Material 3、Apple HIG 主题包扩展能力。
+
+### 1.2 参考产品
+
+- **整体应用壳**：Nextcloud / ownCloud（应用导航 + 文件应用 + 独立设置/管理后台）。
+- **视觉与空间感**：Proton Drive（简洁、克制、留白、详情面板与预览层次）。
+- **文件管理交互**：Microsoft OneDrive（顶部命令栏、列表/网格、详细信息、操作菜单、响应式）。
+- **可扩展信息密度与目录体验**：Synology File Station、File Browser、Immich（媒体网格/灯箱）。
+
+外部参考链接：
+
+- [Nextcloud Files](https://nextcloud.com/files/) / [Nextcloud Demo](https://try.nextcloud.com/)
+- [Google Drive](https://drive.google.com/) / [Microsoft OneDrive](https://onedrive.live.com/) / [Proton Drive](https://drive.proton.me/)
+- [Synology DSM Online Demo](https://demo.synology.com/en-global/dsm)
+- [Immich Demo](https://demo.immich.app/)
+
+### 1.3 设计原则
+
+1. **API 优先**：前端不臆造服务端能力；后端未提供的能力明确标记为预留/禁用，不放置无实际作用的假按钮。
+2. **稳定身份与可读路径分离**：路由使用空间/文件夹稳定 ID，面包屑展示真实目录名称。
+3. **角色感知界面**：按空间角色（viewer/editor/admin/owner）和平台管理员身份显示/禁用操作。
+4. **一致的应用壳**：页面切换保持导航、主题、用户菜单稳定，不整页刷新。
+5. **模块化主题**：组件只消费语义 Token；主题/模式切换不修改业务组件逻辑。
+6. **渐进迁移**：保留已有上传/下载/预览能力，先完成路由与壳，再逐步升级组件和交互，避免一次性重写造成回归。
+7. **可访问性与性能**：键盘可达、焦点可见、对比度达标；玻璃/模糊效果仅用于有限层级并提供降级。
+
+## 2. 当前 Web 基线
+
+- 已存在功能：登录面板、空间选择、目录浏览、新建文件夹、上传队列（单次/分片、中转/直传、重试、取消、续传）、图片缩略图（`sm`）、`md` 预览弹窗、下载。
+- 当前结构：单页纵向排列 Hero / 登录 / 工作区 / 架构原则 / 路线图；无前端路由；无独立设置页、管理后台、文件详情抽屉、重命名/移动/删除 UI。
+- 当前技术：React + TypeScript strict + Vite + pnpm + TanStack Query + openapi-fetch + 手写 CSS；`upload-core` 位于 `web/src/upload-core`，尚无 React 依赖。
+- 迁移目标：在不破坏已有功能的前提下，按第 9 节阶段逐步引入 TanStack Router/Virtual、Tailwind + shadcn/Radix、主题 Token 系统与页面结构。
+
+## 3. 路由与 URL 设计（W1）
+
+### 3.1 路由表
+
+| 路由 | 页面 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| `/login` | 登录页 | 匿名 | 本地管理员/OIDC；支持 `?next=` 回跳 |
+| `/` | 重定向 | 任意 | 未登录 → `/login`；已登录 → `/files` |
+| `/files` | 文件入口重定向 | 登录用户 | 重定向到默认/最近空间根目录 `/files/space/{spaceId}` |
+| `/files/space/{spaceId}` | 空间根目录 | 空间 viewer+ | 显示空间根目录条目、面包屑与操作栏 |
+| `/files/space/{spaceId}/folder/{folderId}` | 文件夹内容 | 节点 viewer+ | 显示子目录内容与面包屑 |
+| `/settings` | 个人设置 | 登录用户 | 账户、API Token、上传偏好、外观主题 |
+| `/admin` | 管理后台入口 | 平台管理员 | 重定向到 `/admin/overview` |
+| `/admin/overview` | 运维总览 | 平台管理员 | 任务/上传/死信摘要 |
+| `/admin/tasks` | 任务与死信 | 平台管理员 | 依赖扩展任务查询/重放 API |
+| `/admin/uploads` | 上传会话监控 | 平台管理员 | 活跃/过期上传会话 |
+| `/admin/quota` | 配额管理 | 平台管理员 | 依赖配额管理 API |
+| `/admin/users` | 用户/团队管理 | 平台管理员 | 依赖管理 API |
+| `/admin/audit` | 审计日志 | 平台管理员 | 依赖审计查询 API |
+| `/admin/emergency` | 应急模式 | 平台管理员/本地管理员 | 复用现有应急模式 API |
+
+说明：
+
+- `/home` 不用于文件主界面，预留给未来工作台/概览页。
+- `/dav/...` 保留给未来 WebDAV 协议入口，不与 SPA 路由混用。
+- 生产部署（非 Vite 开发服务器）需配置 SPA fallback：`/files/*`、`/settings/*`、`/admin/*` 返回 `index.html`。
+
+### 3.2 规范 URL 规则
+
+- 规范路径**不带尾随斜杠**：`/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`。
+- 规范定位使用稳定 ID（`spaceId`、`folderId`），不使用目录名称作为主路由：
+  - 目录重命名/移动不会导致旧链接不可解析；
+  - 不需要后端做 URL 路径解析；
+  - 未来共享视图、回收站等虚拟集合也能沿用 ID 模型。
+- 目录名称通过面包屑展示。面包屑由当前 folder 的 `parent_id` 逐级获取（可缓存），或后续增加祖先路径 API。
+- 视图状态放入查询参数，不作为资源标识：
+  - `view=grid|list`
+  - `sort=name|size|updatedAt`
+  - `order=asc|desc`
+  - `q=...`（当前客户端过滤，后续接搜索 API）
+- 不使用 `?dir=/a/b` 作为规范路径；可读路径最多作为未来兼容别名或“复制路径”展示，不维护双份 canonical URL。
+- 失效处理：
+  - `spaceId`/`folderId` 不存在或无权限 → 展示清晰 404/无权限状态，提供返回 `/files` 操作；
+  - 文件夹被删除/移动后刷新旧 URL 时回到错误态，不静默跳到错误目录。
+
+### 3.3 WebDAV 边界
+
+未来 WebDAV 是独立协议入口，例如：
+
+```text
+/dav/spaces/{spaceId}/...
+/dav/files/{username}/...
+```
+
+- 不复用浏览器 `/files/...` 路由。
+- 使用独立认证（API Token / 应用专用密码），不复用浏览器 Cookie。
+- WebDAV 路径由协议层按目录名解析到真实 `folder_id`/`file_id`，再复用现有元数据、权限、上传、下载、审计领域逻辑。
+- 浏览器端采用稳定 ID 路由不会限制或阻碍 WebDAV。
+
+## 4. 应用壳与导航
+
+### 4.1 布局结构
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ 顶部栏：移动端菜单 | 面包屑/标题 | 搜索 | 上传/新建 | 视图 | 用户 │
+├──────────────┬───────────────────────────────────────────────┤
+│ 左侧导航      │                                               │
+│              │                                               │
+│ 文件          │             主工作区                          │
+│ 共享（预留）   │     文件列表/网格 / 设置 / 管理后台             │
+│ 回收站（预留） │                                               │
+│              │                                               │
+│ 空间列表      │                                               │
+│  个人空间     │                                               │
+│  团队空间     │                                               │
+│              │                                               │
+│ 设置          │                                               │
+│ 管理后台      │                                               │
+│              │                                               │
+│ 用户菜单底部栏 │  浮层：上传队列抽屉 / 文件详情抽屉 / 预览灯箱     │
+└──────────────┴───────────────────────────────────────────────┘
+```
+
+### 4.2 左侧导航
+
+- 品牌区 + 主导航（文件、共享、回收站）。
+- 空间列表：个人空间、团队空间；显示空间角色标签（owner/admin/editor/viewer）。
+- 当前空间/当前路由高亮。
+- 底部：设置、管理后台（仅平台管理员可见）、用户信息菜单。
+- 预留项（共享/回收站等）根据后端 API 完成度隐藏或显示“暂未开放”，避免假入口。
+- 移动端收起为抽屉，平板可折叠，桌面固定显示。
+
+### 4.3 顶部栏
+
+- 文件页：面包屑 + 搜索框 + 刷新 + 上传/新建文件夹 + 列表/网格切换。
+- 设置/管理页：页面标题 + 返回/面包屑 + 用户菜单。
+- 显示上传队列入口与实时进行中数量。
+- 用户菜单：当前身份/登录方式、设置、管理后台（管理员）、退出登录。
+
+### 4.4 权限与路由守卫
+
+- 未登录访问受保护页面 → `/login?next=<encoded>`，登录成功后安全跳回。
+- 平台管理员页面校验平台管理员身份；普通用户访问 `/admin/*` 显示 403/重定向 `/files`。
+- 空间/文件操作根据角色控制：
+  - viewer：只读，隐藏/禁用上传、新建文件夹、重命名、移动、删除；
+  - editor/admin/owner：可写；
+  - admin/owner：空间管理入口（后端能力具备时开放）。
+- API 返回 401/403/404 时给出统一错误态与重新登录/返回入口。
+
+## 5. 文件主界面需求（W3）
+
+设计基准：**Proton Drive 的视觉克制与空间感 + OneDrive 的文件管理操作结构**。
+
+### 5.1 页面组成
+
+1. 左侧空间/导航。
+2. 主区域顶部工具条：
+   - 面包屑（根目录 / 子目录）
+   - 搜索输入（本地过滤，后续接后端搜索）
+   - 新建文件夹
+   - 上传按钮
+   - 刷新
+   - 列表/网格视图切换
+   - 排序菜单
+3. 文件内容区域：列表视图或网格视图。
+4. 文件详情抽屉（右侧，可展开/保存偏好）。
+5. 上传队列抽屉（可折叠，右下或右侧浮动）。
+6. 预览灯箱（图片 `sm` 缩略图列表 + 点击后 `md` 全屏预览）。
+7. 确认对话框（删除等破坏性操作）、Toast 通知。
+
+### 5.2 列表视图
+
+每行展示：
+
+- 选择框（为批量操作预留）
+- 缩略图或文件类型图标
+- 名称（文件夹可点击进入）
+- 类型/大小
+- 修改时间
+- 操作菜单（预览/下载/重命名/移动到/删除；按能力与权限显示）
+
+交互：
+
+- 单击行/名称进入文件夹或选中；
+- 双击/回车打开预览或文件夹；
+- 右键/更多按钮打开上下文菜单；
+- 键盘上下移动与 Enter 打开（可访问性要求）。
+
+### 5.3 网格视图
+
+- 图片显示 `sm` 缩略图（等待状态显示骨架/占位），失败回退类型图标；
+- 文件夹显示文件夹卡片；
+- 卡片显示名称、大小/时间摘要；
+- 点击图片/预览按钮打开灯箱（`md` 按需生成）；
+- 响应式列数：桌面多列、平板减少、移动端 2 列或列表优先。
+
+### 5.4 上传体验
+
+- 拖拽文件/目录到主区域触发上传；页面显示拖拽覆盖提示。
+- 上传队列使用现有 `upload-core`：
+  - 单次/分片、中转/直传；
+  - 并发、重试、取消、进度；
+  - 刷新后续传（`ListParts` + 本地会话存储）；
+  - 完成后自动刷新当前目录。
+- 队列抽屉展示总进度、单文件状态/错误/重试/取消/移除，支持收起不阻塞浏览。
+- 选择上传目标为当前空间与当前文件夹；切换目录不会改变已入队任务的目标路径。
+
+### 5.5 预览与文件详情
+
+- 图片预览：
+  - 列表缩略图使用 `sm`；
+  - 点击「预览」打开灯箱并请求 `md`；
+  - 状态轮询：pending/generating 显示生成中，ready 显示图片，failed/stale 显示失败与重试（`status?retry=true`）；
+  - 支持上一张/下一张、下载、关闭（Esc）。
+- 文件详情抽屉：
+  - 名称、类型、大小、所属空间、父目录、创建/修改时间、blob/预览状态摘要；
+  - 快捷操作：下载、预览（图片）、重命名、移动、删除（按权限）。
+- 下载：复用现有 `POST /api/v1/files/{file_id}/download` 的直连/代理回退策略与票证响应。
+
+### 5.6 现有能力与后续能力矩阵
+
+| 能力 | 当前后端 | Web 首版计划 |
+| --- | --- | --- |
+| 空间/目录浏览、面包屑 | 已支持 | Phase 1 |
+| 新建文件夹 | 已支持 | Phase 1 |
+| 上传（中转/直传/分片/续传） | 已支持 | Phase 1（抽屉化） |
+| 下载（代理/预签名） | 已支持 | Phase 1/2 |
+| 图片缩略图/预览 | 已支持 | Phase 1/2 |
+| 重命名/移动/删除 | 已支持 | Phase 2 |
+| 搜索（后端级） | 未支持 | 后续：先前端过滤，后接 API |
+| 批量操作 | 部分 API 可顺序执行 | Phase 2 预留选择，批量 API 后续 |
+| 收藏/最近/共享/回收站 | 未支持 | 预留导航，后端能力完成后接入 |
+| 复制/版本/分享链接 | 未支持 | 后续阶段 |
+
+### 5.7 状态与反馈
+
+- 加载骨架屏（首次加载列表、切换空间/目录）。
+- 空目录提示与“上传/新建文件夹”行动入口。
+- 请求失败展示错误原因与重试按钮。
+- 操作成功/失败使用 Toast；删除使用确认对话框并显示影响。
+- 无权限/资源不存在展示明确说明，不显示空白页。
+
+## 6. 设置页与管理后台
+
+### 6.1 `/settings` 个人设置
+
+- **账户**：显示名称、邮箱、登录方式（local_admin/OIDC/api_token/emergency）、平台管理员标记。
+- **API Token**（现有 API 已支持）：
+  - 列表：名称、前缀、scopes、创建/过期/最后使用/撤销状态；
+  - 创建：名称、scopes、有效期；生成后仅展示一次 token；
+  - 撤销：二次确认。
+- **外观**：
+  - 主题：Windows Fluent（默认）/ Google Material / Apple HIG（后续主题包）；
+  - 模式：浅色 / 深色 / 自动；
+  - 即时预览与持久化。
+- **上传偏好**：默认上传模式（自动/中转/直传）、并发数；浏览器本地偏好优先，后续可接用户配置 API。
+- **会话**：退出登录；展示应急模式会话提示。
+
+### 6.2 `/admin` 管理后台
+
+仅平台管理员可见；使用独立管理布局（侧边导航 + 内容区）。
+
+首版利用现有 API：
+
+- **运维总览**：`GET /api/v1/admin/ops/summary`
+  - 任务状态计数（available/leased/completed/dead/cancelled）
+  - 死信任务列表（kind/queue/reference/attempts/lastError/completedAt）
+  - 活跃上传会话数、过期未清理上传会话数
+  - 手动刷新与自动刷新间隔
+- **应急模式**：`GET/POST/DELETE /api/v1/admin/emergency-mode`（本地管理员操作按现有 API 规则）。
+- **活跃上传会话**：可从 ops summary 展示，后续扩展按空间/用户明细 API。
+
+依赖后续后端 API 的模块：
+
+| 模块 | 依赖 API/能力 |
+| --- | --- |
+| `/admin/tasks` 全量任务列表/重放 | 任务查询、`dead task replay` 管理 API |
+| `/admin/uploads` 明细分页 | 上传会话管理查询 API |
+| `/admin/quota` 配额查看/调整 | 空间配额读写 API + 审计 |
+| `/admin/users` 用户/团队/空间管理 | 管理员用户/团队 API |
+| `/admin/audit` 审计检索 | 审计日志查询/过滤 API |
+| `/admin/metrics` 监控图表 | 指标持久化或 Prometheus 查询接入 |
+
+首版管理后台只渲染已有可靠数据；未完成模块显示“规划中/未启用”或不出现在导航中，禁止伪造数据。
+
+## 7. 视觉与主题架构（W4）
+
+### 7.1 强制要求
+
+- 支持 **light / dark / system（自动）** 三种模式。
+- **默认主题：Windows Fluent**。
+- 主题模块化，支持未来加入 Google Material 3、Apple HIG / Liquid Glass 主题包。
+- 主题切换不影响业务组件逻辑，不刷新页面，不丢失当前路由/选中状态。
+
+### 7.2 主题方向
+
+#### Windows Fluent（首期默认，完整实现）
+
+- 类似 Mica 的侧栏/顶栏层次与轻量表面
+- 菜单/弹窗/浮层可适度使用 Acrylic 模糊
+- 8–12px 圆角、精细边框、清晰层级
+- 生产力工具的高信息密度与舒适行高
+- 浅色/深色分别设计，避免简单反色；文件列表保持高对比、不透明或低透明度
+- 主强调色建议保留 cloudfile 青绿品牌色作为可替换 accent token（也可配置为系统蓝）
+
+#### Google Material 3 / Material You（后续主题包）
+
+- 语义化 tonal surface 分层
+- 大圆角、胶囊按钮、清晰留白
+- 适配深色/浅色的 tonal 色板
+- 表单、菜单、对话框遵循统一交互反馈
+
+#### Apple HIG / Liquid Glass（后续主题包）
+
+- 克制的半透明层次、深度与高光
+- 大圆角卡片与简洁排版
+- 仅用于浮层/工具栏/灯箱等局部，不覆盖数据表格与长文本区域
+- 支持 `prefers-reduced-transparency` 等降级
+
+### 7.3 语义 Token 架构
+
+禁止业务组件硬编码颜色/圆角/阴影；统一使用语义 Token：
+
+```text
+--color-bg
+--color-surface
+--color-surface-raised
+--color-surface-overlay
+--color-border
+--color-border-strong
+--color-text
+--color-text-muted
+--color-text-disabled
+--color-accent
+--color-accent-hover
+--color-accent-soft
+--color-danger / --color-warning / --color-success
+--radius-sm / --radius-md / --radius-lg / --radius-xl
+--shadow-sm / --shadow-md / --shadow-lg
+--blur-surface
+--font-sans
+--density-row
+--motion-fast / --motion-normal
+```
+
+建议目录：
+
+```text
+web/src/theme/
+  tokens.css
+  themes/fluent.css
+  themes/material.css
+  themes/apple.css
+  ThemeProvider.tsx
+  registry.ts
+```
+
+切换约定：
+
+```html
+<html data-theme="fluent" data-mode="light">
+```
+
+- `system` 模式通过 `matchMedia("(prefers-color-scheme: dark)")` 解析，监听系统变化。
+- 用户偏好持久化（localStorage；后续可同步服务端设置）。
+- 首次渲染前应用主题，避免闪烁；CSS 设置 `color-scheme`。
+- 提供主题/模式预览卡片；建议设置页与顶部用户菜单均可快速切换。
+
+### 7.4 可访问性与性能约束
+
+- WCAG 对比度：正文/按钮/状态色在浅色、深色均满足可读性要求。
+- 焦点环不可移除且可见；菜单/抽屉/对话框支持 Esc、焦点管理、键盘导航。
+- `prefers-reduced-motion` 时减少/移除非必要动画。
+- `prefers-reduced-transparency` 或 `backdrop-filter` 不可用时回退不透明表面。
+- 不使用大面积持续模糊/动画影响低性能设备；虚拟滚动列表避免重度装饰。
+- 主题包需要包含浅色与深色两套 token，并在加入时通过视觉/对比度检查。
+
+### 7.5 主题落地顺序
+
+1. 建立 Token 基础与 `ThemeProvider` / 切换机制。
+2. 完整实现 **Windows Fluent** 浅色/深色/自动模式，作为默认主题。
+3. 在 Token 稳定后补齐 Material / Apple 主题包 Token 与少量 surface recipe。
+4. 新主题加入只新增 `themes/<name>.css` 与 registry 项，不修改业务组件。
+
+## 8. 前端工程指导（W5/W6）
+
+### 8.1 技术栈
+
+- React + TypeScript strict + Vite + pnpm。
+- TanStack Query（服务端状态）、TanStack Router（路由/嵌套布局/URL 搜索参数）。
+- TanStack Virtual（大目录虚拟列表）。
+- Tailwind CSS + shadcn/ui 风格组件 + Radix 基础能力；lucide 图标。
+- React Hook Form + Zod 处理表单校验。
+- OpenAPI 生成 TypeScript 类型 + `openapi-fetch` 业务 API 函数。
+- 保留 `upload-core` 独立模块边界（无 React 依赖），后续阶段 9 抽离 workspace 包并升级 IndexedDB。
+
+### 8.2 目标目录建议
+
+```text
+web/src/
+  app/
+    router.tsx
+    ThemeProvider.tsx
+    layout/
+      AppShell.tsx
+      Sidebar.tsx
+      Topbar.tsx
+  pages/
+    LoginPage.tsx
+    FilesPage.tsx
+    SettingsPage.tsx
+    admin/
+      AdminOverviewPage.tsx
+      AdminTasksPage.tsx
+      ...
+  features/
+    files/
+    uploads/
+    previews/
+    spaces/
+    settings/
+    admin/
+  components/ui/
+  api/
+  upload-core/
+  theme/
+```
+
+### 8.3 编码约定
+
+- API 请求封装在 `src/api`，页面/feature 不直接拼接 URL；由 OpenAPI 契约生成类型，`schema.d.ts` 不手改。
+- Query Key 以资源为中心，例如 `["spaces"]`、`["entries", spaceId, folderId]`、`["preview", fileId, variant]`、`["admin", "ops-summary"]`。
+- 所有异步页面具备 loading/error/empty/forbidden 状态。
+- 权限判断集中在 helper/hook，页面不散落字符串比较。
+- 上传/预览轮询等使用可清理的 effect/Query 配置，避免组件卸载后更新状态。
+- 使用语义化主题类/Token，不写死颜色。
+- 破坏性操作必须确认；Token 明文只展示一次；不在浏览器存储 OIDC token。
+- 容器内执行开发/测试，不修改宿主机工具链。
+
+### 8.4 前端质量门禁
+
+- `pnpm validate:api`（生成类型漂移检查，具体脚本在实现时补齐）
+- `pnpm typecheck`
+- `pnpm build`
+- `pnpm test`（Vitest + Testing Library）
+- 后续增加 Playwright E2E：登录、浏览目录、上传、预览、重命名/移动/删除、管理员运维面板。
+- 涉及 API 契约变更时运行 `make COMPOSE="sudo docker compose" contract-check`。
+
+## 9. 实施阶段与验收标准
+
+> 以下为 Web 界面专项实施顺序；整体后端/运维阶段仍按 `docs/roadmap.md` 的 Stage 8-12 规划推进。下一步由项目负责人决定先启动 Web Phase 1 还是 Stage 8。
+
+### Phase 1：应用壳、路由、主题基础与文件基线
+
+范围：
+
+- 引入 TanStack Router（或等价路由）和 `AppShell` 布局。
+- `/login`、`/files`、`/settings`、`/admin` 基础路由与守卫。
+- 方案 B 路由：`/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；面包屑与刷新恢复。
+- Windows Fluent 主题 Token 架构 + 浅色/深色/自动模式（默认 Fluent）。
+- 空间切换、目录列表（列表/网格切换）、搜索过滤、排序。
+- 新建文件夹、上传（上传队列抽屉）、下载、预览灯箱、缩略图。
+- 移动端/平板响应式导航。
+
+验收：
+
+- 刷新任意 `/files/...` URL 仍处于正确空间与目录。
+- 浅色/深色/自动切换即时生效且持久化，无首屏闪烁。
+- 已有上传/直传/续传、下载、预览功能无回归。
+- 所有 API 调用使用生成类型；TypeScript、构建、Vitest 通过。
+- 页面具备 loading/empty/error/forbidden 状态与基本键盘可访问性。
+
+### Phase 2：文件管理交互完善
+
+范围：
+
+- 重命名、移动、删除（确认对话框）、文件详情抽屉。
+- 拖拽上传与上传队列完整状态（重试/取消/移除）。
+- 预览灯箱上一张/下一张、下载、关闭与键盘操作。
+- 列表/网格偏好记忆、排序、选择框与单文件操作菜单。
+- 面包屑、目录切换、权限禁用态、Toast 通知与错误反馈。
+- 移动端底部/抽屉操作与触控优化。
+
+验收：
+
+- 文件操作与后端权限/冲突错误一致呈现。
+- viewer 不显示写操作，editor 可执行；删除有确认。
+- 大目录切换不阻塞，列表性能可接受（后续接入虚拟滚动）。
+- 关键交互有组件测试覆盖。
+
+### Phase 3：设置页与管理后台
+
+范围：
+
+- `/settings`：账户信息、API Token 列表/创建/撤销、外观主题/模式切换、上传偏好、退出登录。
+- `/admin`：运维总览（ops summary）、任务/死信展示、活跃/过期上传、应急模式；管理员路由守卫。
+- 管理导航与占位模块边界（未具备 API 的功能不显示假数据）。
+
+验收：
+
+- 管理员能查看队列/死信/上传摘要并手动刷新；非管理员访问被拒绝。
+- API Token 明文仅展示一次，可撤销；主题/模式设置生效。
+- 管理页面在移动端/桌面均可用，错误态明确。
+
+### Phase 4：依赖后端能力的增量功能
+
+后续顺序由 roadmap 决定：
+
+- `/admin/tasks` 全量查询/死信重放、配额管理 API/UI、用户/团队/授权管理 UI、审计日志检索。
+- 共享视图/回收站/版本/分享链接（配合 Stage 10）。
+- 后端级搜索、批量操作、收藏/最近访问。
+- 主题包 Material 3 / Apple HIG 完整实现与主题 QA。
+- `upload-core` 独立包化 + IndexedDB 持久化。
+
+## 10. 风险与注意事项
+
+- **不要同时全量重写**：Phase 1 先搭壳与主题基础，保留已工作的上传/下载/预览组件并逐步迁移。
+- **避免玻璃效果影响可用性**：Fluent Acrylic/Apple Liquid Glass 需严格限制使用范围并支持降级。
+- **权限与 URL 失效**：ID 路由需要处理无权限/已删除/不存在的空间或目录；不要静默跳错位置。
+- **后端能力边界**：共享/回收站/配额/用户管理/审计/搜索/批量等必须等对应 API 完成；UI 先预留结构，不展示假数据。
+- **契约漂移**：所有 Web API 变更先更新 Rust DTO/OpenAPI，再生成 TypeScript，运行 `contract-check` 与 Web 测试。
+- **部署 SPA fallback**：生产 Web 服务器需要将所有前端路由回退到 `index.html`；API 前缀 `/api`、`/healthz`、`/readyz` 不重写。
+- **测试与构建资源**：当前环境 2 核/磁盘有限，避免并行运行多个 Cargo/前端构建；大改动分小提交验证。
