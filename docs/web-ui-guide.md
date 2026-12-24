@@ -8,7 +8,7 @@
 | 对应决策 | [决策记录 v0.7](decisions.md)（W1-W8、S1-S6） |
 | 任务规划 | [当前状态与任务规划 v0.7](roadmap.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
-| 当前实现基线 | 标签 `stage9-web`：Web UI Phase 1 已完成（应用壳、路由、Fluent 主题、文件主界面基线） |
+| 当前实现基线 | Phase 1-3 已完成（应用壳/路由/Fluent 主题、文件管理 Phase 2、设置与管理后台 Phase 3）；Phase 4 部分完成（回收站、分享链接、复制、upload-core workspace 包） |
 | 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
 
 ## 1. 目标与设计原则
@@ -54,7 +54,7 @@ Web 端从当前的「单页功能展示 + 工作区卡片」升级为 Nextcloud
 - 已存在功能（Phase 1 交付）：独立 `/login`、应用壳与移动端抽屉导航、`/files` 稳定 ID 目录路由与面包屑、空间切换、列表/网格、本地搜索过滤/排序、新建文件夹、上传抽屉（单次/分片、中转/直传、重试、取消、续传）、图片缩略图（`sm`）、`md` 预览灯箱（Esc 关闭）、下载、`/settings` 账户与主题设置、`/admin/overview` 管理员运维摘要、SSE Query 缓存失效。
 - 当前主题：Windows Fluent 浅色/深色/自动完整 Token 实现，Material 3 / Apple HIG 已预留 Token 主题包与切换入口；`index.html` 首屏前应用已保存主题，避免闪烁。
 - 当前技术：React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix Dialog + Tailwind CSS + lucide + Vitest；`upload-core` 位于 `web/src/upload-core`，尚无 React 依赖。
-- 后续迁移目标：按第 9 节 Phase 2-4 补齐重命名/移动/删除、文件详情抽屉、灯箱序列导航、批量选择、Toast、API Token/应急模式界面、TanStack Virtual、Zod/RHF 表单与 `upload-core` 包化/IndexedDB。
+- 当前已继续完成 Phase 2/3：重命名/移动/删除确认、文件详情抽屉、灯箱序列导航、拖拽上传覆盖层、Toast、API Token/上传偏好、管理员配额/应急模式页面、回收站页面、分享对话框与 `/s/{token}` 公开只读页、复制对话框；`upload-core` 已抽为 `web/packages/upload-core` workspace 包。后续待补：批量选择、文件版本 UI、TanStack Virtual、Zod/RHF 表单、IndexedDB 续传持久化、管理员任务/审计等依赖后端 API 的模块。
 
 ## 3. 路由与 URL 设计（W1）
 
@@ -489,7 +489,7 @@ web/src/
 - 所有 API 调用使用生成类型；TypeScript、构建、Vitest 通过。
 - 页面具备 loading/empty/error/forbidden 状态与基本键盘可访问性。
 
-### Phase 2：文件管理交互完善
+### Phase 2：文件管理交互完善（已完成首期）
 
 范围：
 
@@ -507,7 +507,7 @@ web/src/
 - 大目录切换不阻塞，列表性能可接受（后续接入虚拟滚动）。
 - 关键交互有组件测试覆盖。
 
-### Phase 3：设置页与管理后台
+### Phase 3：设置页与管理后台（已完成首期）
 
 范围：
 

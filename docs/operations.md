@@ -86,6 +86,13 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 | `CLOUDFILE_PREVIEW_PACK_MAX_BYTES` | `67108864` | 单个 pack 目标字节上限（约 64 MiB） |
 | `CLOUDFILE_PREVIEW_CACHE_MAX_BYTES` | `16777216` | API 进程预览 LRU 缓存上限（约 16 MiB）；`0` 关闭 |
 
+## 4.1 回收站、分享链接与复制（阶段 11 首期）
+
+- 回收站：`DELETE /api/v1/files/{id}` / `/folders/{id}` 将文件或文件夹子树移入回收站；保留期内文件行、blob 与预览保留，空间配额继续占用。`GET /api/v1/trash` 列出回收站根条目，`POST /api/v1/trash/{file|folder}/{id}/restore` 恢复，`DELETE /api/v1/trash/{file|folder}/{id}` 永久删除并释放配额/清理无引用 blob 与预览；生命周期 Worker 按 `CLOUDFILE_TRASH_RETENTION_DAYS`（默认 30 天）自动清理过期条目。
+- 分享链接：只读公开分享，`share_link` 仅保存 token 的 SHA-256 哈希；支持过期时间与撤销，公开访问路由 `/api/v1/public/shares/{token}`、`/entries`、`/content`，Web 页面为 `/s/{token}`。公开下载走下载类限流，不携带用户 Cookie；创建/撤销/下载写审计。
+- 复制：`POST /api/v1/files/{file_id}/copy` 在目标目录创建新文件并复制 blob、扣除/校验目标空间配额；文件名冲突或配额不足返回 409。
+- 指标抓取快照新增 `preview_*`/配额/任务 gauge；回收站与分享状态可在 `/api/v1/admin/ops/summary` 之外结合数据库/审计查询排障。
+
 ## 5. 备份、恢复与日常运维
 
 - **PostgreSQL**：使用 `pg_dump --format=custom` 定期逻辑备份，保留 `preview_pack`/`preview_asset` 索引表与任务表；恢复前停止 API/Worker 写入，恢复后运行 `cloudfile migrate`。

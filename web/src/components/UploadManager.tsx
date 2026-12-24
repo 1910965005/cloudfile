@@ -14,7 +14,7 @@ import {
   type UploadProgress,
   type UploadResult,
   uploadFile,
-} from "../upload-core";
+} from "@cloudfile/upload-core";
 
 type TaskStatus =
   | "queued"

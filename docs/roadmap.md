@@ -26,7 +26,8 @@
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
 | 阶段 7（首期 + 7E） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；7E 增加 `preview.pack.seal` 阈值封口任务、pack Range 读取、`preview.pack.gc` 空包回收与可选 API 进程 LRU 预览缓存 |
 | 阶段 10（首期） | 已完成 | 持久化 `sync_change`/`space_sync_state`、写路径同事务变更追加与 `pg_notify`、快照/增量游标 API、`410 sync_reset_required`、SSE 通知、`compact_space`/`prune_expired_changes` 维护任务、Web SSE Query 失效联动；同节点折叠/分区等按指标后续优化 |
-| 阶段 9（Phase 1） | 已完成 | TanStack Router 应用壳与 `/login`、`/files`、`/settings`、`/admin/*` 路由；稳定 ID 目录路由/面包屑/刷新恢复；Windows Fluent 语义 Token 主题（light/dark/system/自动 + Material/Apple 主题包占位）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、缩略图与预览灯箱；移动端抽屉导航 |
+| 阶段 9（Phase 1-3） | 已完成 | Phase 1：TanStack Router 应用壳、稳定 ID 目录路由、Fluent 主题、文件列表/网格、上传抽屉/下载/预览；Phase 2：重命名/移动/删除确认、文件详情抽屉、灯箱上一张/下一张与键盘、拖拽上传覆盖层、操作菜单、Toast、视图偏好；Phase 3：API Token 创建（一次性明文）/撤销、上传偏好、管理员配额/应急模式页面与空间配额列表 API |
+| 阶段 11（首期） | 已完成（部分） | 回收站（软删除/恢复/永久删除/保留期清理、文件夹子树批量、保留期配额语义、审计）、只读公开分享链接（仅存 SHA-256 哈希、过期/撤销、文件/文件夹公开只读 API 与 `/s/{token}` 页面）、文件复制（同租户目标目录/空间、配额与 blob 复制）；文件版本、回收站清空全部/UI 批量、跨租户分享仍待后续 |
 | 阶段 8（首期） | 已完成 | Prometheus `/metrics` 端点（HTTP/限流/配额计数 + 任务/上传/预览/pack/同步/配额数据库 gauge）、`x-request-id` 请求 ID 与 tracing span、请求限流与并发保护（429/503 + Retry-After）、管理员空间配额读写 API（`/api/v1/admin/spaces/{id}/quota` + 审计）、运维手册 `docs/operations.md`；OTel OTLP 导出、Playwright E2E 与多实例共享限流仍为后续项 |
 
 ### 1.2 代码与数据结构现状
@@ -40,15 +41,18 @@
   - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
   - `0005_preview_assets.sql`：`preview_pack`、`preview_asset`
   - `0006_sync_changes.sql`：`space_sync_state`、`sync_change`
+  - `0007_trash.sql`：回收站 `trash_batch`/`deleted_by` 与索引
+  - `0008_share_links.sql`：`share_link` 哈希令牌、过期/撤销索引
 - 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
 - 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期；7E 已支持阈值 pack 封口、Range 读取、空 pack GC 与 API 进程 LRU 热缓存。
-- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试、预览 Worker pack 测试与指标/配额测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/13 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理及 Web 登录/空间/目录/同步快照的真实冒烟验证。
+- 当前验证基线：Rust `clippy --workspace --all-targets -- -D warnings` 通过；ops/metrics/quota、preview、preview pack、trash、share_links、copy、metadata、sync、worker 等集成测试通过；Web 类型检查/构建/30 个 Vitest 测试通过；OpenAPI 与生成类型已同步；完整容器栈已完成上传/预览/配额/指标冒烟验证（全量 Rust 全 workspace 测试建议在下一批变更前补跑）。
 
 ### 1.3 当前边界与已知缺口
 
-- 预览支持静态图片（JPEG/PNG/WebP/GIF）；单对象 + 阈值 pack 后端与 LRU 热缓存已实现，视频首帧与 PDF 首页尚未实现；pack 当前为顺序拼接且无压缩/索引头。
-- Web Phase 1 已交付：应用壳、稳定 ID 路由、Fluent 主题与基础文件界面可用；尚未完成 Phase 2/3 的重命名/移动/删除 UI、文件详情抽屉、预览灯箱序列导航、批量选择、Toast、API Token 管理、应急模式管理页、TanStack Virtual 与 Zod/RHF 表单，`upload-core` 仍位于 `web/src/upload-core` 且续传元数据保存在 `localStorage`。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
+- 预览支持静态图片（JPEG/PNG/WebP/GIF）；单对象 + 阈值 pack 后端与 LRU 热缓存已实现，视频首帧/PDF 首页/Office 预览尚未实现；pack 当前为顺序拼接且无压缩/索引头。
+- 阶段 11 首期已实现回收站、分享链接与文件复制；文件版本（`file_version`/上传新版本）、回收站“清空全部”、跨空间移动与公开文件夹分享的密码保护等尚未实现。
+- Web Phase 1-3 已交付：除基础应用壳/路由/主题/文件列表外，已补齐重命名/移动/删除、详情抽屉、预览灯箱导航、拖拽上传覆盖层、API Token/上传偏好/配额/应急模式页面，`upload-core` 已抽为 `web/packages/upload-core` workspace 包 `@cloudfile/upload-core`；尚未完成批量选择、文件版本 UI、TanStack Virtual、Zod/RHF 表单及 IndexedDB 续传持久化。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
 - 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
 - 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
 - 可观测性已有结构化 `tracing` 日志、请求/任务 ID、管理员摘要 API 与 Prometheus `/metrics`；OpenTelemetry OTLP 导出、告警规则部署与多实例共享限流仍为后续项，详见 [operations.md](operations.md)。
@@ -194,8 +198,8 @@ Web SPA / CLI / 后续客户端
 按 [Web 界面需求与开发指南](web-ui-guide.md) 分阶段实施：
 
 - **Phase 1（已完成）**：TanStack Router + 应用壳 + `/login`、`/files`、`/settings`、`/admin` 路由；稳定 ID 目录路由与面包屑；Windows Fluent 主题（light/dark/system）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、预览灯箱。
-- **Phase 2**：重命名/移动/删除 UI、文件详情抽屉、拖拽上传、预览灯箱导航、选择框与单文件操作菜单、Toast/错误态、移动端适配。
-- **Phase 3**：个人设置（API Token、外观主题、上传偏好）、管理后台（运维总览/死信/活跃上传/应急模式）与管理员路由守卫。
+- **Phase 2（已完成）**：重命名/移动/删除 UI、文件详情抽屉、拖拽上传、预览灯箱导航、单文件操作菜单、Toast/错误态、移动端适配；批量选择仍可后续补充。
+- **Phase 3（已完成）**：个人设置（API Token、外观主题、上传偏好）、管理后台（运维总览/死信/活跃上传/配额/应急模式）与管理员路由守卫。
 - **Phase 4**：依赖后端 API 的配额管理、任务重放、用户/团队/审计 UI、共享/回收站、搜索、批量操作；Material 3 / Apple HIG 主题包；`upload-core` 抽离 workspace 包 + IndexedDB。
 - 验收：URL 刷新恢复、主题切换无闪烁、已有上传/下载/预览无回归、权限 UI 与 E2E 覆盖。
 

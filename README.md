@@ -24,6 +24,8 @@
 
 阶段 10 首期已完成：新增持久化空间变更日志（`space_sync_state`/`sync_change`）、所有文件/文件夹写路径同事务追加 upsert/墓碑与事务性 `pg_notify`、快照分页与 opaque 游标 `v1:<generation>:<seq>` 增量拉取、PostgreSQL LISTEN/NOTIFY + SSE `/api/v1/sync/events` 轻量通知、后台 compaction/prune 分代快照与日志清理，以及 Web 端 SSE 查询缓存失效联动。后续同节点折叠、分区表等高性能优化按指标启用。
 
+Web 后续阶段与协作能力已继续落地：Web 完成 Phase 2/3（重命名/移动/删除、文件详情抽屉、预览灯箱序列导航、拖拽上传覆盖层、Toast、API Token 管理、上传偏好、配额管理/应急模式管理页）；新增回收站（软删除/恢复/永久删除/保留期清理，回收站期间保留配额与内容）、只读公开分享链接（哈希存储、过期/撤销、文件与文件夹公开只读页面）、文件复制（同租户跨目录/空间、配额与对象复制）以及管理员空间配额列表 API；`upload-core` 已抽离为 `web` 内的 workspace 包 `@cloudfile/upload-core`。文件版本、视频/PDF/Office 预览、OTel 与 Playwright E2E 仍为后续项。
+
 阶段 8 首期已完成：新增 Prometheus `GET /metrics`（HTTP 请求/耗时、限流拒绝、配额调整计数，以及任务队列、上传会话、预览资产、preview pack、同步日志、空间配额的数据库抓取 gauge）、`x-request-id` 请求 ID 与 tracing span、按客户端/类别的令牌桶限流（支持 `Retry-After`）与并发槽保护、平台管理员空间配额读写 API（`GET/PUT /api/v1/admin/spaces/{space_id}/quota`，带 `quota.updated` 审计）以及运维手册 [docs/operations.md](docs/operations.md)。OpenTelemetry OTLP 导出、多实例共享限流与 Playwright E2E 列为后续项。
 
 架构规划已升级至 **v0.7**：在 v0.6 Web 应用壳/稳定 ID 路由/主题系统之外，新增全客户端**变更流与增量同步协议**——持久化空间变更日志、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 唤醒通知、checkpoint/compaction 分代快照与日志清理，以及统一客户端同步状态机。Web 指南见 [Web 界面需求与开发指南](docs/web-ui-guide.md)，同步协议见 [变更流与增量同步协议](docs/sync-protocol.md)，整体阶段与下一步候选见 [当前状态与任务规划](docs/roadmap.md)。
@@ -96,7 +98,7 @@ Compose 默认提供以下开发服务：
 
 - 后端：Rust（Axum + Tokio + SQLx + aws-sdk-s3），自建 PostgreSQL 任务表。
 - 契约：utoipa 生成并提交 OpenAPI，前端生成 TypeScript 客户端。
-- 前端：React + TypeScript + Vite + pnpm，TanStack Query / Router，Radix + Tailwind CSS + lucide，独立 `upload-core` 模块。
+- 前端：React + TypeScript + Vite + pnpm，TanStack Query / Router，Radix + Tailwind CSS + lucide，独立 workspace 包 `@cloudfile/upload-core`。
 - Worker / CLI：Rust；桌面端后续用 Tauri 2 复用 SPA。
 - 工程：`crates/cloudfile`（API、迁移、任务队列）与 `crates/cloudfile-storage`（S3 适配与 RustFS 兼容性套件）；`web/` 为 React SPA。
 

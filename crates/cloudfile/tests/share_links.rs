@@ -288,13 +288,12 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
+    assert!(
         response
             .headers()
             .get(header::CONTENT_DISPOSITION)
             .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.contains("hello.txt")),
-        true
+            .is_some_and(|value| value.contains("hello.txt"))
     );
     assert_eq!(bytes_body(response).await, b"hello share");
 

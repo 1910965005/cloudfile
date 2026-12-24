@@ -13,6 +13,8 @@ use crate::{
     spaces::{self, SpaceError, SpaceRole},
 };
 
+type CopiedBlob = (Uuid, String, Option<String>, Option<String>, Option<String>);
+
 #[derive(Debug)]
 pub enum CopyError {
     Database(sqlx::Error),
@@ -164,8 +166,7 @@ pub async fn copy_file(
     let name = validate_copy_name(target_name.unwrap_or(&source.name))?;
 
     // Copy object bytes before opening the metadata transaction; cleanup on failure.
-    let mut copied_blob: Option<(Uuid, String, Option<String>, Option<String>, Option<String>)> =
-        None;
+    let mut copied_blob: Option<CopiedBlob> = None;
     if let Some(blob_id) = source.blob_id {
         let blob =
             sqlx::query_as::<_, (String, String, i64, Option<String>, Option<String>, String)>(

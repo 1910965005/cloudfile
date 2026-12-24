@@ -89,6 +89,17 @@ pub struct PublicShareEntry {
     pub updated_at: DateTime<Utc>,
 }
 
+type PublicEntryRow = (
+    Uuid,
+    String,
+    String,
+    Option<i64>,
+    Option<String>,
+    DateTime<Utc>,
+);
+
+type PublicFileRow = (String, i64, Option<String>, String, Option<String>);
+
 #[derive(Debug, Clone)]
 pub struct PublicShareFile {
     pub file_id: Uuid,
@@ -446,14 +457,7 @@ pub async fn list_public_folder_entries(
     {
         return Err(ShareError::NotFound);
     }
-    let rows: Vec<(
-        Uuid,
-        String,
-        String,
-        Option<i64>,
-        Option<String>,
-        DateTime<Utc>,
-    )> = sqlx::query_as(
+    let rows: Vec<PublicEntryRow> = sqlx::query_as(
         "SELECT id, 'folder'::text, name, NULL::bigint, NULL::text, updated_at \
              FROM folder \
              WHERE tenant_id = $1 AND parent_id = $2 AND deleted_at IS NULL \
@@ -520,7 +524,7 @@ async fn load_public_file(
         }
         _ => return Err(ShareError::NotFound),
     };
-    let row: Option<(String, i64, Option<String>, String, Option<String>)> = sqlx::query_as(
+    let row: Option<PublicFileRow> = sqlx::query_as(
         "SELECT f.name, f.size_bytes, f.content_type, b.bucket, b.object_key \
          FROM file f LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
          WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \

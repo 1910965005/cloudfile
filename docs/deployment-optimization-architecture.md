@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 草案 / 设计基线，待评审后进入实施 |
+| 文档状态 | 实施中：M1（Web Phase 2）、M2（生产部署闭环首期）、M3（Web Phase 3）、M4（阶段 11 回收站/分享/复制首期）已落地；M5（性能与阶段 12/13）部分实施（`upload-core` workspace 包、Nginx gzip） |
 | 日期 | 2026-12-25 |
 | 架构基线 | [架构设计 v0.7](architecture.md) |
 | 相关文档 | [决策记录 v0.7](decisions.md)、[任务规划 v0.7](roadmap.md)、[Web 界面指南 v0.7](web-ui-guide.md)、[同步协议 v0.7](sync-protocol.md)、[运维手册](operations.md) |
@@ -557,3 +557,9 @@ server {
 
 - 本文档为 1-5 项工作的设计架构草案；随决策确认进入实施后，将相应决策补充到 `docs/decisions.md`、更新 `docs/roadmap.md` 状态与阶段标签，并在架构策略变化时更新 `docs/architecture.md` 与版本标签。
 - 任何 API/数据模型/部署拓扑变更都必须同步更新 OpenAPI、生成类型、`docs/operations.md`（运维相关）与本文档对应章节。
+
+## 11. 实施进展快照（2026-12-25）
+
+- 已完成：M1 Web Phase 2 文件管理交互；M2 生产 Web 镜像/Nginx SPA fallback 与 `compose.prod.yaml` + 部署文档（Playwright E2E 待后续）；M3 Web Phase 3 设置/管理后台与管理员空间配额列表 API；M4 首期回收站（含文件夹子树、保留期 Worker 清理）、文件与文件夹只读分享链接、文件复制与 `/s/{token}` 公开只读页。
+- 部分完成：M5 `upload-core` 已抽为 `web/packages/upload-core` workspace 包、生产 Nginx 启用 gzip；文件版本（`file_version` 与新版本上传）、视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、CLI/桌面端、OTel 与 Playwright E2E 仍按阶段 12/13 与后续迭代推进。
+- 需要补跑：完整 `cargo test --workspace --all-targets` 与 Playwright E2E 门禁。

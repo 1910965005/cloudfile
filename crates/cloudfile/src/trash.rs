@@ -389,7 +389,7 @@ pub async fn restore_file(pool: &PgPool, actor_id: Uuid, file_id: Uuid) -> Resul
         }
     }
     if active_name_conflict(
-        &mut *tx,
+        &mut tx,
         tenant_id,
         space_id,
         parent_id,
@@ -464,7 +464,7 @@ pub async fn restore_folder(
         }
     }
     if active_name_conflict(
-        &mut *tx,
+        &mut tx,
         tenant_id,
         space_id,
         parent_id,
