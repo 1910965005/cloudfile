@@ -1,0 +1,1187 @@
+//! Folder and file metadata with space and node-level authorization.
+//!
+//! Space roles provide a baseline permission. Explicit `grant` rows on a node
+//! or its folder ancestors can add access for a user or a team. A resource is
+//! only returned when the actor has at least `viewer` permission; mutations
+//! require `editor` and share/member management requires `admin`.
+
+use chrono::{DateTime, Utc};
+use serde_json::json;
+use sqlx::{FromRow, PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    audit::{self, AuditEntry},
+    spaces::{self, SpaceRole},
+};
+
+#[derive(Debug)]
+pub enum MetadataError {
+    Database(sqlx::Error),
+    Validation(String),
+    NotFound,
+    Forbidden,
+    Conflict(String),
+}
+
+impl From<sqlx::Error> for MetadataError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl From<spaces::SpaceError> for MetadataError {
+    fn from(error: spaces::SpaceError) -> Self {
+        match error {
+            spaces::SpaceError::Database(error) => Self::Database(error),
+            spaces::SpaceError::Validation(message) => Self::Validation(message),
+            spaces::SpaceError::NotFound => Self::NotFound,
+            spaces::SpaceError::Forbidden => Self::Forbidden,
+            spaces::SpaceError::Conflict(message) => Self::Conflict(message),
+        }
+    }
+}
+
+impl std::fmt::Display for MetadataError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(error) => write!(f, "database error: {error}"),
+            Self::Validation(message) => f.write_str(message),
+            Self::NotFound => f.write_str("resource not found"),
+            Self::Forbidden => f.write_str("permission denied"),
+            Self::Conflict(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for MetadataError {}
+
+fn map_write_error(error: sqlx::Error) -> MetadataError {
+    if let sqlx::Error::Database(database) = &error
+        && database.code().as_deref() == Some("23505")
+    {
+        return MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        );
+    }
+    MetadataError::Database(error)
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Folder {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub space_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct File {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub space_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    pub size_bytes: i64,
+    pub content_type: Option<String>,
+    pub blob_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub enum DirectoryEntry {
+    Folder(Folder),
+    File(File),
+}
+
+impl DirectoryEntry {
+    pub fn id(&self) -> Uuid {
+        match self {
+            Self::Folder(folder) => folder.id,
+            Self::File(file) => file.id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Folder(folder) => &folder.name,
+            Self::File(file) => &file.name,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Folder(_) => "folder",
+            Self::File(_) => "file",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeRef {
+    Folder(Uuid),
+    File(Uuid),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GranteeType {
+    User,
+    Team,
+}
+
+impl GranteeType {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "user" => Some(Self::User),
+            "team" => Some(Self::Team),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Team => "team",
+        }
+    }
+}
+
+fn validate_name(value: &str) -> Result<String, MetadataError> {
+    if value.is_empty() {
+        return Err(MetadataError::Validation(
+            "name must not be empty".to_owned(),
+        ));
+    }
+    if value.trim() != value {
+        return Err(MetadataError::Validation(
+            "name must not start or end with whitespace".to_owned(),
+        ));
+    }
+    if value.chars().count() > 255 {
+        return Err(MetadataError::Validation(
+            "name must be at most 255 characters".to_owned(),
+        ));
+    }
+    if value == "." || value == ".." {
+        return Err(MetadataError::Validation(
+            "'.' and '..' are not valid names".to_owned(),
+        ));
+    }
+    if value
+        .chars()
+        .any(|ch| ch == '/' || ch == '\0' || ch.is_control())
+    {
+        return Err(MetadataError::Validation(
+            "name must not contain '/', NUL or control characters".to_owned(),
+        ));
+    }
+    Ok(value.to_owned())
+}
+
+fn validate_description(value: &str) -> Result<(), MetadataError> {
+    if value.chars().count() > 500 {
+        return Err(MetadataError::Validation(
+            "description must be at most 500 characters".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+async fn active_actor_tenant(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+) -> Result<Uuid, MetadataError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT tenant_id FROM app_user WHERE id = $1 AND status = 'active'",
+    )
+    .bind(actor_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(MetadataError::Forbidden)
+}
+
+/// Lock the space row and authorize creating under the root (space
+/// membership) or inside a folder (membership or an inherited node grant).
+async fn lock_space_for_create(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+) -> Result<Uuid, MetadataError> {
+    let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
+    let space_tenant =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM space WHERE id = $1 FOR UPDATE")
+            .bind(space_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(MetadataError::NotFound)?;
+    if space_tenant != actor_tenant {
+        return Err(MetadataError::NotFound);
+    }
+    if let Some(parent_id) = parent_id {
+        if !parent_exists(&mut *conn, actor_tenant, space_id, parent_id).await? {
+            return Err(MetadataError::NotFound);
+        }
+        let role = effective_role_conn(&mut *conn, actor_id, NodeRef::Folder(parent_id)).await?;
+        if role < SpaceRole::Editor {
+            return Err(MetadataError::Forbidden);
+        }
+    } else {
+        let role = spaces::space_role_for_user(&mut *conn, space_id, actor_id)
+            .await?
+            .ok_or(MetadataError::NotFound)?;
+        if role < SpaceRole::Editor {
+            return Err(MetadataError::Forbidden);
+        }
+    }
+    Ok(actor_tenant)
+}
+
+async fn require_space_role(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    space_id: Uuid,
+    required: SpaceRole,
+) -> Result<(Uuid, SpaceRole), MetadataError> {
+    let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
+    let space_tenant = sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM space WHERE id = $1")
+        .bind(space_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(MetadataError::NotFound)?;
+    if space_tenant != actor_tenant {
+        return Err(MetadataError::NotFound);
+    }
+    let role = spaces::space_role_for_user(&mut *conn, space_id, actor_id)
+        .await?
+        .ok_or(MetadataError::NotFound)?;
+    if role < required {
+        return Err(MetadataError::Forbidden);
+    }
+    Ok((space_tenant, role))
+}
+
+async fn parent_exists(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    space_id: Uuid,
+    parent_id: Uuid,
+) -> Result<bool, MetadataError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM folder \
+         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND deleted_at IS NULL)",
+    )
+    .bind(parent_id)
+    .bind(tenant_id)
+    .bind(space_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Check folder/file name collisions within the same parent.
+async fn name_taken(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+    exclude_folder: Option<Uuid>,
+    exclude_file: Option<Uuid>,
+) -> Result<bool, MetadataError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS( \
+             SELECT 1 FROM folder \
+             WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+               AND lower(name) = lower($3) AND deleted_at IS NULL \
+               AND ($4::uuid IS NULL OR id <> $4) \
+         ) OR EXISTS( \
+             SELECT 1 FROM file \
+             WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+               AND lower(name) = lower($3) AND deleted_at IS NULL \
+               AND ($5::uuid IS NULL OR id <> $5) \
+         )",
+    )
+    .bind(space_id)
+    .bind(parent_id)
+    .bind(name)
+    .bind(exclude_folder)
+    .bind(exclude_file)
+    .fetch_one(conn)
+    .await?)
+}
+
+async fn folder_ancestor_ids(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    space_id: Uuid,
+    start_id: Option<Uuid>,
+) -> Result<Vec<Uuid>, MetadataError> {
+    let Some(start_id) = start_id else {
+        return Ok(Vec::new());
+    };
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        "WITH RECURSIVE ancestors AS ( \
+             SELECT id, parent_id FROM folder \
+             WHERE id = $3 AND tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
+             UNION ALL \
+             SELECT f.id, f.parent_id FROM folder f \
+             JOIN ancestors a ON f.id = a.parent_id \
+             WHERE f.deleted_at IS NULL \
+         ) \
+         SELECT id FROM ancestors",
+    )
+    .bind(tenant_id)
+    .bind(space_id)
+    .bind(start_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(ids)
+}
+
+async fn node_scope(
+    conn: &mut PgConnection,
+    node: NodeRef,
+) -> Result<(Uuid, Uuid, Option<Uuid>), MetadataError> {
+    match node {
+        NodeRef::Folder(id) => {
+            let row = sqlx::query_as::<_, (Uuid, Uuid)>(
+                "SELECT tenant_id, space_id FROM folder WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(MetadataError::NotFound)?;
+            // A folder always includes itself in the ancestor grant lookup.
+            Ok((row.0, row.1, Some(id)))
+        }
+        NodeRef::File(id) => {
+            let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
+                "SELECT tenant_id, space_id, parent_id \
+                 FROM file WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(MetadataError::NotFound)?;
+            Ok(row)
+        }
+    }
+}
+
+async fn effective_role_conn(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    node: NodeRef,
+) -> Result<SpaceRole, MetadataError> {
+    let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
+    let (tenant_id, space_id, folder_start) = node_scope(&mut *conn, node).await?;
+    if tenant_id != actor_tenant {
+        return Err(MetadataError::NotFound);
+    }
+
+    let base = spaces::space_role_for_user(&mut *conn, space_id, actor_id).await?;
+    let folder_ids = folder_ancestor_ids(&mut *conn, tenant_id, space_id, folder_start).await?;
+    let file_id = match node {
+        NodeRef::Folder(_) => None,
+        NodeRef::File(id) => Some(id),
+    };
+
+    let grant_permissions = sqlx::query_scalar::<_, String>(
+        "SELECT g.permission FROM node_grant g \
+         WHERE g.tenant_id = $1 \
+           AND ( \
+             (g.node_type = 'folder' AND g.node_id = ANY($2)) \
+             OR (g.node_type = 'file' AND $3::uuid IS NOT NULL AND g.node_id = $3) \
+           ) \
+           AND ( \
+             (g.grantee_type = 'user' AND g.grantee_id = $4) \
+             OR (g.grantee_type = 'team' AND g.grantee_id IN ( \
+                 SELECT tm.team_id FROM team_member tm \
+                 JOIN team t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id \
+                 WHERE tm.user_id = $4 AND tm.tenant_id = $1 \
+             )) \
+           )",
+    )
+    .bind(tenant_id)
+    .bind(folder_ids.as_slice())
+    .bind(file_id)
+    .bind(actor_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut effective = base;
+    for permission in grant_permissions {
+        if let Some(role) = SpaceRole::parse(&permission)
+            && role != SpaceRole::Owner
+            && effective.is_none_or(|current| role > current)
+        {
+            effective = Some(role);
+        }
+    }
+    effective.ok_or(MetadataError::NotFound)
+}
+
+/// Return the effective permission on a folder or file, using space
+/// membership and inherited user/team grants.
+pub async fn effective_role(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node: NodeRef,
+) -> Result<SpaceRole, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    effective_role_conn(&mut conn, actor_id, node).await
+}
+
+async fn lock_node_space(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    node: NodeRef,
+) -> Result<(Uuid, Uuid, SpaceRole), MetadataError> {
+    let (tenant_id, space_id, _) = node_scope(&mut *conn, node).await?;
+    let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
+    if tenant_id != actor_tenant {
+        return Err(MetadataError::NotFound);
+    }
+    let locked_tenant =
+        sqlx::query_scalar::<_, Uuid>("SELECT tenant_id FROM space WHERE id = $1 FOR UPDATE")
+            .bind(space_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    if locked_tenant != actor_tenant {
+        return Err(MetadataError::NotFound);
+    }
+    let role = effective_role_conn(&mut *conn, actor_id, node).await?;
+    Ok((tenant_id, space_id, role))
+}
+
+async fn list_children_conn(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+) -> Result<Vec<DirectoryEntry>, MetadataError> {
+    let folders = sqlx::query_as::<_, Folder>(
+        "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
+         FROM folder \
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+           AND deleted_at IS NULL \
+         ORDER BY lower(name), id",
+    )
+    .bind(space_id)
+    .bind(parent_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let files = sqlx::query_as::<_, File>(
+        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                blob_id, created_by, created_at, updated_at \
+         FROM file \
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+           AND deleted_at IS NULL \
+         ORDER BY lower(name), id",
+    )
+    .bind(space_id)
+    .bind(parent_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut entries: Vec<DirectoryEntry> = folders
+        .into_iter()
+        .map(DirectoryEntry::Folder)
+        .chain(files.into_iter().map(DirectoryEntry::File))
+        .collect();
+    entries.sort_by(|left, right| {
+        left.name()
+            .to_lowercase()
+            .cmp(&right.name().to_lowercase())
+            .then_with(|| left.kind().cmp(right.kind()))
+            .then_with(|| left.id().cmp(&right.id()))
+    });
+    Ok(entries)
+}
+
+/// Create a folder in a space root or under an existing folder.
+pub async fn create_folder(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+) -> Result<Folder, MetadataError> {
+    let name = validate_name(name)?;
+    let mut tx = pool.begin().await?;
+    let tenant_id = lock_space_for_create(&mut tx, actor_id, space_id, parent_id).await?;
+    if name_taken(&mut tx, space_id, parent_id, &name, None, None).await? {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+
+    let folder_id = Uuid::now_v7();
+    let folder = sqlx::query_as::<_, Folder>(
+        "INSERT INTO folder (id, tenant_id, space_id, parent_id, name, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6) \
+         RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
+                   created_at, updated_at",
+    )
+    .bind(folder_id)
+    .bind(tenant_id)
+    .bind(space_id)
+    .bind(parent_id)
+    .bind(&name)
+    .bind(actor_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("folder.created")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("folder", folder_id)
+            .metadata(json!({ "spaceId": space_id, "parentId": parent_id, "name": name })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(folder)
+}
+
+/// List the root or a folder's entries using space membership only.
+pub async fn list_space_entries(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+) -> Result<Vec<DirectoryEntry>, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let (tenant_id, _) =
+        require_space_role(&mut conn, actor_id, space_id, SpaceRole::Viewer).await?;
+    if let Some(parent_id) = parent_id
+        && !parent_exists(&mut conn, tenant_id, space_id, parent_id).await?
+    {
+        return Err(MetadataError::NotFound);
+    }
+    list_children_conn(&mut conn, space_id, parent_id).await
+}
+
+/// List a folder's entries, including when access comes from an inherited or
+/// explicit node grant rather than space membership.
+pub async fn list_folder_entries(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+) -> Result<Vec<DirectoryEntry>, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let role = effective_role_conn(&mut conn, actor_id, NodeRef::Folder(folder_id)).await?;
+    if role < SpaceRole::Viewer {
+        return Err(MetadataError::Forbidden);
+    }
+    let (_, space_id, _) = node_scope(&mut conn, NodeRef::Folder(folder_id)).await?;
+    list_children_conn(&mut conn, space_id, Some(folder_id)).await
+}
+
+pub async fn get_folder(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+) -> Result<Folder, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let role = effective_role_conn(&mut conn, actor_id, NodeRef::Folder(folder_id)).await?;
+    if role < SpaceRole::Viewer {
+        return Err(MetadataError::Forbidden);
+    }
+    fetch_folder_conn(&mut conn, folder_id).await
+}
+
+async fn fetch_folder_conn(
+    conn: &mut PgConnection,
+    folder_id: Uuid,
+) -> Result<Folder, MetadataError> {
+    sqlx::query_as::<_, Folder>(
+        "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
+         FROM folder WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(folder_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(MetadataError::NotFound)
+}
+
+pub async fn rename_folder(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+    new_name: &str,
+) -> Result<Folder, MetadataError> {
+    let new_name = validate_name(new_name)?;
+    let mut tx = pool.begin().await?;
+    let (tenant_id, space_id, role) =
+        lock_node_space(&mut tx, actor_id, NodeRef::Folder(folder_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let current = fetch_folder_conn(&mut tx, folder_id).await?;
+    if name_taken(
+        &mut tx,
+        space_id,
+        current.parent_id,
+        &new_name,
+        Some(folder_id),
+        None,
+    )
+    .await?
+    {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+
+    let folder = sqlx::query_as::<_, Folder>(
+        "UPDATE folder SET name = $2, updated_at = now() \
+         WHERE id = $1 \
+         RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
+                   created_at, updated_at",
+    )
+    .bind(folder_id)
+    .bind(&new_name)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("folder.renamed")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("folder", folder_id)
+            .metadata(json!({ "from": current.name, "to": new_name })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(folder)
+}
+
+/// Move a folder within its current space, rejecting cycles and collisions.
+pub async fn move_folder(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+    new_parent_id: Option<Uuid>,
+) -> Result<Folder, MetadataError> {
+    let mut tx = pool.begin().await?;
+    let (tenant_id, space_id, role) =
+        lock_node_space(&mut tx, actor_id, NodeRef::Folder(folder_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let current = fetch_folder_conn(&mut tx, folder_id).await?;
+    if new_parent_id == Some(folder_id) {
+        return Err(MetadataError::Validation(
+            "a folder cannot be moved into itself".to_owned(),
+        ));
+    }
+    if let Some(parent_id) = new_parent_id {
+        if !parent_exists(&mut tx, tenant_id, space_id, parent_id).await? {
+            return Err(MetadataError::NotFound);
+        }
+        let ancestors = folder_ancestor_ids(&mut tx, tenant_id, space_id, Some(parent_id)).await?;
+        if ancestors.contains(&folder_id) {
+            return Err(MetadataError::Validation(
+                "a folder cannot be moved into its descendant".to_owned(),
+            ));
+        }
+    }
+    if new_parent_id == current.parent_id {
+        return Ok(current);
+    }
+    if name_taken(
+        &mut tx,
+        space_id,
+        new_parent_id,
+        &current.name,
+        Some(folder_id),
+        None,
+    )
+    .await?
+    {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+
+    let folder = sqlx::query_as::<_, Folder>(
+        "UPDATE folder SET parent_id = $2, updated_at = now() \
+         WHERE id = $1 \
+         RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
+                   created_at, updated_at",
+    )
+    .bind(folder_id)
+    .bind(new_parent_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("folder.moved")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("folder", folder_id)
+            .metadata(json!({
+                "fromParentId": current.parent_id,
+                "toParentId": new_parent_id,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(folder)
+}
+
+/// Soft-delete an empty folder.
+pub async fn delete_folder(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+) -> Result<(), MetadataError> {
+    let mut tx = pool.begin().await?;
+    let (tenant_id, space_id, role) =
+        lock_node_space(&mut tx, actor_id, NodeRef::Folder(folder_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let _ = fetch_folder_conn(&mut tx, folder_id).await?;
+    let has_children = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM folder \
+                       WHERE space_id = $1 AND parent_id = $2 AND deleted_at IS NULL) \
+             OR EXISTS(SELECT 1 FROM file \
+                       WHERE space_id = $1 AND parent_id = $2 AND deleted_at IS NULL)",
+    )
+    .bind(space_id)
+    .bind(folder_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_children {
+        return Err(MetadataError::Conflict(
+            "folder is not empty; move or delete its contents first".to_owned(),
+        ));
+    }
+
+    sqlx::query("UPDATE folder SET deleted_at = now(), updated_at = now() WHERE id = $1")
+        .bind(folder_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("folder.deleted")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("folder", folder_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Register a logical file. A non-zero file must reference a committed blob
+/// from the same tenant with a matching size; the upload pipeline will use
+/// this entry point at commit time.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_file(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+    content_type: Option<&str>,
+    size_bytes: i64,
+    blob_id: Option<Uuid>,
+) -> Result<File, MetadataError> {
+    let name = validate_name(name)?;
+    if size_bytes < 0 {
+        return Err(MetadataError::Validation(
+            "file size must not be negative".to_owned(),
+        ));
+    }
+    if let Some(content_type) = content_type
+        && (content_type.trim().is_empty() || content_type.chars().count() > 255)
+    {
+        return Err(MetadataError::Validation(
+            "content type must be 1-255 characters".to_owned(),
+        ));
+    }
+    if blob_id.is_none() && size_bytes > 0 {
+        return Err(MetadataError::Validation(
+            "a non-empty file must reference a committed blob".to_owned(),
+        ));
+    }
+
+    let mut tx = pool.begin().await?;
+    let tenant_id = lock_space_for_create(&mut tx, actor_id, space_id, parent_id).await?;
+    if let Some(blob_id) = blob_id {
+        let blob = sqlx::query_as::<_, (Uuid, i64, String, Option<Uuid>)>(
+            "SELECT tenant_id, size_bytes, status, created_by FROM blob WHERE id = $1",
+        )
+        .bind(blob_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(MetadataError::NotFound)?;
+        // A blob can only be attached by its uploading actor in the same
+        // tenant; hidden as not-found so foreign IDs are not disclosed.
+        if blob.0 != tenant_id || blob.3 != Some(actor_id) {
+            return Err(MetadataError::NotFound);
+        }
+        if blob.2 != "committed" || blob.1 != size_bytes {
+            return Err(MetadataError::Validation(
+                "blob must be committed and match the declared size".to_owned(),
+            ));
+        }
+    }
+    if name_taken(&mut tx, space_id, parent_id, &name, None, None).await? {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+
+    let file_id = Uuid::now_v7();
+    let file = sqlx::query_as::<_, File>(
+        "INSERT INTO file \
+         (id, tenant_id, space_id, parent_id, name, size_bytes, content_type, blob_id, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                   blob_id, created_by, created_at, updated_at",
+    )
+    .bind(file_id)
+    .bind(tenant_id)
+    .bind(space_id)
+    .bind(parent_id)
+    .bind(&name)
+    .bind(size_bytes)
+    .bind(content_type)
+    .bind(blob_id)
+    .bind(actor_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("file.created")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("file", file_id)
+            .metadata(json!({
+                "spaceId": space_id,
+                "parentId": parent_id,
+                "name": name,
+                "sizeBytes": size_bytes,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+async fn fetch_file_conn(conn: &mut PgConnection, file_id: Uuid) -> Result<File, MetadataError> {
+    sqlx::query_as::<_, File>(
+        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                blob_id, created_by, created_at, updated_at \
+         FROM file WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(file_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(MetadataError::NotFound)
+}
+
+pub async fn get_file(pool: &PgPool, actor_id: Uuid, file_id: Uuid) -> Result<File, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let role = effective_role_conn(&mut conn, actor_id, NodeRef::File(file_id)).await?;
+    if role < SpaceRole::Viewer {
+        return Err(MetadataError::Forbidden);
+    }
+    fetch_file_conn(&mut conn, file_id).await
+}
+
+pub async fn rename_file(
+    pool: &PgPool,
+    actor_id: Uuid,
+    file_id: Uuid,
+    new_name: &str,
+) -> Result<File, MetadataError> {
+    let new_name = validate_name(new_name)?;
+    let mut tx = pool.begin().await?;
+    let (tenant_id, space_id, role) =
+        lock_node_space(&mut tx, actor_id, NodeRef::File(file_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let current = fetch_file_conn(&mut tx, file_id).await?;
+    if name_taken(
+        &mut tx,
+        space_id,
+        current.parent_id,
+        &new_name,
+        None,
+        Some(file_id),
+    )
+    .await?
+    {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+    let file = sqlx::query_as::<_, File>(
+        "UPDATE file SET name = $2, updated_at = now() WHERE id = $1 \
+         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                   blob_id, created_by, created_at, updated_at",
+    )
+    .bind(file_id)
+    .bind(&new_name)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("file.renamed")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("file", file_id)
+            .metadata(json!({ "from": current.name, "to": new_name })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+pub async fn move_file(
+    pool: &PgPool,
+    actor_id: Uuid,
+    file_id: Uuid,
+    new_parent_id: Option<Uuid>,
+) -> Result<File, MetadataError> {
+    let mut tx = pool.begin().await?;
+    let (tenant_id, space_id, role) =
+        lock_node_space(&mut tx, actor_id, NodeRef::File(file_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let current = fetch_file_conn(&mut tx, file_id).await?;
+    if let Some(parent_id) = new_parent_id
+        && !parent_exists(&mut tx, tenant_id, space_id, parent_id).await?
+    {
+        return Err(MetadataError::NotFound);
+    }
+    if new_parent_id == current.parent_id {
+        return Ok(current);
+    }
+    if name_taken(
+        &mut tx,
+        space_id,
+        new_parent_id,
+        &current.name,
+        None,
+        Some(file_id),
+    )
+    .await?
+    {
+        return Err(MetadataError::Conflict(
+            "a folder or file with that name already exists here".to_owned(),
+        ));
+    }
+    let file = sqlx::query_as::<_, File>(
+        "UPDATE file SET parent_id = $2, updated_at = now() WHERE id = $1 \
+         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                   blob_id, created_by, created_at, updated_at",
+    )
+    .bind(file_id)
+    .bind(new_parent_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_write_error)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("file.moved")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("file", file_id)
+            .metadata(json!({
+                "fromParentId": current.parent_id,
+                "toParentId": new_parent_id,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+pub async fn delete_file(
+    pool: &PgPool,
+    actor_id: Uuid,
+    file_id: Uuid,
+) -> Result<(), MetadataError> {
+    let mut tx = pool.begin().await?;
+    let (tenant_id, _, role) = lock_node_space(&mut tx, actor_id, NodeRef::File(file_id)).await?;
+    if role < SpaceRole::Editor {
+        return Err(MetadataError::Forbidden);
+    }
+    let _ = fetch_file_conn(&mut tx, file_id).await?;
+    sqlx::query("UPDATE file SET deleted_at = now(), updated_at = now() WHERE id = $1")
+        .bind(file_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("file.deleted")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("file", file_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Grant (or replace) viewer/editor/admin access to a folder or file.
+pub async fn set_grant(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node: NodeRef,
+    grantee_type: GranteeType,
+    grantee_id: Uuid,
+    permission: SpaceRole,
+) -> Result<(), MetadataError> {
+    if permission == SpaceRole::Owner {
+        return Err(MetadataError::Validation(
+            "node grants support viewer, editor or admin, not owner".to_owned(),
+        ));
+    }
+    if permission < SpaceRole::Viewer {
+        return Err(MetadataError::Validation(
+            "invalid grant permission".to_owned(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let (tenant_id, _, role) = lock_node_space(&mut tx, actor_id, node).await?;
+    if role < SpaceRole::Admin {
+        return Err(MetadataError::Forbidden);
+    }
+
+    let grantee_exists = match grantee_type {
+        GranteeType::User => {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM app_user \
+             WHERE id = $1 AND tenant_id = $2 AND status = 'active')",
+            )
+            .bind(grantee_id)
+            .bind(tenant_id)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+        GranteeType::Team => {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM team WHERE id = $1 AND tenant_id = $2)",
+            )
+            .bind(grantee_id)
+            .bind(tenant_id)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+    if !grantee_exists {
+        return Err(MetadataError::NotFound);
+    }
+
+    let (node_type, node_id) = match node {
+        NodeRef::Folder(id) => ("folder", id),
+        NodeRef::File(id) => ("file", id),
+    };
+    sqlx::query(
+        "INSERT INTO node_grant \
+         (id, tenant_id, node_type, node_id, grantee_type, grantee_id, permission, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+         ON CONFLICT (node_type, node_id, grantee_type, grantee_id) \
+         DO UPDATE SET permission = EXCLUDED.permission, updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id)
+    .bind(node_type)
+    .bind(node_id)
+    .bind(grantee_type.as_str())
+    .bind(grantee_id)
+    .bind(permission.as_str())
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
+
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("grant.set")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target(node_type, node_id)
+            .metadata(json!({
+                "granteeType": grantee_type.as_str(),
+                "granteeId": grantee_id,
+                "permission": permission.as_str(),
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Remove an explicit grant.
+pub async fn remove_grant(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node: NodeRef,
+    grantee_type: GranteeType,
+    grantee_id: Uuid,
+) -> Result<(), MetadataError> {
+    let mut tx = pool.begin().await?;
+    let (tenant_id, _, role) = lock_node_space(&mut tx, actor_id, node).await?;
+    if role < SpaceRole::Admin {
+        return Err(MetadataError::Forbidden);
+    }
+    let (node_type, node_id) = match node {
+        NodeRef::Folder(id) => ("folder", id),
+        NodeRef::File(id) => ("file", id),
+    };
+    let result = sqlx::query(
+        "DELETE FROM node_grant \
+         WHERE node_type = $1 AND node_id = $2 \
+           AND grantee_type = $3 AND grantee_id = $4 AND tenant_id = $5",
+    )
+    .bind(node_type)
+    .bind(node_id)
+    .bind(grantee_type.as_str())
+    .bind(grantee_id)
+    .bind(tenant_id)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(MetadataError::NotFound);
+    }
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("grant.removed")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target(node_type, node_id)
+            .metadata(json!({
+                "granteeType": grantee_type.as_str(),
+                "granteeId": grantee_id,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Validate a folder description before exposing it to callers that will
+/// later add folder descriptions; kept here so validation stays consistent.
+pub fn validate_folder_description(description: &str) -> Result<(), MetadataError> {
+    validate_description(description)
+}

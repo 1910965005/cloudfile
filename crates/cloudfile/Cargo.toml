@@ -13,20 +13,31 @@ name = "cloudfile"
 path = "src/lib.rs"
 
 [dependencies]
+argon2 = "0.5.3"
 axum = "0.8"
+base64 = "0.22.1"
+bytes = "1.12.2"
 chrono = { version = "0.4", features = ["serde"] }
 cloudfile-storage = { path = "../cloudfile-storage" }
 clap = { version = "4", features = ["derive", "env"] }
+getrandom = "0.2.17"
+http = "1.6.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-rustls = "0.27.11"
+hyper-util = { version = "0.1.22", features = ["client", "client-legacy", "http1", "tokio"] }
+ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "json", "macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "time"] }
+url = "2.5.9"
 tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
-utoipa = { version = "5", features = ["axum_extras"] }
+utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 uuid = { version = "1", features = ["serde", "v7"] }
 
 [dev-dependencies]
-http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }

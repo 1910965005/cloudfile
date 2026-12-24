@@ -6,9 +6,14 @@
 //! storage adapters will be added as separate modules while keeping the
 //! binary layout (`api`, `worker`, `cli`) stable.
 
+pub mod audit;
 pub mod db;
 pub mod http;
+pub mod identity;
+pub mod metadata;
+pub mod oidc;
 pub mod openapi;
+pub mod spaces;
 pub mod state;
 pub mod task;
 
