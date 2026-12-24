@@ -146,7 +146,7 @@ function App() {
               <a className="button secondary" href="#auth">
                 {currentUser ? "账户与登录" : "登录云盘"}
               </a>
-              <span className="version-chip">v0.4 架构 · 0.1.0 实现</span>
+              <span className="version-chip">v0.5 架构 · 0.1.0 实现</span>
             </div>
           </div>
 

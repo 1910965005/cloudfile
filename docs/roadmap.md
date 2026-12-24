@@ -1,0 +1,183 @@
+# cloudfile 当前状态与任务规划（v0.5）
+
+| 项目 | 内容 |
+| --- | --- |
+| 文档状态 | v0.5 规划基线，随架构 v0.5 生效 |
+| 日期 | 2026-12-24 |
+| 对应架构 | [架构设计 v0.5](architecture.md) |
+| 对应决策 | [决策记录 v0.5](decisions.md) |
+| 已交付基线 | `main` / 标签 `stage6-complete` |
+| 说明 | 本文档记录阶段 0-6 的实际交付状态、与 v0.4 方案的收敛决策，以及阶段 7-12 的任务规划与验收标准 |
+
+## 1. 当前状态总览
+
+### 1.1 已交付阶段
+
+| 阶段 | 状态 | 已交付能力 |
+| --- | --- | --- |
+| 阶段 0 | 已完成 | Rust workspace、Docker Compose 开发环境、OpenAPI 3.1 契约与 TypeScript 生成、PostgreSQL 任务表、RustFS 兼容性测试套件 |
+| 阶段 1 | 已完成 | OIDC Authorization Code + PKCE 登录、本地管理员、应急模式、会话 Cookie、API Token、租户/用户/团队/个人与团队空间、成员角色、目录与文件元数据、节点 grant 授权 |
+| 阶段 2 | 已完成 | 统一上传会话状态机、空间配额预占/结算/释放与台账、单次/分片流式中转上传、`ListParts` 续传、完成校验与元数据提交、取消/过期/失败清理任务 |
+| 阶段 3 | 已完成 | 预签名单次直传与分片直传、预签名 URL 短期签发、分片 CRC64NVME 校验头、直传/中转共享会话与提交逻辑、公开 endpoint 与内网 endpoint 分离 |
+| 阶段 4 | 已完成 | 代理流式下载、单区间 Range/416、预签名下载、原始文件名 `Content-Disposition`、读取权限校验与下载审计 |
+| 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
+| 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
+
+### 1.2 代码与数据结构现状
+
+- 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker）与 `crates/cloudfile-storage`（S3 适配、流式上传/下载、预签名与 RustFS 兼容测试）。
+- 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Query + openapi-fetch + Vitest）。
+- 数据库迁移：
+  - `0001_task_queue.sql`：`task`
+  - `0002_identity_and_spaces.sql`：租户、用户、团队、空间、目录/文件、blob、grant、API Token、审计
+  - `0003_oidc_login_flow.sql`：OIDC 登录流程
+  - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
+- 后台任务：`cargo run -p cloudfile -- worker`，Compose `app` profile 提供 `worker` 服务；支持 `--once` 执行一次扫描与队列排空。
+- 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
+- 当前验证基线：Rust 全量测试（含 38 个 SQLx 集成测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/11 个 Vitest 测试均通过。
+
+### 1.3 当前边界与已知缺口
+
+- 尚无预览与缩略图能力：没有 `preview_asset`/`preview_pack` 表、`PreviewStore` 抽象、预览 Worker 与缩略图 API。
+- Web 尚未完全采用 v0.4 T6 中的目标 UI/前端工程：当前使用手写 CSS 与轻量组件，未引入 Tailwind/shadcn、TanStack Router/Virtual、Zod、lucide；`upload-core` 位于 `web/src/upload-core`，尚未抽成独立包；会话续传元数据保存在 `localStorage` 而非 IndexedDB。
+- 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
+- 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
+- 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
+- 删除文件当前会立即释放配额并在无引用时标记 blob 删除、排队清理对象；尚未引入回收站或延迟删除保留期。
+- 对象存储当前为单配置 bucket + 可选公开签名 endpoint；尚无数据库中的多后端/能力矩阵表。
+- 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
+- 自动化测试尚无 Playwright E2E、`cargo nextest`、`cargo deny` 与完整 CI 流水线。
+
+## 2. v0.5 规划决策（P1-P7）
+
+| 编号 | 决策 | 结论与理由 |
+| --- | --- | --- |
+| P1 | Web 工程渐进升级 | 保留当前可运行的 React + TypeScript + 手写 CSS 基线；在阶段 8/9 逐步引入 TanStack Router/Virtual、统一组件与样式体系（Tailwind/shadcn 或等价轻量方案）与组件测试，不在阶段 7 前做全量重写 |
+| P2 | `upload-core` 包化时机 | 先保持 `web/src/upload-core` 独立模块边界；阶段 9 抽为 workspace 包并加入 IndexedDB 持久化，供 SPA 与后续 Tauri 复用 |
+| P3 | 认证保持服务端会话 | 继续使用服务端 HttpOnly Cookie、SameSite/Origin 校验与后端 PKCE；不把 OIDC token 放入浏览器存储，`oidc-client-ts` 不再作为必选依赖 |
+| P4 | Worker 拆分策略 | 生命周期 Worker 继续以 `cloudfile worker` 子命令提供；预览处理必须拆为独立预览 Worker 进程/镜像与受限子进程，不与 API/生命周期 Worker 共享解码进程 |
+| P5 | 可观测性分步落地 | 阶段 7 保持结构化日志与操作摘要；阶段 8 增加 Prometheus 指标、OTel 导出、request ID 贯穿与限流/告警 |
+| P6 | 存储后端保持单实例 | 当前保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`；多存储后端与能力矩阵在需要时引入 `storage_backend` 表和选择策略，不在阶段 7 提前泛化 |
+| P7 | 删除语义与回收站 | 当前删除为逻辑删除并立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理（保留期后 purge），并允许恢复未过期文件 |
+
+## 3. v0.5 目标架构调整
+
+### 3.1 进程与部署形态
+
+```text
+Web SPA / CLI / 后续客户端
+          │ API（同源 Cookie 或 API Token）
+          v
+   API 服务（Rust/Axum）
+     ├── 身份/空间/元数据/上传会话/下载/配额/审计/运维摘要
+     ├── PostgreSQL（状态、任务表、预览索引、配额台账）
+     ├── S3 兼容对象存储（主 blob、预览单对象/pack）
+     └── 任务表
+            ├── cloudfile worker（生命周期：过期会话、清理、配额对账）
+            └── 预览 Worker（独立镜像/进程：图片/视频/文档解码与派生生成）
+```
+
+### 3.2 预览与缩略图目标
+
+- 数据表：`preview_pack`（打包对象元数据与封口状态）与 `preview_asset`（源 blob、变体、规格/生成器版本、状态、内容类型、宽高、长度、校验值、单对象 key 或 pack 偏移）。
+- `PreviewStore` 抽象：API 与生成器只通过统一接口读字节；首个实现为单对象对象存储后端（`previews/{blob_id}/{variant}`），后续在阈值触发时切换 pack 后端。
+- 异步生成：支持图片首批，视频首帧与 PDF 首页随后；`sm` 长边约 256 px、`md` 按需 1024 px，优先 WebP，必要时 JPEG。
+- 安全：严格限制输入大小、解码像素、耗时与内存；识别实际格式而非扩展名；剥离 EXIF 并处理方向；预览 Worker 非 root、隔离容器、无外网访问、有限并发。
+- 读路径：先校验文件/节点读取权限，再读取预览字节；设置不可变缓存头与 ETag；缺失时可触发按需生成并返回 202/占位，失败回退文件类型图标。
+- 生命周期：源 blob 无引用或失效时标记预览 `STALE` 并排队清理；pack 与预览单对象清理均通过任务表幂等执行。
+
+### 3.3 数据与任务扩展原则
+
+- 迁移前向兼容；新增预览能力使用独立迁移（预计 `0005_preview_assets.sql`），不破坏已有上传/下载/配额表。
+- 新任务类型遵循现有 `task` 表：`preview.generate`、`preview.cleanup`、后续 `preview.pack.seal`，均需幂等键、重试退避与死信日志。
+- 审计事件覆盖预览生成完成/失败/清理，以及阶段 8 后的配额管理、限流拒绝等关键动作。
+
+## 4. 分阶段任务规划
+
+### 阶段 7：预览与缩略图（下一阶段，最高优先级）
+
+**目标**：在隔离预览 Worker 中异步生成图片缩略图，API 提供受权限保护的预览读取，不影响上传/下载主链路。
+
+建议拆分为四个小提交周期：
+
+1. **7A 预览数据模型与存储抽象**
+   - 新增迁移 `0005_preview_assets.sql`：`preview_asset`（唯一键 `(source_blob_id, variant, spec_version, generator_version)`、状态 `pending/generating/ready/failed/stale`、定位字段、字节长度、校验值、时间戳）与 `preview_pack` 基础表。
+   - 定义 `PreviewStore` 抽象与单对象后端；在 `cloudfile-storage` 增加预览对象写入/删除（复用 S3 适配与幂等语义）。
+   - 单元/SQLx 测试覆盖唯一键、状态流转与单对象读写。
+2. **7B 隔离预览 Worker**
+   - 新建独立预览 Worker 容器/二进制入口与镜像，安装并固定 `libvips`（首批）；后续按需加入 `ffmpeg`/`poppler`。
+   - 实现图片解码与缩放：输入大小/像素上限、格式识别、EXIF 移除与方向修正、`sm` 256/`md` 1024、WebP 优先/JPEG 回退。
+   - 由任务表消费 `preview.generate`：幂等生成、失败重试/死信、任务租约与超时；资源限制与非 root 运行。
+3. **7C 预览 API 与触发链路**
+   - 上传提交成功后对支持的 MIME 入队 `preview.generate`（不阻塞提交）。
+   - 新增 `GET /api/v1/files/{file_id}/preview/{variant}`（变体 `sm`/`md`）：复用文件读取权限；`ready` 返回字节与 `Content-Type`/`ETag`/`Cache-Control`；`pending/generating` 返回 202 或占位；`failed/stale` 可触发重建；文件不支持时 404/415。
+   - 列表元数据可按需返回预览状态，便于 Web 显示缩略图或类型图标。
+4. **7D 预览生命周期与验收**
+   - 源文件删除/无引用时标记预览 `stale` 并入队 `preview.cleanup`；清理任务幂等删除单对象并更新索引。
+   - 集成测试：上传图片→生成→权限拒绝→重复任务幂等→损坏/超大输入失败→删除清理→Worker 重试死信。
+   - 更新 `docs/rustfs-compatibility.md` 与接口文档。
+5. **7E pack 后端与缓存（在 7A-7D 稳定后）**
+   - 评估单对象数量与延迟后实现 pack 封装、Range 读取、封口任务与 pack GC。
+   - 可选加入内存/LRU 热缓存（仅缓存，不作为真相源）。
+
+**阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。
+
+### 阶段 8：生产加固与可观测性
+
+- 增加 Prometheus 指标端点与关键指标：上传成功率/失败原因、活跃与过期会话、任务队列积压/死信、配额漂移、预览生成成功率与耗时、存储错误。
+- 接入 OpenTelemetry OTLP（按部署可选）与贯穿 API→任务→Worker→存储的 request/task ID。
+- 上传/下载/预览限流与并发保护；配额管理 API（管理员调整空间 quota）；备份/恢复与运维手册。
+- 引入 `cargo nextest`、`cargo deny`、Playwright 基础 E2E、CI 流水线（fmt/clippy/test/contract-check/web build/test）。
+- 验收：核心指标可抓取告警；死信与失败任务可定位；关键路径有 E2E 回归。
+
+### 阶段 9：Web SPA 完善与 upload-core 包化
+
+- 将 `upload-core` 抽为独立 workspace 包，加入 IndexedDB 会话/进度持久化与更强恢复策略。
+- 渐进引入 TanStack Router/Virtual、统一组件与样式体系；完善错误/空态/无障碍。
+- 增加预览网格/灯箱、团队/成员/授权管理 UI、API Token 管理 UI、空间配额展示与管理员运维摘要界面。
+- 验收：大目录虚拟滚动、刷新续传、预览展示、权限 UI 与 E2E 覆盖。
+
+### 阶段 10：协作与文件生命周期
+
+- 回收站：将删除流程改为延迟清理（保留期后 `file.purge`），支持恢复未过期文件；配额与清理任务一致。
+- 文件版本、复制、公开分享链接与更完整协作权限 UI（跨租户共享按后续专项评估）。
+- 验收：删除/恢复/过期清理闭环，配额正确，审计完整。
+
+### 阶段 11：高级传输与内容服务
+
+- 未知大小代理上传（带 `max_bytes` 上限与流式限额）、字节级断点续传/`tus` 评估、持续追加会话 O7。
+- 内容安全扫描钩子、可选内容指纹/去重（BLAKE3 扩展位）、Office 文档预览独立转换 Worker。
+- 验收：每项能力有明确上限、配额/TTL/清理策略与独立开关。
+
+### 阶段 12：客户端与生态
+
+- Rust CLI（基于 OpenAPI 契约与 API Token）、OpenAPI SDK 发布策略、Tauri 2 桌面端（复用 SPA 与 upload-core）、移动端 PWA 评估。
+- 验收：核心 API 契约兼容，CLI/桌面端完成上传、下载、续传与预览基础流程。
+
+## 5. 近期执行计划（阶段 7 迭代清单）
+
+| 顺序 | 任务 | 主要涉及模块 | 验收 |
+| --- | --- | --- | --- |
+| 1 | 确认阶段 7 细节策略（支持格式与大小上限、libvips 版本、是否先不做 pack） | `docs/architecture.md`/`docs/decisions.md`/新增预览决策 | 形成可执行规格并更新架构版本记录（如需要） |
+| 2 | 7A 预览迁移与 `PreviewStore` 单对象后端 | `crates/cloudfile/migrations/0005_*`、`src/preview.rs`、`cloudfile-storage` | 迁移测试、单对象读写/权限/幂等测试通过 |
+| 3 | 7B 预览 Worker 镜像与图片生成 | 新预览 Worker crate/镜像、Compose `preview-worker`、任务处理器 | 图片生成 sm/md、EXIF/尺寸/格式测试、Worker 隔离运行 |
+| 4 | 7C 预览 API 与上传触发 | `upload` 提交入队、`http/preview.rs`、OpenAPI、Web 类型生成 | 端到端 HTTP 测试、权限 404/403、202/ready 行为 |
+| 5 | 7D 清理与文档 | `metadata::delete_file`/预览清理任务、测试 | 删除后 stale/cleanup、Worker 幂等清理、契约与文档更新 |
+
+## 6. 质量门禁与协作约束
+
+- 所有开发、构建、测试在容器内执行；Docker 使用 `sudo docker` / `sudo docker compose`；不在宿主机安装 Rust/Node/pnpm/RustFS。
+- 每个提交保持小步可回滚；阶段实现不随意提升架构版本，仅架构策略变化时更新 `docs/architecture.md`、`docs/decisions.md` 并创建 `arch-vX.Y` 标签。
+- 每阶段合并前执行：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --all-targets`、`make COMPOSE="sudo docker compose" contract-check`、Web `pnpm typecheck && pnpm build && pnpm test`。
+- 涉及存储适配变更时运行 RustFS 兼容性测试并更新 `docs/rustfs-compatibility.md`。
+- 关注 2 核/低内存/磁盘限制：避免并行执行多个 Cargo 任务，新增媒体处理依赖前先评估镜像体积与构建时间。
+
+## 7. 风险与待确认事项
+
+- **媒体依赖与镜像体积**：`libvips`/`ffmpeg`/`poppler` 会增加镜像与构建成本；阶段 7 首批应只引入图片所需最小依赖，并单独镜像。
+- **不可信输入安全**：图片解压炸弹、畸形文件、超大尺寸与 EXIF 泄露必须在 Worker 资源限制与超时内失败；不得在 API 进程内解码。
+- **pack 时机**：单对象缩略图实现简单，但百万级小对象会带来对象存储请求与元开销；先以指标验证再切 pack。
+- **前端升级范围**：框架迁移与预览功能并行时注意保持现有上传/下载可用；优先补测试再迁 UI 依赖。
+- **回收站与保留策略**：回收站需要在引入时调整删除清理时序，当前立即清理语义不能直接支持恢复。
+- **测试耗时**：全量 Rust 测试当前耗时较长，阶段 8 引入 nextest/CI 后需拆分快慢测试。
+- **观察指标**：限流与告警阈值需结合部署规模压测确定，不提前写死生产参数。

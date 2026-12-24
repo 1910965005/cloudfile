@@ -1,11 +1,12 @@
-# cloudfile 决策记录（v0.4）
+# cloudfile 决策记录（v0.5）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.4 生效 |
+| 文档状态 | 随架构 v0.5 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.4](architecture.md) |
-| 说明 | 记录 D1-D10、O1-O8 与 T1-T8 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
+| 对应架构 | [架构设计 v0.5](architecture.md) |
+| 规划文档 | [当前状态与任务规划](roadmap.md) |
+| 说明 | 记录 D1-D10、O1-O8、T1-T8 与 v0.5 规划收敛决策 P1-P7 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
 
 ## 决策总览
 
@@ -38,8 +39,15 @@
 | T6 | Web 前端 | React + TypeScript strict + Vite + pnpm；TanStack、shadcn/ui、upload-core |
 | T7 | Worker/CLI/桌面 | Rust 预览 Worker、CLI；桌面端后续 Tauri 2 复用 SPA |
 | T8 | 工程与观测 | tracing + OTel + Prometheus；Rust/前端自动化测试与 Compose 开发环境 |
+| P1 | Web 渐进升级 | 保留现有 React 基线与手写 CSS，阶段 8/9 逐步引入路由/虚拟列表/统一组件体系，不在阶段 7 前全量重写 |
+| P2 | upload-core 包化 | 先保持独立源码模块边界，阶段 9 抽为 workspace 包并增加 IndexedDB 持久化 |
+| P3 | 服务端会话认证 | 继续使用 HttpOnly Cookie、SameSite/Origin 校验与后端 PKCE；不在浏览器保存 OIDC token |
+| P4 | Worker 拆分 | 生命周期 Worker 保留 `cloudfile worker` 子命令；预览处理拆为独立 Worker 进程/镜像与受限子进程 |
+| P5 | 可观测性分步 | 阶段 7 前保持结构化日志与运维摘要，阶段 8 增加 Prometheus/OTel/限流/告警 |
+| P6 | 单存储实例 | 保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`，多后端/能力矩阵按需在后续阶段引入 |
+| P7 | 删除与回收站 | 当前逻辑删除后立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理并支持恢复 |
 
-> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8。
+> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7。
 
 ---
 
@@ -749,6 +757,47 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 - 测试：SQLx 数据库测试；PostgreSQL + RustFS 集成测试；任务并发/租约测试；前端 Vitest + Testing Library + Playwright E2E；OpenAPI 生成物漂移检查。
 - 开发环境：Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC（Dex 或 Keycloak）；版本固定并纳入兼容性矩阵。
 - 前端质量门禁：TypeScript `tsc --noEmit`、构建、Lint/格式化、单测与 E2E。
+
+---
+
+## v0.5 规划重基线决策（P1-P7）
+
+这些决策以阶段 0-6 已交付实现为基线，明确哪些 v0.4 目标继续保留、哪些按现状渐进收敛；详细阶段规划见 [roadmap.md](roadmap.md)。
+
+### P1 Web 工程渐进升级
+
+- **结论**：保留当前 React + TypeScript + Vite + TanStack Query + 手写 CSS 的可运行基线；阶段 8/9 再逐步引入 TanStack Router/Virtual、统一组件与样式体系（Tailwind/shadcn 或等价轻量方案）、表单校验与 E2E。
+- **理由**：当前上传、下载和空间浏览已可用，阶段 7 的重点是预览链路；先补功能与测试再做 UI 框架迁移，避免同时引入依赖和回归风险。
+
+### P2 upload-core 包化时机
+
+- **结论**：`web/src/upload-core` 保持独立模块边界和零 React 依赖；阶段 9 抽为 pnpm workspace 包，并将续传元数据从 `localStorage` 升级为 IndexedDB。
+- **理由**：当前持久化内容仅为上传会话指纹和 ID，`localStorage` 足够且跨刷新可用；等桌面端/PWA 复用需求明确后再确定包发布与接口形态。
+
+### P3 服务端会话认证
+
+- **结论**：保留服务端 HttpOnly 会话 Cookie、SameSite/Origin 校验与后端 PKCE 流程；`oidc-client-ts` 不作为浏览器端必选依赖。
+- **理由**：浏览器不保存 OIDC token 能减少 XSS 泄露面，现有实现已通过 OIDC 假提供方和会话测试。
+
+### P4 Worker 拆分策略
+
+- **结论**：生命周期 Worker 继续作为 `cloudfile worker` 子命令与 API 共用镜像；阶段 7 的预览解码必须运行在独立预览 Worker 容器/进程内，使用受限子进程，不与 API/生命周期 Worker 混合。
+- **理由**：清理和扫描是纯 Rust/数据库/存储操作，职责轻量；媒体解码处理不可信输入，需要独立依赖、资源限制与崩溃隔离。
+
+### P5 可观测性分步落地
+
+- **结论**：当前以结构化 `tracing` 日志、死信 `error` 日志和 `GET /api/v1/admin/ops/summary` 作为基础运维手段；阶段 8 增加 Prometheus 指标、OTel 导出、请求/任务 ID 贯穿、限流与告警接入。
+- **理由**：先保证生命周期正确性与死信可见，再引入指标/追踪后端依赖，避免拖慢阶段 7。
+
+### P6 单存储实例
+
+- **结论**：当前使用单 bucket 配置，并拆分内网 `CLOUDFILE_S3_ENDPOINT` 与浏览器签名用 `CLOUDFILE_S3_PUBLIC_ENDPOINT`；多存储后端与能力矩阵表按后续需求引入。
+- **理由**：直传兼容性已在单实例 RustFS 验证；多后端选择、迁移与路由策略需要独立设计，不与预览存储抽象混淆。
+
+### P7 删除语义与回收站
+
+- **结论**：当前 `delete_file` 为逻辑删除，立即释放配额并在无引用时清理 blob 对象；阶段 10 引入回收站时改为延迟清理（保留期后 purge）并支持恢复未过期文件。
+- **理由**：先保证配额和对象不泄漏；恢复语义涉及任务取消/延迟、版本与配额占用策略，作为独立阶段设计。
 
 ---
 
