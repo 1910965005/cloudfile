@@ -3,7 +3,12 @@
 use std::{net::SocketAddr, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
-use cloudfile::{db, openapi, router, state::AppState};
+use cloudfile::{
+    db, identity,
+    oidc::{OidcConfig, OidcService, configure_provider},
+    openapi, router,
+    state::AppState,
+};
 use cloudfile_storage::{S3Config, S3Storage};
 use tracing_subscriber::EnvFilter;
 
@@ -58,10 +63,44 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
     let pool = db::connect_from_env().await?;
     db::migrate(&pool).await?;
 
+    if let (Ok(username), Ok(password)) = (
+        std::env::var("CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME"),
+        std::env::var("CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD"),
+    ) && !username.trim().is_empty()
+        && !password.is_empty()
+    {
+        let tenant_slug = std::env::var("CLOUDFILE_BOOTSTRAP_TENANT_SLUG")
+            .unwrap_or_else(|_| "default".to_owned());
+        let tenant_name = std::env::var("CLOUDFILE_BOOTSTRAP_TENANT_NAME")
+            .unwrap_or_else(|_| "Default tenant".to_owned());
+        let admin = identity::bootstrap_local_admin(
+            &pool,
+            tenant_slug.trim(),
+            tenant_name.trim(),
+            username.trim(),
+            password.as_str(),
+        )
+        .await?;
+        tracing::info!(user_id = %admin.id, "local administrator is ready");
+    }
+
+    let oidc = match OidcConfig::from_env()? {
+        Some(config) => {
+            let provider = configure_provider(&pool, &config).await?;
+            tracing::info!(
+                provider = %provider.slug,
+                issuer = %provider.issuer,
+                "OIDC provider configured"
+            );
+            Some(std::sync::Arc::new(OidcService::new(config)?))
+        }
+        None => None,
+    };
+
     let storage = S3Storage::new(S3Config::from_env()?);
     storage.ensure_bucket().await?;
 
-    let state = AppState::with_dependencies(pool, storage);
+    let state = AppState::with_dependencies(pool, storage).with_oidc(oidc);
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
     tracing::info!(
         address = %listener.local_addr()?,

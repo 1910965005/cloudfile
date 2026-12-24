@@ -20,6 +20,16 @@ x-rust-service: &rust-service
     CLOUDFILE_S3_SECRET_ACCESS_KEY: cloudfile-dev-secret-0123456789
     CLOUDFILE_S3_FORCE_PATH_STYLE: "true"
     AWS_EC2_METADATA_DISABLED: "true"
+    CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME: admin
+    CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD: cloudfile-dev-admin-password
+    CLOUDFILE_BOOTSTRAP_TENANT_SLUG: default
+    CLOUDFILE_BOOTSTRAP_TENANT_NAME: Default tenant
+    CLOUDFILE_OIDC_ISSUER: http://127.0.0.1:5556/dex
+    CLOUDFILE_OIDC_INTERNAL_BASE: http://dex:5556/dex
+    CLOUDFILE_OIDC_CLIENT_ID: cloudfile-web
+    CLOUDFILE_OIDC_CLIENT_SECRET: cloudfile-web-dev-secret
+    CLOUDFILE_OIDC_REDIRECT_URI: http://127.0.0.1:5173/api/v1/auth/oidc/dex/callback
+    CLOUDFILE_WEB_BASE_URL: http://127.0.0.1:5173
   volumes:
     - .:/workspace
     - cargo-home:/cargo

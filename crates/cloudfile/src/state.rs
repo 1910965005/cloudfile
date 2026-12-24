@@ -1,13 +1,29 @@
+use std::fmt;
+
 use cloudfile_storage::S3Storage;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::oidc::SharedOidcService;
+
 /// Shared, read-mostly application state.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AppState {
     instance_id: Uuid,
     db: Option<PgPool>,
     storage: Option<S3Storage>,
+    oidc: Option<SharedOidcService>,
+}
+
+impl fmt::Debug for AppState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppState")
+            .field("instance_id", &self.instance_id)
+            .field("db", &self.db.is_some())
+            .field("storage", &self.storage.is_some())
+            .field("oidc", &self.oidc.is_some())
+            .finish()
+    }
 }
 
 impl AppState {
@@ -18,6 +34,7 @@ impl AppState {
             instance_id: Uuid::now_v7(),
             db: None,
             storage: None,
+            oidc: None,
         }
     }
 
@@ -28,6 +45,7 @@ impl AppState {
             instance_id: Uuid::now_v7(),
             db: Some(db),
             storage: Some(storage),
+            oidc: None,
         }
     }
 
@@ -38,7 +56,18 @@ impl AppState {
             instance_id: Uuid::now_v7(),
             db: Some(db),
             storage: None,
+            oidc: None,
         }
+    }
+
+    /// Attach an optional OIDC client for browser login flows.
+    pub fn with_oidc(mut self, oidc: Option<SharedOidcService>) -> Self {
+        self.oidc = oidc;
+        self
+    }
+
+    pub fn oidc(&self) -> Option<&SharedOidcService> {
+        self.oidc.as_ref()
     }
 
     pub fn instance_id(&self) -> Uuid {

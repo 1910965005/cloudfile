@@ -104,4 +104,12 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/healthz"]["get"].is_object());
     assert!(spec["paths"]["/readyz"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/system/info"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/config"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/local/login"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/me"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/oidc/{slug}/callback"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/auth/api-tokens"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/admin/emergency-mode"]["post"].is_object());
+    assert!(spec["components"]["schemas"]["AuthMeResponse"].is_object());
+    assert!(spec["components"]["schemas"]["ErrorResponse"].is_object());
 }

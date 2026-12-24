@@ -1,0 +1,193 @@
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{
+    identity::IdentityError, metadata::MetadataError, oidc::OidcError, spaces::SpaceError,
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ErrorDetail {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ErrorResponse {
+    pub error: ErrorDetail,
+}
+
+/// Uniform API error with an HTTP status, stable machine code and message.
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+impl ApiError {
+    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+
+    pub fn unauthenticated() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "authentication is required",
+        )
+    }
+
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
+    pub fn insufficient_scope(scope: &str) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "insufficient_scope",
+            format!("API token does not include scope '{scope}'"),
+        )
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found", message)
+    }
+
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, "conflict", message)
+    }
+
+    pub fn service_unavailable(message: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            message,
+        )
+    }
+
+    pub fn bad_gateway(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, "upstream_error", message)
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(ErrorResponse {
+                error: ErrorDetail {
+                    code: self.code.to_owned(),
+                    message: self.message,
+                },
+            }),
+        )
+            .into_response()
+    }
+}
+
+impl From<IdentityError> for ApiError {
+    fn from(error: IdentityError) -> Self {
+        match error {
+            IdentityError::Database(error) => {
+                tracing::error!(error = %error, "identity database operation failed");
+                Self::internal("internal server error")
+            }
+            IdentityError::Crypto(message) => {
+                tracing::error!(error = %message, "identity cryptography failed");
+                Self::internal("internal server error")
+            }
+            IdentityError::Validation(message) => Self::bad_request(message),
+            IdentityError::InvalidCredentials => Self::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_credentials",
+                "invalid username or password",
+            ),
+            IdentityError::NotFound => Self::not_found("resource not found"),
+            IdentityError::Forbidden => Self::forbidden("permission denied"),
+            IdentityError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
+impl From<SpaceError> for ApiError {
+    fn from(error: SpaceError) -> Self {
+        match error {
+            SpaceError::Database(error) => {
+                tracing::error!(error = %error, "space database operation failed");
+                Self::internal("internal server error")
+            }
+            SpaceError::Validation(message) => Self::bad_request(message),
+            SpaceError::NotFound => Self::not_found("resource not found"),
+            SpaceError::Forbidden => Self::forbidden("permission denied"),
+            SpaceError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
+impl From<MetadataError> for ApiError {
+    fn from(error: MetadataError) -> Self {
+        match error {
+            MetadataError::Database(error) => {
+                tracing::error!(error = %error, "metadata database operation failed");
+                Self::internal("internal server error")
+            }
+            MetadataError::Validation(message) => Self::bad_request(message),
+            MetadataError::NotFound => Self::not_found("resource not found"),
+            MetadataError::Forbidden => Self::forbidden("permission denied"),
+            MetadataError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
+impl From<OidcError> for ApiError {
+    fn from(error: OidcError) -> Self {
+        match error {
+            OidcError::Database(error) => {
+                tracing::error!(error = %error, "OIDC database operation failed");
+                Self::internal("internal server error")
+            }
+            OidcError::Config(message) => {
+                tracing::error!(error = %message, "OIDC is misconfigured");
+                Self::internal("OIDC is not configured correctly")
+            }
+            OidcError::Http(message) => {
+                tracing::warn!(error = %message, "OIDC provider request failed");
+                Self::bad_gateway("OIDC provider is unavailable")
+            }
+            OidcError::ProviderNotFound => Self::not_found("OIDC provider not found"),
+            OidcError::InvalidFlow => {
+                Self::bad_request("login flow is invalid or has expired; start again")
+            }
+            OidcError::InvalidToken(message) => {
+                tracing::warn!(error = %message, "OIDC ID token rejected");
+                Self::new(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_token",
+                    "OIDC identity token could not be verified",
+                )
+            }
+            OidcError::Forbidden => Self::forbidden("OIDC login is not permitted"),
+            OidcError::Session(message) => {
+                tracing::error!(error = %message, "OIDC session creation failed");
+                Self::internal("internal server error")
+            }
+        }
+    }
+}
