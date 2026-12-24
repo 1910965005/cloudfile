@@ -57,6 +57,13 @@ make down
 
 如果当前用户没有 Docker 权限，可覆盖 Compose 命令，例如：`make up COMPOSE="sudo docker compose"`。
 
+生产部署使用独立的 `compose.prod.yaml`（生产 Web 静态镜像 + Nginx SPA fallback/反代、生产 Rust 镜像、独立凭据与健康检查），变量模板见 `.env.production.example`，完整步骤、TLS 反代示例、同源中转/受控直传模式与备份恢复见 [生产部署指南](docs/deployment.md)。
+
+```bash
+cp .env.production.example .env   # 修改强密码/公网 URL
+sudo docker compose -f compose.prod.yaml --env-file .env up -d --build
+```
+
 Compose 默认提供以下开发服务：
 
 | 服务 | 地址 | 说明 |
@@ -99,6 +106,7 @@ Compose 默认提供以下开发服务：
 - [当前状态与任务规划（v0.7）](docs/roadmap.md)：阶段 0-7 首期交付基线、架构收敛决策、阶段 8-13（含阶段 10 同步协议）与 Web 界面优化任务拆分、验收标准与下一步候选。
 - [决策记录（v0.7）](docs/decisions.md)：D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 S1-S6 决策、Web/同步架构取舍、缩略图存储分析、方案对比与参考资料。
 - [Web 界面需求与开发指南（v0.7）](docs/web-ui-guide.md)：Web 信息架构、稳定 ID 路由、文件主界面、设置/管理后台、Windows Fluent 主题系统、前端工程规范与 Phase 1-4 实施计划。
+- [生产部署指南](docs/deployment.md)：`compose.prod.yaml` 生产栈、生产 Web 静态镜像与 SPA fallback、反向代理 TLS 示例、上传/下载部署模式、备份恢复与验证清单。
 - [运维、可观测性与生产加固指南](docs/operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
 - [变更流与增量同步协议（v0.7）](docs/sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
 - [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。

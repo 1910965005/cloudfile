@@ -1,0 +1,16 @@
+FROM rust:1.100.1-bookworm AS build
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN cargo build --release -p cloudfile -p cloudfile-preview
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin cloudfile
+COPY --from=build /build/target/release/cloudfile /usr/local/bin/cloudfile
+COPY --from=build /build/target/release/cloudfile-preview /usr/local/bin/cloudfile-preview
+USER cloudfile
+WORKDIR /home/cloudfile
+CMD ["cloudfile", "api", "--bind", "0.0.0.0:8080"]

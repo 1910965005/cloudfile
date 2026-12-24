@@ -1,7 +1,7 @@
 COMPOSE ?= docker compose
 DC = $(COMPOSE)
 
-.PHONY: up down clean tools api rust-fmt rust-lint rust-test rust-compat contract contract-check web-install web-api web-typecheck web-build web-test
+.PHONY: up down clean tools api prod-config prod-up prod-down rust-fmt rust-lint rust-test rust-compat contract contract-check web-install web-api web-typecheck web-build web-test
 
 up:
 	$(DC) up -d postgres rustfs dex
@@ -17,6 +17,15 @@ tools:
 
 api:
 	$(DC) --profile app up --build api worker preview-worker web-dev
+
+prod-config:
+	$(DC) -f compose.prod.yaml --env-file .env config
+
+prod-up:
+	$(DC) -f compose.prod.yaml --env-file .env up -d --build
+
+prod-down:
+	$(DC) -f compose.prod.yaml --env-file .env down
 
 rust-fmt:
 	$(DC) run --rm rust cargo fmt --all -- --check
