@@ -94,6 +94,67 @@ export async function createFolder(
   return data;
 }
 
+export async function renameEntry(entry: EntryDto, name: string): Promise<void> {
+  if (entry.kind === "folder") {
+    const { error, response } = await api.PATCH("/api/v1/folders/{folder_id}", {
+      params: { path: { folder_id: entry.id } },
+      body: { name },
+    });
+    if (!response.ok) {
+      throw new Error(errorMessage(error, response.status, "重命名文件夹失败"));
+    }
+    return;
+  }
+  const { error, response } = await api.PATCH("/api/v1/files/{file_id}", {
+    params: { path: { file_id: entry.id } },
+    body: { name },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "重命名文件失败"));
+  }
+}
+
+export async function moveEntry(
+  entry: EntryDto,
+  targetParentId: string | null,
+): Promise<void> {
+  if (entry.kind === "folder") {
+    const { error, response } = await api.POST("/api/v1/folders/{folder_id}/move", {
+      params: { path: { folder_id: entry.id } },
+      body: { parentId: targetParentId },
+    });
+    if (!response.ok) {
+      throw new Error(errorMessage(error, response.status, "移动文件夹失败"));
+    }
+    return;
+  }
+  const { error, response } = await api.POST("/api/v1/files/{file_id}/move", {
+    params: { path: { file_id: entry.id } },
+    body: { parentId: targetParentId },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "移动文件失败"));
+  }
+}
+
+export async function deleteEntry(entry: EntryDto): Promise<void> {
+  if (entry.kind === "folder") {
+    const { error, response } = await api.DELETE("/api/v1/folders/{folder_id}", {
+      params: { path: { folder_id: entry.id } },
+    });
+    if (!response.ok) {
+      throw new Error(errorMessage(error, response.status, "删除文件夹失败"));
+    }
+    return;
+  }
+  const { error, response } = await api.DELETE("/api/v1/files/{file_id}", {
+    params: { path: { file_id: entry.id } },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "删除文件失败"));
+  }
+}
+
 export async function requestDownload(
   fileId: string,
   preferredMode: "proxy" | "direct" | null = "direct",

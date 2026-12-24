@@ -40,6 +40,7 @@ interface UploadManagerProps {
   canEdit: boolean;
   open: boolean;
   onClose: () => void;
+  registerEnqueue?: (handler: ((files: File[]) => void) | null) => void;
 }
 
 const statusLabels: Record<TaskStatus, string> = {
@@ -96,6 +97,7 @@ export function UploadManager({
   canEdit,
   open,
   onClose,
+  registerEnqueue,
 }: UploadManagerProps) {
   const queryClient = useQueryClient();
   const [tasks, setTasks] = useState<UploadTask[]>([]);
@@ -231,6 +233,11 @@ export function UploadManager({
     },
     [canEdit, mode, parentId, spaceId],
   );
+
+  useEffect(() => {
+    registerEnqueue?.(queueFiles);
+    return () => registerEnqueue?.(null);
+  }, [registerEnqueue, queueFiles]);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);

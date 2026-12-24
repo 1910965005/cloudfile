@@ -18,24 +18,16 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { fetchAuthMe, logout } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
 import { connectSyncEvents } from "../api/sync";
 import { UploadManager } from "../components/UploadManager";
+import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { useTheme } from "../theme/ThemeProvider";
 import { AppShellActionsContext } from "./AppShellContext";
 import { useEffect } from "react";
-
-const roleLabels: Record<string, string> = {
-  owner: "所有者",
-  admin: "管理员",
-  editor: "编辑者",
-  viewer: "查看者",
-};
-
-const editableRoles = new Set(["owner", "admin", "editor"]);
 
 const methodLabels: Record<string, string> = {
   local_admin: "本地管理员",
@@ -51,6 +43,13 @@ export function AppShell() {
   const { mode, resolvedMode, cycleMode } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const uploadQueueRef = useRef<((files: File[]) => void) | null>(null);
+  const registerUploadEnqueue = useCallback(
+    (handler: ((files: File[]) => void) | null) => {
+      uploadQueueRef.current = handler;
+    },
+    [],
+  );
 
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe });
   const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
@@ -98,7 +97,7 @@ export function AppShell() {
   const currentFolderId = match?.[2] ?? null;
   const spaces = spacesQuery.data ?? [];
   const currentSpace = spaces.find((space) => space.id === currentSpaceId) ?? null;
-  const canEdit = currentSpace ? editableRoles.has(currentSpace.role) : false;
+  const canEdit = currentSpace ? canEditSpace(currentSpace.role) : false;
   const user = authMe.data?.user;
   const isFilesPage = pathname.startsWith("/files");
   const pageTitle = pathname.startsWith("/settings")
@@ -127,10 +126,24 @@ export function AppShell() {
     canEdit: canEdit && isFilesPage,
     open: uploadOpen,
     onClose: () => setUploadOpen(false),
+    registerEnqueue: registerUploadEnqueue,
+  };
+
+  const shellActions = {
+    openUpload: () => setUploadOpen(true),
+    enqueueFiles: (files: File[]) => {
+      const handler = uploadQueueRef.current;
+      if (!handler || files.length === 0) {
+        return false;
+      }
+      handler(files);
+      setUploadOpen(true);
+      return true;
+    },
   };
 
   return (
-    <AppShellActionsContext.Provider value={{ openUpload: () => setUploadOpen(true) }}>
+    <AppShellActionsContext.Provider value={shellActions}>
       <div className="app-shell">
         <aside className={`app-sidebar${sidebarOpen ? " open" : ""}`} aria-label="主导航">
           <div className="sidebar-brand">
@@ -201,7 +214,7 @@ export function AppShell() {
                         <span className="space-link-name">{space.name}</span>
                         <span className="space-link-role">
                           {space.kind === "personal" ? "个人空间" : "团队空间"} ·{" "}
-                          {roleLabels[space.role] ?? space.role}
+                          {roleLabel(space.role)}
                         </span>
                       </span>
                     </Link>

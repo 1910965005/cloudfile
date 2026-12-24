@@ -15,10 +15,18 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  type DragEvent as ReactDragEvent,
+  type FormEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   createFolder,
+  deleteEntry,
   type EntryDto,
   fetchFolderPath,
   fetchSpaces,
@@ -27,8 +35,15 @@ import {
   requestDownload,
 } from "../api/workspace";
 import { useAppShellActions } from "../app/AppShellContext";
+import { useToast } from "../app/ToastProvider";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FileActionMenu } from "../components/FileActionMenu";
+import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { MoveDialog } from "../components/MoveDialog";
 import { PreviewDialog } from "../components/PreviewDialog";
+import { RenameDialog } from "../components/RenameDialog";
+import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
 
@@ -36,13 +51,15 @@ type ViewMode = "list" | "grid";
 type SortKey = "name" | "size" | "updatedAt";
 type SortOrder = "asc" | "desc";
 
-const editableRoles = new Set(["owner", "admin", "editor"]);
-const roleLabels: Record<string, string> = {
-  owner: "所有者",
-  admin: "管理员",
-  editor: "编辑者",
-  viewer: "查看者",
-};
+const VIEW_PREFERENCE_KEY = "cloudfile.files.view";
+
+function readStoredView(): ViewMode {
+  try {
+    return window.localStorage.getItem(VIEW_PREFERENCE_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 function readInitialUrlState(): {
   view: ViewMode;
@@ -51,7 +68,9 @@ function readInitialUrlState(): {
   q: string;
 } {
   const params = new URLSearchParams(window.location.search);
-  const view = params.get("view") === "grid" ? "grid" : "list";
+  const viewParam = params.get("view");
+  const view: ViewMode =
+    viewParam === "grid" ? "grid" : viewParam === "list" ? "list" : readStoredView();
   const sortParam = params.get("sort");
   const sort: SortKey =
     sortParam === "size" || sortParam === "updatedAt" || sortParam === "updated"
@@ -65,10 +84,11 @@ function readInitialUrlState(): {
 
 export function FilesPage() {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const params = useParams({ strict: false }) as { spaceId?: string; folderId?: string };
   const spaceId = params.spaceId ?? "";
   const folderId = params.folderId ?? null;
-  const { openUpload } = useAppShellActions();
+  const { openUpload, enqueueFiles } = useAppShellActions();
 
   const initial = useMemo(readInitialUrlState, []);
   const [view, setView] = useState<ViewMode>(initial.view);
@@ -77,9 +97,14 @@ export function FilesPage() {
   const [query, setQuery] = useState(initial.q);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
-  const [previewEntry, setPreviewEntry] = useState<EntryDto | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [detailsEntry, setDetailsEntry] = useState<EntryDto | null>(null);
+  const [renameTarget, setRenameTarget] = useState<EntryDto | null>(null);
+  const [moveTarget, setMoveTarget] = useState<EntryDto | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EntryDto | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepth = useRef(0);
 
   useEffect(() => {
     const search = new URLSearchParams();
@@ -90,7 +115,20 @@ export function FilesPage() {
     const suffix = search.toString();
     const next = `${window.location.pathname}${suffix ? `?${suffix}` : ""}`;
     window.history.replaceState(window.history.state, "", next);
+    try {
+      window.localStorage.setItem(VIEW_PREFERENCE_KEY, view);
+    } catch {
+      // Ignore storage failures.
+    }
   }, [view, sort, order, query]);
+
+  // Reset transient state when switching directories.
+  useEffect(() => {
+    setDetailsEntry(null);
+    setPreviewId(null);
+    setDragActive(false);
+    dragDepth.current = 0;
+  }, [spaceId, folderId]);
 
   const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
   const entriesQuery = useQuery({
@@ -105,14 +143,31 @@ export function FilesPage() {
   });
 
   const currentSpace = spacesQuery.data?.find((space) => space.id === spaceId) ?? null;
-  const canEdit = currentSpace ? editableRoles.has(currentSpace.role) : false;
+  const canEdit = currentSpace ? canEditSpace(currentSpace.role) : false;
 
   const createFolderMutation = useMutation({
     mutationFn: (name: string) => createFolder(spaceId, folderId, name),
     onSuccess: async () => {
+      toast.notify("已创建文件夹", "success");
       setFolderName("");
       setNewFolderOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["entries", spaceId, folderId] });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (entry: EntryDto) => deleteEntry(entry),
+    onSuccess: async (_data, entry) => {
+      toast.notify(`已删除 ${entry.name}`, "success");
+      setDeleteTarget(null);
+      if (detailsEntry?.id === entry.id) {
+        setDetailsEntry(null);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
+      await queryClient.invalidateQueries({ queryKey: ["folder-path"] });
+    },
+    onError: (error) => {
+      toast.notify(error.message, "error");
     },
   });
 
@@ -140,6 +195,17 @@ export function FilesPage() {
     });
   }, [entries, query, sort, order]);
 
+  const previewableEntries = useMemo(
+    () =>
+      visibleEntries.filter(
+        (entry) => entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name),
+      ),
+    [visibleEntries],
+  );
+  const previewIndex = previewId
+    ? previewableEntries.findIndex((entry) => entry.id === previewId)
+    : -1;
+
   function handleCreateFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = folderName.trim();
@@ -148,16 +214,79 @@ export function FilesPage() {
   }
 
   async function handleDownload(entry: EntryDto) {
-    setActionError(null);
     setDownloadingId(entry.id);
     try {
       const ticket = await requestDownload(entry.id, "direct", true);
       await performDownload(ticket);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "下载失败");
+      toast.notify(error instanceof Error ? error.message : "下载失败", "error");
     } finally {
       setDownloadingId(null);
     }
+  }
+
+  function openPreview(entry: EntryDto) {
+    if (previewableEntries.some((item) => item.id === entry.id)) {
+      setPreviewId(entry.id);
+    }
+  }
+
+  function openRename(entry: EntryDto) {
+    setDetailsEntry(null);
+    setRenameTarget(entry);
+  }
+
+  function openMove(entry: EntryDto) {
+    setDetailsEntry(null);
+    setMoveTarget(entry);
+  }
+
+  function openDelete(entry: EntryDto) {
+    setDetailsEntry(null);
+    deleteMutation.reset();
+    setDeleteTarget(entry);
+  }
+
+  function handleDragEnter(event: ReactDragEvent<HTMLElement>) {
+    if (!canEdit) return;
+    const types = Array.from(event.dataTransfer.types ?? []);
+    if (!types.includes("Files")) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragActive(true);
+  }
+
+  function handleDragOver(event: ReactDragEvent<HTMLElement>) {
+    if (!canEdit) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  function handleDragLeave(event: ReactDragEvent<HTMLElement>) {
+    if (!canEdit) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) {
+      setDragActive(false);
+    }
+  }
+
+  function handleDrop(event: ReactDragEvent<HTMLElement>) {
+    if (!canEdit) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragActive(false);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length === 0) return;
+    if (enqueueFiles(files)) {
+      toast.notify(`已添加 ${files.length} 个文件到上传队列`, "success");
+    } else {
+      toast.notify("当前目录不可上传", "error");
+    }
+  }
+
+  function handleSelectView(next: ViewMode) {
+    setView(next);
   }
 
   if (spacesQuery.isPending) {
@@ -195,9 +324,27 @@ export function FilesPage() {
   }
 
   const path = pathQuery.data ?? [];
+  const liveDetails = detailsEntry
+    ? entries.find((entry) => entry.id === detailsEntry.id) ?? detailsEntry
+    : null;
 
   return (
-    <section className="files-page" aria-labelledby="files-title">
+    <section
+      className={`files-page${dragActive ? " drag-active" : ""}`}
+      aria-labelledby="files-title"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive ? (
+        <div className="file-drop-overlay" aria-hidden="true">
+          <Upload size={28} />
+          <strong>释放以上传到当前目录</strong>
+          <span>{currentSpace.name}</span>
+        </div>
+      ) : null}
+
       <div className="files-toolbar">
         <div className="files-toolbar-left">
           <nav className="breadcrumbs" aria-label="目录路径">
@@ -217,7 +364,7 @@ export function FilesPage() {
               </span>
             ))}
           </nav>
-          <span className="role-pill">{roleLabels[currentSpace.role] ?? currentSpace.role}</span>
+          <span className="role-pill">{roleLabel(currentSpace.role)}</span>
         </div>
       </div>
 
@@ -326,7 +473,7 @@ export function FilesPage() {
               className={view === "list" ? "active" : ""}
               aria-label="列表视图"
               aria-pressed={view === "list"}
-              onClick={() => setView("list")}
+              onClick={() => handleSelectView("list")}
             >
               <List size={17} />
             </button>
@@ -335,19 +482,13 @@ export function FilesPage() {
               className={view === "grid" ? "active" : ""}
               aria-label="网格视图"
               aria-pressed={view === "grid"}
-              onClick={() => setView("grid")}
+              onClick={() => handleSelectView("grid")}
             >
               <LayoutGrid size={17} />
             </button>
           </div>
         </div>
       </div>
-
-      {actionError ? (
-        <p className="form-error page-error" role="alert">
-          {actionError}
-        </p>
-      ) : null}
 
       {entriesQuery.isPending || (folderId && pathQuery.isPending) ? (
         <div className="files-skeleton" aria-label="正在加载目录">
@@ -411,9 +552,14 @@ export function FilesPage() {
                     {entry.name}
                   </Link>
                 ) : (
-                  <span className="file-name" title={entry.name}>
+                  <button
+                    className="file-name folder-link file-name-button"
+                    type="button"
+                    title={entry.name}
+                    onClick={() => setDetailsEntry(entry)}
+                  >
                     {entry.name}
-                  </span>
+                  </button>
                 )}
               </div>
               <span className="file-meta">
@@ -427,7 +573,7 @@ export function FilesPage() {
                     type="button"
                     aria-label={`预览 ${entry.name}`}
                     title="预览"
-                    onClick={() => setPreviewEntry(entry)}
+                    onClick={() => openPreview(entry)}
                   >
                     <Eye size={17} />
                   </button>
@@ -444,6 +590,21 @@ export function FilesPage() {
                     <Download size={17} />
                   </button>
                 ) : null}
+                <FileActionMenu
+                  entry={entry}
+                  canEdit={canEdit}
+                  previewable={
+                    entry.kind === "file" &&
+                    isPreviewableImage(entry.contentType, entry.name)
+                  }
+                  downloading={downloadingId === entry.id}
+                  onPreview={() => openPreview(entry)}
+                  onDetails={() => setDetailsEntry(entry)}
+                  onDownload={() => void handleDownload(entry)}
+                  onRename={() => openRename(entry)}
+                  onMove={() => openMove(entry)}
+                  onDelete={() => openDelete(entry)}
+                />
               </div>
             </div>
           ))}
@@ -475,24 +636,31 @@ export function FilesPage() {
                     {entry.name}
                   </Link>
                 ) : (
-                  <span title={entry.name}>{entry.name}</span>
+                  <button
+                    className="folder-link file-name-button"
+                    type="button"
+                    title={entry.name}
+                    onClick={() => setDetailsEntry(entry)}
+                  >
+                    {entry.name}
+                  </button>
                 )}
               </div>
               <div className="file-card-meta">
                 {entry.kind === "folder" ? "文件夹" : formatBytes(entry.sizeBytes ?? 0)}
               </div>
-              {entry.kind === "file" ? (
-                <div className="file-card-actions">
-                  {isPreviewableImage(entry.contentType, entry.name) ? (
-                    <button
-                      className="icon-button"
-                      type="button"
-                      aria-label={`预览 ${entry.name}`}
-                      onClick={() => setPreviewEntry(entry)}
-                    >
-                      <Eye size={16} />
-                    </button>
-                  ) : null}
+              <div className="file-card-actions">
+                {entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name) ? (
+                  <button
+                    className="icon-button"
+                    type="button"
+                    aria-label={`预览 ${entry.name}`}
+                    onClick={() => openPreview(entry)}
+                  >
+                    <Eye size={16} />
+                  </button>
+                ) : null}
+                {entry.kind === "file" ? (
                   <button
                     className="icon-button"
                     type="button"
@@ -502,15 +670,110 @@ export function FilesPage() {
                   >
                     <Download size={16} />
                   </button>
-                </div>
-              ) : null}
+                ) : null}
+                <FileActionMenu
+                  entry={entry}
+                  canEdit={canEdit}
+                  previewable={
+                    entry.kind === "file" &&
+                    isPreviewableImage(entry.contentType, entry.name)
+                  }
+                  downloading={downloadingId === entry.id}
+                  onPreview={() => openPreview(entry)}
+                  onDetails={() => setDetailsEntry(entry)}
+                  onDownload={() => void handleDownload(entry)}
+                  onRename={() => openRename(entry)}
+                  onMove={() => openMove(entry)}
+                  onDelete={() => openDelete(entry)}
+                />
+              </div>
             </article>
           ))}
         </div>
       )}
 
-      {previewEntry ? (
-        <PreviewDialog entry={previewEntry} onClose={() => setPreviewEntry(null)} />
+      {liveDetails ? (
+        <FileDetailsDrawer
+          entry={liveDetails}
+          spaceName={currentSpace.name}
+          path={path}
+          canEdit={canEdit}
+          downloading={downloadingId === liveDetails.id}
+          onClose={() => setDetailsEntry(null)}
+          onPreview={() => {
+            const target = liveDetails;
+            setDetailsEntry(null);
+            openPreview(target);
+          }}
+          onDownload={() => void handleDownload(liveDetails)}
+          onRename={() => openRename(liveDetails)}
+          onMove={() => openMove(liveDetails)}
+          onDelete={() => openDelete(liveDetails)}
+        />
+      ) : null}
+
+      {renameTarget ? (
+        <RenameDialog
+          key={renameTarget.id}
+          entry={renameTarget}
+          onClose={() => setRenameTarget(null)}
+          onDone={() => setRenameTarget(null)}
+        />
+      ) : null}
+
+      {moveTarget ? (
+        <MoveDialog
+          key={moveTarget.id}
+          entry={moveTarget}
+          spaceId={spaceId}
+          onClose={() => setMoveTarget(null)}
+          onDone={() => setMoveTarget(null)}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除项目"
+        description={
+          deleteTarget ? (
+            <>
+              <p>
+                确定删除 <strong>{deleteTarget.name}</strong> 吗？
+              </p>
+              {deleteTarget.kind === "folder" ? (
+                <p className="dialog-hint">仅空文件夹可以删除；非空文件夹请先清空其中内容。</p>
+              ) : null}
+              <p className="dialog-hint">
+                当前版本删除后立即释放空间配额，并清理文件内容与预览；此操作需要后端确认，暂不支持恢复。
+              </p>
+            </>
+          ) : null
+        }
+        confirmLabel="删除"
+        tone="danger"
+        pending={deleteMutation.isPending}
+        error={deleteMutation.isError ? deleteMutation.error.message : null}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget);
+        }}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setDeleteTarget(null);
+          }
+        }}
+      />
+
+      {previewId && previewIndex >= 0 ? (
+        <PreviewDialog
+          entries={previewableEntries}
+          index={previewIndex}
+          onIndexChange={(nextIndex) => {
+            const next = previewableEntries[nextIndex];
+            if (next) setPreviewId(next.id);
+          }}
+          onClose={() => setPreviewId(null)}
+          onDownload={(entry) => void handleDownload(entry)}
+        />
       ) : null}
     </section>
   );

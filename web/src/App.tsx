@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { createAppRouter } from "./app/router";
+import { ToastProvider } from "./app/ToastProvider";
 import { ThemeProvider } from "./theme/ThemeProvider";
 
 function App() {
@@ -10,7 +11,9 @@ function App() {
   const [router] = useState(() => createAppRouter(queryClient));
   return (
     <ThemeProvider>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </ThemeProvider>
   );
 }

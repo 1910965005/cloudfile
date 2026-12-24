@@ -30,6 +30,7 @@
   --scrim: rgba(10, 16, 22, 0.5);
   --preview-bg: #0d141a;
   --danger: #c0493a;
+  --danger-contrast: #ffffff;
   --danger-soft: rgba(192, 73, 58, 0.12);
   --success: #167d5f;
   --success-soft: rgba(22, 125, 95, 0.13);
@@ -72,6 +73,7 @@
   --accent-contrast: #06201e;
   --accent-soft: rgba(79, 184, 174, 0.16);
   --danger: #f08b7d;
+  --danger-contrast: #260f0c;
   --danger-soft: rgba(240, 139, 125, 0.15);
   --success: #65c9a5;
   --success-soft: rgba(101, 201, 165, 0.15);
@@ -144,6 +146,7 @@
   --accent-contrast: #0b1a36;
   --accent-soft: rgba(138, 180, 248, 0.16);
   --danger: #f2b8b5;
+  --danger-contrast: #2d0b08;
   --danger-soft: rgba(242, 184, 181, 0.14);
   --success: #8dd6b4;
   --success-soft: rgba(141, 214, 180, 0.14);
@@ -216,6 +219,7 @@
   --accent-contrast: #ffffff;
   --accent-soft: rgba(10, 132, 255, 0.16);
   --danger: #ff6961;
+  --danger-contrast: #2a0906;
   --danger-soft: rgba(255, 105, 97, 0.15);
   --success: #30d158;
   --success-soft: rgba(48, 209, 88, 0.14);
