@@ -96,6 +96,13 @@ fn cookie_origin_allowed(headers: &HeaderMap) -> bool {
     origin.trim_end_matches('/') == web_base.trim_end_matches('/')
 }
 
+/// Return the configured PostgreSQL pool or a service-unavailable error.
+pub fn database(state: &AppState) -> Result<&sqlx::PgPool, ApiError> {
+    state
+        .db()
+        .ok_or_else(|| ApiError::service_unavailable("database is not configured"))
+}
+
 /// Authenticate either an API Bearer token or a browser session cookie.
 pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<AuthContext, ApiError> {
     let db = state

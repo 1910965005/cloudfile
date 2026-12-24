@@ -1,11 +1,13 @@
 pub mod auth;
 pub mod error;
+pub mod metadata;
 pub mod session;
+pub mod spaces;
 pub mod system;
 
 use axum::{
     Router,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use tower_http::trace::TraceLayer;
 
@@ -39,6 +41,58 @@ pub fn router(state: AppState) -> Router {
             get(auth::get_emergency_mode)
                 .post(auth::activate_emergency)
                 .delete(auth::deactivate_emergency),
+        )
+        .route("/api/v1/spaces", get(spaces::list_spaces))
+        .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
+        .route("/api/v1/teams", post(spaces::create_team))
+        .route(
+            "/api/v1/teams/{team_id}/members/{user_id}",
+            put(spaces::set_team_member_role).delete(spaces::remove_team_member),
+        )
+        .route(
+            "/api/v1/teams/{team_id}/spaces",
+            post(spaces::create_team_space),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/members/{user_id}",
+            put(spaces::set_space_member_role).delete(spaces::remove_space_member),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/entries",
+            get(metadata::list_space_entries),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/folders",
+            post(metadata::create_folder),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/files",
+            post(metadata::create_file),
+        )
+        .route(
+            "/api/v1/folders/{folder_id}",
+            get(metadata::get_folder)
+                .patch(metadata::rename_folder)
+                .delete(metadata::delete_folder),
+        )
+        .route(
+            "/api/v1/folders/{folder_id}/entries",
+            get(metadata::list_folder_entries),
+        )
+        .route(
+            "/api/v1/folders/{folder_id}/move",
+            post(metadata::move_folder),
+        )
+        .route(
+            "/api/v1/files/{file_id}",
+            get(metadata::get_file)
+                .patch(metadata::rename_file)
+                .delete(metadata::delete_file),
+        )
+        .route("/api/v1/files/{file_id}/move", post(metadata::move_file))
+        .route(
+            "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+            put(metadata::set_grant).delete(metadata::remove_grant),
         )
         .route("/api/v1/openapi.json", get(crate::openapi::openapi_json))
         .layer(TraceLayer::new_for_http())

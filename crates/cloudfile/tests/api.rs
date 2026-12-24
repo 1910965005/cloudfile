@@ -112,4 +112,15 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/api/v1/admin/emergency-mode"]["post"].is_object());
     assert!(spec["components"]["schemas"]["AuthMeResponse"].is_object());
     assert!(spec["components"]["schemas"]["ErrorResponse"].is_object());
+    assert!(spec["paths"]["/api/v1/spaces"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/teams"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/spaces/{space_id}/folders"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/folders/{folder_id}"]["patch"].is_object());
+    assert!(spec["paths"]["/api/v1/files/{file_id}"]["get"].is_object());
+    assert!(
+        spec["paths"]["/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}"]["put"]
+            .is_object()
+    );
+    assert!(spec["components"]["schemas"]["SpaceDto"].is_object());
+    assert!(spec["components"]["schemas"]["EntryDto"].is_object());
 }

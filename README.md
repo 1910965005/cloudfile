@@ -6,7 +6,7 @@
 
 架构设计已确定技术选型，阶段 0 已完成工程骨架、容器化开发环境、OpenAPI 契约、PostgreSQL 任务表与 RustFS 兼容性验证。
 
-阶段 1 正在进行：已完成身份/团队/空间/目录与文件元数据迁移和领域服务，并接入本地管理员登录、会话、API Token、应急模式与 Dex OIDC 登录 API。当前架构版本：**v0.4**。
+阶段 1 正在进行：已完成身份/团队/空间/目录与文件元数据迁移和领域服务，并接入本地管理员登录、会话、API Token、应急模式、Dex OIDC 登录 API，以及空间/团队/目录/文件元数据与节点授权 API。当前架构版本：**v0.4**。
 
 开发环境 API 启动时会幂等创建本地管理员（Compose 默认用户名 `admin`，密码 `cloudfile-dev-admin-password`，仅用于本地开发）；OIDC 使用 Dex 测试账号 `admin@cloudfile.local` / `password`。
 
