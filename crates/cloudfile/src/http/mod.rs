@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod copy;
 pub mod download;
 pub mod error;
 pub mod metadata;
@@ -8,9 +9,11 @@ pub mod ops;
 pub mod preview;
 pub mod quota;
 pub mod session;
+pub mod share;
 pub mod spaces;
 pub mod sync;
 pub mod system;
+pub mod trash;
 pub mod upload;
 
 use axum::{
@@ -67,6 +70,39 @@ pub fn router(state: AppState) -> Router {
             get(sync::get_sync_changes),
         )
         .route("/api/v1/sync/events", get(sync::stream_sync_events))
+        .route(
+            "/api/v1/nodes/{node_type}/{node_id}/share-links",
+            get(share::list_share_links).post(share::create_share_link),
+        )
+        .route(
+            "/api/v1/share-links/{link_id}",
+            delete(share::revoke_share_link),
+        )
+        .route(
+            "/api/v1/public/shares/{token}",
+            get(share::get_public_share),
+        )
+        .route(
+            "/api/v1/public/shares/{token}/entries",
+            get(share::list_public_share_entries),
+        )
+        .route(
+            "/api/v1/public/shares/{token}/content",
+            get(share::get_public_share_content),
+        )
+        .route(
+            "/api/v1/public/shares/{token}/entries/{file_id}/content",
+            get(share::get_public_shared_file_content),
+        )
+        .route("/api/v1/trash", get(trash::list_trash))
+        .route(
+            "/api/v1/trash/{node_type}/{node_id}/restore",
+            post(trash::restore_trash_entry),
+        )
+        .route(
+            "/api/v1/trash/{node_type}/{node_id}",
+            delete(trash::purge_trash_entry),
+        )
         .route("/api/v1/spaces", get(spaces::list_spaces))
         .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
         .route("/api/v1/teams", post(spaces::create_team))
@@ -147,6 +183,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(metadata::delete_file),
         )
         .route("/api/v1/files/{file_id}/move", post(metadata::move_file))
+        .route("/api/v1/files/{file_id}/copy", post(copy::copy_file))
         .route(
             "/api/v1/files/{file_id}/download",
             post(download::download_file),

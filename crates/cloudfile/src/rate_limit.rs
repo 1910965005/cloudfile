@@ -117,6 +117,9 @@ pub fn classify_path(path: &str) -> &'static str {
     {
         return "upload";
     }
+    if path.starts_with("/api/v1/public/shares/") {
+        return "download";
+    }
     if path.starts_with("/api/v1/files/")
         && (path.ends_with("/download") || path.ends_with("/content"))
     {

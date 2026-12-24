@@ -7,6 +7,7 @@
 //! binary layout (`api`, `worker`, `cli`) stable.
 
 pub mod audit;
+pub mod copy;
 pub mod db;
 pub mod download;
 pub mod http;
@@ -18,10 +19,12 @@ pub mod openapi;
 pub mod preview;
 pub mod quota;
 pub mod rate_limit;
+pub mod share;
 pub mod spaces;
 pub mod state;
 pub mod sync;
 pub mod task;
+pub mod trash;
 pub mod upload;
 pub mod worker;
 

@@ -17,6 +17,7 @@ use crate::{
     quota,
     sync::{self, SyncError, SyncMaintenanceSettings},
     task::{Task, TaskQueue, TaskStatus},
+    trash::{self, TrashError, TrashSettings},
     upload::{self, UploadError},
 };
 
@@ -48,6 +49,7 @@ pub enum WorkerError {
     Database(sqlx::Error),
     Upload(UploadError),
     Sync(SyncError),
+    Trash(TrashError),
 }
 
 impl From<sqlx::Error> for WorkerError {
@@ -68,12 +70,19 @@ impl From<SyncError> for WorkerError {
     }
 }
 
+impl From<TrashError> for WorkerError {
+    fn from(error: TrashError) -> Self {
+        Self::Trash(error)
+    }
+}
+
 impl std::fmt::Display for WorkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(error) => write!(f, "worker database error: {error}"),
             Self::Upload(error) => write!(f, "worker lifecycle error: {error}"),
             Self::Sync(error) => write!(f, "worker sync maintenance error: {error}"),
+            Self::Trash(error) => write!(f, "worker trash maintenance error: {error}"),
         }
     }
 }
@@ -101,6 +110,7 @@ pub struct SweepSummary {
     pub quota_drifts: usize,
     pub sync_compacted_spaces: usize,
     pub sync_pruned_changes: usize,
+    pub trashed_purged: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,11 +174,22 @@ impl Worker {
                 "space sync change log maintenance completed"
             );
         }
+        let trash_settings = TrashSettings::from_env();
+        let trashed_purged = trash::purge_expired_trash(
+            &self.pool,
+            trash_settings.retention_days,
+            self.config.sweep_batch,
+        )
+        .await?;
+        if trashed_purged > 0 {
+            tracing::info!(trashed_purged, "expired recycle-bin entries purged");
+        }
         Ok(SweepSummary {
             expired_uploads,
             quota_drifts: drifts.len(),
             sync_compacted_spaces: sync_summary.compacted_spaces,
             sync_pruned_changes: sync_summary.pruned_changes,
+            trashed_purged,
         })
     }
 
@@ -293,6 +314,7 @@ impl Worker {
                         tracing::info!(
                             expired_uploads = summary.expired_uploads,
                             quota_drifts = summary.quota_drifts,
+                            trashed_purged = summary.trashed_purged,
                             "lifecycle sweep completed"
                         );
                     }

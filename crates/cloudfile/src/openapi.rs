@@ -7,6 +7,7 @@ use crate::http::{
         AuthMeResponse, EmergencyModeActivateRequest, EmergencyModeDto,
         EmergencyModeStatusResponse, LocalLoginRequest, OidcProviderDto, UserDto,
     },
+    copy::CopyFileRequest,
     download::{DownloadRequest, DownloadTicketDto},
     error::{ErrorDetail, ErrorResponse},
     metadata::{
@@ -16,12 +17,17 @@ use crate::http::{
     ops::{DeadTaskDto, OpsSummaryResponse, TaskStatusCounts},
     preview::{PreviewStatusDto, PreviewStatusQuery},
     quota::{AdminSpaceListQuery, AdminSpaceQuotaDto, SpaceQuotaDto, UpdateSpaceQuotaRequest},
+    share::{
+        CreateShareLinkRequest, CreatedShareLinkResponse, PublicShareDto, PublicShareEntryDto,
+        ShareLinkDto,
+    },
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     sync::{
         SyncChangeDto, SyncChangesQuery, SyncChangesResponse, SyncNodeStateDto,
         SyncSnapshotEntryDto, SyncSnapshotQuery, SyncSnapshotResponse,
     },
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
+    trash::TrashEntryDto,
     upload::{
         CompleteUploadResponse, CreateUploadRequest, PresignContentRequest, PresignPartRequest,
         PresignedUploadDto, UploadPartDto, UploadPartsResponse, UploadSessionDto,
@@ -74,6 +80,7 @@ use crate::http::{
         crate::http::metadata::get_file,
         crate::http::metadata::rename_file,
         crate::http::metadata::move_file,
+        crate::http::copy::copy_file,
         crate::http::metadata::delete_file,
         crate::http::metadata::set_grant,
         crate::http::metadata::remove_grant,
@@ -97,6 +104,16 @@ use crate::http::{
         crate::http::sync::get_sync_snapshot,
         crate::http::sync::get_sync_changes,
         crate::http::sync::stream_sync_events,
+        crate::http::trash::list_trash,
+        crate::http::trash::restore_trash_entry,
+        crate::http::trash::purge_trash_entry,
+        crate::http::share::create_share_link,
+        crate::http::share::list_share_links,
+        crate::http::share::revoke_share_link,
+        crate::http::share::get_public_share,
+        crate::http::share::list_public_share_entries,
+        crate::http::share::get_public_share_content,
+        crate::http::share::get_public_shared_file_content,
     ),
     components(schemas(
         HealthResponse,
@@ -127,6 +144,7 @@ use crate::http::{
         CreateFileRequest,
         RenameRequest,
         MoveRequest,
+        CopyFileRequest,
         SetGrantRequest,
         UploadSessionDto,
         CreateUploadRequest,
@@ -154,6 +172,12 @@ use crate::http::{
         SyncSnapshotResponse,
         SyncChangeDto,
         SyncChangesResponse,
+        TrashEntryDto,
+        CreateShareLinkRequest,
+        CreatedShareLinkResponse,
+        ShareLinkDto,
+        PublicShareDto,
+        PublicShareEntryDto,
     ))
 )]
 pub struct ApiDoc;

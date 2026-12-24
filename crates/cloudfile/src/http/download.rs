@@ -78,7 +78,7 @@ impl HttpBody for DownloadBody {
     }
 }
 
-fn stream_body(mut stream: cloudfile_storage::ObjectStream) -> Body {
+pub(crate) fn stream_body(mut stream: cloudfile_storage::ObjectStream) -> Body {
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     tokio::spawn(async move {
         while let Some(chunk) = stream.next_chunk().await {

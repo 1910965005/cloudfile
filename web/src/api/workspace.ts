@@ -7,6 +7,7 @@ export type FolderDto = components["schemas"]["FolderDto"];
 export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
 export type PreviewStatusDto = components["schemas"]["PreviewStatusDto"];
 export type OpsSummaryResponse = components["schemas"]["OpsSummaryResponse"];
+export type TrashEntryDto = components["schemas"]["TrashEntryDto"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -137,6 +138,23 @@ export async function moveEntry(
   }
 }
 
+export async function copyFile(
+  fileId: string,
+  targetParentId: string | null,
+  name?: string,
+): Promise<void> {
+  const { error, response } = await api.POST("/api/v1/files/{file_id}/copy", {
+    params: { path: { file_id: fileId } },
+    body: {
+      targetParentId,
+      name: name?.trim() ? name.trim() : undefined,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "复制文件失败"));
+  }
+}
+
 export async function deleteEntry(entry: EntryDto): Promise<void> {
   if (entry.kind === "folder") {
     const { error, response } = await api.DELETE("/api/v1/folders/{folder_id}", {
@@ -233,4 +251,34 @@ export function previewContentUrl(
 ): string {
   const base = `/api/v1/files/${encodeURIComponent(fileId)}/preview/${variant}`;
   return version ? `${base}?v=${encodeURIComponent(version)}` : base;
+}
+
+
+export async function fetchTrash(): Promise<TrashEntryDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/trash");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "回收站请求失败"));
+  }
+  return data;
+}
+
+export async function restoreTrashEntry(entry: TrashEntryDto): Promise<void> {
+  const { error, response } = await api.POST(
+    "/api/v1/trash/{node_type}/{node_id}/restore",
+    {
+      params: { path: { node_type: entry.nodeType, node_id: entry.nodeId } },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "恢复失败"));
+  }
+}
+
+export async function purgeTrashEntry(entry: TrashEntryDto): Promise<void> {
+  const { error, response } = await api.DELETE("/api/v1/trash/{node_type}/{node_id}", {
+    params: { path: { node_type: entry.nodeType, node_id: entry.nodeId } },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "永久删除失败"));
+  }
 }

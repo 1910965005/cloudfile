@@ -7,6 +7,7 @@ import {
   createRoute,
   createRouter,
   redirect,
+  useParams,
 } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 
@@ -17,7 +18,9 @@ import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
+import { PublicSharePage } from "../pages/PublicSharePage";
 import { SettingsPage } from "../pages/SettingsPage";
+import { TrashPage } from "../pages/TrashPage";
 import { AppShell } from "./AppShell";
 
 function HomeRedirect() {
@@ -113,6 +116,17 @@ const loginRoute = createRoute({
   component: LoginPage,
 });
 
+function PublicShareRoutePage() {
+  const { token } = useParams({ from: "/s/$token" });
+  return <PublicSharePage token={token} />;
+}
+
+const publicShareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "s/$token",
+  component: PublicShareRoutePage,
+});
+
 const appLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
@@ -156,6 +170,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const trashRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "trash",
+  component: TrashPage,
+});
+
 const adminRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "admin",
@@ -183,11 +203,13 @@ const adminEmergencyRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
+  publicShareRoute,
   appLayoutRoute.addChildren([
     filesIndexRoute,
     spaceRoute,
     folderRoute,
     settingsRoute,
+    trashRoute,
     adminRoute,
     adminOverviewRoute,
     adminQuotaRoute,

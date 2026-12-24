@@ -678,7 +678,7 @@
         "tags": [
           "metadata"
         ],
-        "summary": "Soft-delete a file's logical metadata.",
+        "summary": "Move a file into the recycle bin.",
         "operationId": "deleteFile",
         "parameters": [
           {
@@ -834,6 +834,79 @@
           },
           "416": {
             "description": "Range not satisfiable"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/copy": {
+      "post": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Copy a file to another folder (same tenant, editor permission required on target).",
+        "operationId": "copyFile",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Source file ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Copied file metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid copy request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source or target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name conflict or quota exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1138,7 +1211,7 @@
         "tags": [
           "metadata"
         ],
-        "summary": "Soft-delete an empty folder.",
+        "summary": "Move a folder subtree into the recycle bin.",
         "operationId": "deleteFolder",
         "parameters": [
           {
@@ -1444,6 +1517,388 @@
           },
           "404": {
             "description": "Grant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/{node_type}/{node_id}/share-links": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List active share links for a node.",
+        "operationId": "listShareLinks",
+        "parameters": [
+          {
+            "name": "node_type",
+            "in": "path",
+            "description": "Node type: file or folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active share links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShareLinkDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Create a read-only public share link for an active file or folder.",
+        "operationId": "createShareLink",
+        "parameters": [
+          {
+            "name": "node_type",
+            "in": "path",
+            "description": "Node type: file or folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Share link created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedShareLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shares/{token}": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Resolve public share metadata. No authentication; token is capability.",
+        "operationId": "getPublicShare",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shared node metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share not found, expired or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shares/{token}/content": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Download content of a file share. No authentication; token is capability.",
+        "operationId": "getPublicShareContent",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shared file content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share or file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shares/{token}/entries": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List one level of a shared folder. No authentication.",
+        "operationId": "listPublicShareEntries",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "description": "Folder ID under the shared root",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entries in shared folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicShareEntryDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share or folder not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shares/{token}/entries/{file_id}/content": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Download a file within a shared folder. No authentication.",
+        "operationId": "getPublicSharedFileContent",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "File ID inside the shared folder",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Shared file content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share or file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/share-links/{link_id}": {
+      "delete": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Revoke a share link.",
+        "operationId": "revokeShareLink",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Share link revoked"
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -2337,6 +2792,140 @@
         }
       }
     },
+    "/api/v1/trash": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "List recycle-bin roots visible to the current user.",
+        "operationId": "listTrash",
+        "responses": {
+          "200": {
+            "description": "Trash entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TrashEntryDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{node_type}/{node_id}": {
+      "delete": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Permanently delete a trashed file or folder subtree.",
+        "operationId": "purgeTrashEntry",
+        "parameters": [
+          {
+            "name": "node_type",
+            "in": "path",
+            "description": "Node type: file or folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Permanently deleted"
+          },
+          "404": {
+            "description": "Trash entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{node_type}/{node_id}/restore": {
+      "post": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Restore a trashed file or folder subtree.",
+        "operationId": "restoreTrashEntry",
+        "parameters": [
+          {
+            "name": "node_type",
+            "in": "path",
+            "description": "Node type: file or folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Restored"
+          },
+          "404": {
+            "description": "Trash entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Parent deleted or name conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/uploads/{upload_id}": {
       "get": {
         "tags": [
@@ -3076,6 +3665,34 @@
           }
         }
       },
+      "CopyFileRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional new name; defaults to the source name."
+          },
+          "targetParentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Target folder; null copies into the target space root."
+          },
+          "targetSpaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Target space; defaults to the source file's space."
+          }
+        }
+      },
       "CreateFileRequest": {
         "type": "object",
         "required": [
@@ -3127,6 +3744,18 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "CreateShareLinkRequest": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -3202,6 +3831,22 @@
           "sizeBytes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "CreatedShareLinkResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/ShareLinkDto"
+          },
+          "token": {
+            "type": "string",
+            "description": "Plaintext share token; shown only once at creation."
           }
         }
       },
@@ -3861,6 +4506,82 @@
           }
         }
       },
+      "PublicShareDto": {
+        "type": "object",
+        "required": [
+          "nodeType",
+          "nodeId",
+          "name",
+          "updatedAt"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PublicShareEntryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nodeType",
+          "name",
+          "updatedAt"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ReadinessResponse": {
         "type": "object",
         "description": "Readiness response including the PostgreSQL and object storage checks.",
@@ -3913,6 +4634,61 @@
         ],
         "properties": {
           "role": {
+            "type": "string"
+          }
+        }
+      },
+      "ShareLinkDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nodeType",
+          "nodeId",
+          "tokenPrefix",
+          "permission",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastAccessedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tokenPrefix": {
             "type": "string"
           }
         }
@@ -4310,6 +5086,65 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TrashEntryDto": {
+        "type": "object",
+        "required": [
+          "nodeType",
+          "nodeId",
+          "name",
+          "spaceId",
+          "spaceName",
+          "deletedAt",
+          "purgeAfter"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purgeAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": "string"
           }
         }
       },

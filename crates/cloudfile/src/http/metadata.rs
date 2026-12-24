@@ -17,6 +17,7 @@ use crate::{
     metadata::{self, DirectoryEntry, File, Folder, GranteeType, NodeRef},
     spaces::SpaceRole,
     state::AppState,
+    trash,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -379,7 +380,7 @@ pub async fn move_folder(
     Ok(Json(FolderDto::from(folder)))
 }
 
-/// Soft-delete an empty folder.
+/// Move a folder subtree into the recycle bin.
 #[utoipa::path(
     delete,
     path = "/api/v1/folders/{folder_id}",
@@ -399,7 +400,7 @@ pub async fn delete_folder(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    metadata::delete_folder(db, context.user.id, folder_id).await?;
+    trash::trash_folder(db, context.user.id, folder_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -479,7 +480,7 @@ pub async fn move_file(
     Ok(Json(FileDto::from(file)))
 }
 
-/// Soft-delete a file's logical metadata.
+/// Move a file into the recycle bin.
 #[utoipa::path(
     delete,
     path = "/api/v1/files/{file_id}",
@@ -499,7 +500,7 @@ pub async fn delete_file(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    metadata::delete_file(db, context.user.id, file_id).await?;
+    trash::trash_file(db, context.user.id, file_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

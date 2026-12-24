@@ -207,7 +207,7 @@ fn choose_download_mode(
     }
 }
 
-fn content_disposition(name: &str) -> String {
+pub(crate) fn content_disposition(name: &str) -> String {
     let fallback: String = name
         .chars()
         .map(|character| {

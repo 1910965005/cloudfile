@@ -38,11 +38,13 @@ import { useAppShellActions } from "../app/AppShellContext";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FileActionMenu } from "../components/FileActionMenu";
+import { CopyDialog } from "../components/CopyDialog";
 import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
 import { MoveDialog } from "../components/MoveDialog";
 import { PreviewDialog } from "../components/PreviewDialog";
 import { RenameDialog } from "../components/RenameDialog";
+import { ShareDialog } from "../components/ShareDialog";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
@@ -101,6 +103,8 @@ export function FilesPage() {
   const [detailsEntry, setDetailsEntry] = useState<EntryDto | null>(null);
   const [renameTarget, setRenameTarget] = useState<EntryDto | null>(null);
   const [moveTarget, setMoveTarget] = useState<EntryDto | null>(null);
+  const [shareTarget, setShareTarget] = useState<EntryDto | null>(null);
+  const [copyTarget, setCopyTarget] = useState<EntryDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EntryDto | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -158,7 +162,7 @@ export function FilesPage() {
   const deleteMutation = useMutation({
     mutationFn: (entry: EntryDto) => deleteEntry(entry),
     onSuccess: async (_data, entry) => {
-      toast.notify(`已删除 ${entry.name}`, "success");
+      toast.notify(`已将 ${entry.name} 移入回收站`, "success");
       setDeleteTarget(null);
       if (detailsEntry?.id === entry.id) {
         setDetailsEntry(null);
@@ -239,6 +243,16 @@ export function FilesPage() {
   function openMove(entry: EntryDto) {
     setDetailsEntry(null);
     setMoveTarget(entry);
+  }
+
+  function openCopy(entry: EntryDto) {
+    setDetailsEntry(null);
+    setCopyTarget(entry);
+  }
+
+  function openShare(entry: EntryDto) {
+    setDetailsEntry(null);
+    setShareTarget(entry);
   }
 
   function openDelete(entry: EntryDto) {
@@ -709,6 +723,8 @@ export function FilesPage() {
           onRename={() => openRename(liveDetails)}
           onMove={() => openMove(liveDetails)}
           onDelete={() => openDelete(liveDetails)}
+          onShare={() => openShare(liveDetails)}
+          onCopy={() => openCopy(liveDetails)}
         />
       ) : null}
 
@@ -731,9 +747,27 @@ export function FilesPage() {
         />
       ) : null}
 
+      {shareTarget ? (
+        <ShareDialog
+          key={shareTarget.id}
+          entry={shareTarget}
+          onClose={() => setShareTarget(null)}
+        />
+      ) : null}
+
+      {copyTarget ? (
+        <CopyDialog
+          key={copyTarget.id}
+          entry={copyTarget}
+          spaceId={spaceId}
+          onClose={() => setCopyTarget(null)}
+          onDone={() => setCopyTarget(null)}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="删除项目"
+        title="移入回收站"
         description={
           deleteTarget ? (
             <>
@@ -741,15 +775,15 @@ export function FilesPage() {
                 确定删除 <strong>{deleteTarget.name}</strong> 吗？
               </p>
               {deleteTarget.kind === "folder" ? (
-                <p className="dialog-hint">仅空文件夹可以删除；非空文件夹请先清空其中内容。</p>
+                <p className="dialog-hint">文件夹及其中的全部内容会一起移入回收站。</p>
               ) : null}
               <p className="dialog-hint">
-                当前版本删除后立即释放空间配额，并清理文件内容与预览；此操作需要后端确认，暂不支持恢复。
+                项目会移入回收站并保留一段可恢复期；保留期间仍占用空间配额，可在回收站中恢复或永久删除。
               </p>
             </>
           ) : null
         }
-        confirmLabel="删除"
+        confirmLabel="移入回收站"
         tone="danger"
         pending={deleteMutation.isPending}
         error={deleteMutation.isError ? deleteMutation.error.message : null}

@@ -114,6 +114,45 @@ interface ApiOptions {
     updatedAt: string;
   }>;
   emergencyActive?: boolean;
+  shareLinks?: Array<{
+    id: string;
+    nodeType: string;
+    nodeId: string;
+    tokenPrefix: string;
+    permission: string;
+    expiresAt: string | null;
+    revokedAt: string | null;
+    createdAt: string;
+    lastAccessedAt: string | null;
+  }>;
+  publicShare?: {
+    nodeType: string;
+    nodeId: string;
+    name: string;
+    sizeBytes: number | null;
+    contentType: string | null;
+    updatedAt: string;
+  };
+  publicEntries?: Array<{
+    id: string;
+    nodeType: string;
+    name: string;
+    sizeBytes: number | null;
+    contentType: string | null;
+    updatedAt: string;
+  }>;
+  trash?: Array<{
+    nodeType: "file" | "folder";
+    nodeId: string;
+    name: string;
+    spaceId: string;
+    spaceName: string;
+    parentId: string | null;
+    sizeBytes: number | null;
+    contentType: string | null;
+    deletedAt: string;
+    purgeAfter: string;
+  }>;
   operations?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }
 
@@ -135,6 +174,8 @@ function mockApi(options: ApiOptions = {}) {
     adminSpaces: (options.adminSpaces ?? []).map((space) => ({ ...space })),
     emergencyActive: Boolean(options.emergencyActive),
     emergencyReason: "test emergency",
+    trash: (options.trash ?? []).map((entry) => ({ ...entry })),
+    shareLinks: (options.shareLinks ?? []).map((link) => ({ ...link })),
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -213,9 +254,41 @@ function mockApi(options: ApiOptions = {}) {
           }
         }
         if (request.method === "DELETE") {
-          state.entries = state.entries.filter((entry) => entry.id !== entryId);
+          const target = state.entries.find((entry) => entry.id === entryId);
+          if (target) {
+            state.entries = state.entries.filter((entry) => entry.id !== entryId);
+            state.trash.push({
+              nodeType: target.kind === "folder" ? "folder" : "file",
+              nodeId: target.id,
+              name: target.name,
+              spaceId: target.spaceId,
+              spaceName: "个人空间",
+              parentId: target.parentId,
+              sizeBytes: target.sizeBytes,
+              contentType: target.contentType,
+              deletedAt: now,
+              purgeAfter: "2027-01-23T10:00:00Z",
+            });
+          }
           return new Response(null, { status: 204 });
         }
+      }
+      const fileCopy = path.match(/^\/api\/v1\/files\/([^/]+)\/copy$/);
+      if (fileCopy && request.method === "POST" && state.loggedIn) {
+        const source = state.entries.find((entry) => entry.id === fileCopy[1]);
+        if (!source) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        const body = (await request.json()) as {
+          targetParentId?: string | null;
+          name?: string;
+        };
+        const copied = {
+          ...source,
+          id: `019b0000-0000-7000-8000-0000000009${state.entries.length}`,
+          name: body.name ?? source.name,
+          parentId: body.targetParentId ?? null,
+        };
+        state.entries.push(copied);
+        return jsonResponse(copied, 201);
       }
       const fileMove = path.match(/^\/api\/v1\/files\/([^/]+)\/move$/);
       if (fileMove && request.method === "POST" && state.loggedIn) {
@@ -354,6 +427,73 @@ function mockApi(options: ApiOptions = {}) {
             deactivatedBy: adminUser.id,
           });
         }
+      }
+      if (path === "/api/v1/trash" && state.loggedIn && request.method === "GET") {
+        return jsonResponse(state.trash);
+      }
+      const restoreTrash = path.match(/^\/api\/v1\/trash\/(file|folder)\/([^/]+)\/restore$/);
+      if (restoreTrash && state.loggedIn && request.method === "POST") {
+        const index = state.trash.findIndex(
+          (entry) => entry.nodeType === restoreTrash[1] && entry.nodeId === restoreTrash[2],
+        );
+        if (index < 0) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        const entry = state.trash[index]!;
+        state.trash.splice(index, 1);
+        if (entry.nodeType === "file") {
+          state.entries.push({
+            ...rootEntries[1],
+            id: entry.nodeId,
+            parentId: entry.parentId,
+            name: entry.name,
+            sizeBytes: entry.sizeBytes,
+            contentType: entry.contentType,
+          });
+        }
+        return new Response(null, { status: 204 });
+      }
+      const purgeTrash = path.match(/^\/api\/v1\/trash\/(file|folder)\/([^/]+)$/);
+      if (purgeTrash && state.loggedIn && request.method === "DELETE") {
+        const index = state.trash.findIndex(
+          (entry) => entry.nodeType === purgeTrash[1] && entry.nodeId === purgeTrash[2],
+        );
+        if (index < 0) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        state.trash.splice(index, 1);
+        return new Response(null, { status: 204 });
+      }
+      const shareLinksPath = path.match(/^\/api\/v1\/nodes\/(file|folder)\/([^/]+)\/share-links$/);
+      if (shareLinksPath && state.loggedIn) {
+        if (request.method === "GET") return jsonResponse(state.shareLinks);
+        if (request.method === "POST") {
+          const body = (await request.json()) as { expiresAt?: string | null };
+          const link = {
+            id: `share-${state.shareLinks.length + 1}`,
+            nodeType: shareLinksPath[1]!,
+            nodeId: shareLinksPath[2]!,
+            tokenPrefix: "cfsh_test",
+            permission: "read",
+            expiresAt: body.expiresAt ?? null,
+            revokedAt: null,
+            createdAt: now,
+            lastAccessedAt: null,
+          };
+          state.shareLinks.push(link);
+          return jsonResponse({ token: "cfsh_test_token_plaintext", link }, 201);
+        }
+      }
+      const revokeShare = path.match(/^\/api\/v1\/share-links\/([^/]+)$/);
+      if (revokeShare && state.loggedIn && request.method === "DELETE") {
+        const link = state.shareLinks.find((item) => item.id === revokeShare[1]);
+        if (link) link.revokedAt = now;
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/api/v1/public/shares/test-token" && request.method === "GET") {
+        if (!options.publicShare) {
+          return jsonResponse({ error: { code: "not_found", message: "share unavailable" } }, 404);
+        }
+        return jsonResponse(options.publicShare);
+      }
+      if (path === "/api/v1/public/shares/test-token/entries" && request.method === "GET") {
+        return jsonResponse(options.publicEntries ?? []);
       }
       if (path === "/api/v1/admin/ops/summary") {
         return jsonResponse({
@@ -568,10 +708,10 @@ describe("App shell and routes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "删除" }));
 
-    expect(await screen.findByText("删除项目")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    expect(await screen.findByRole("heading", { name: "移入回收站" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "移入回收站" }));
 
-    expect(await screen.findByText("已删除 说明.txt")).toBeInTheDocument();
+    expect(await screen.findByText("已将 说明.txt 移入回收站")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "说明.txt" })).not.toBeInTheDocument();
     });
@@ -766,6 +906,127 @@ describe("App shell and routes", () => {
     renderAppAt("/admin/quota");
 
     expect(await screen.findByText("需要平台管理员权限")).toBeInTheDocument();
+  });
+
+
+  it("lists, restores and permanently deletes recycle-bin entries", async () => {
+    mockApi({
+      trash: [
+        {
+          nodeType: "file",
+          nodeId: "019b0000-0000-7000-8000-000000000601",
+          name: "旧报告.txt",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          parentId: null,
+          sizeBytes: 4096,
+          contentType: "text/plain",
+          deletedAt: now,
+          purgeAfter: "2027-01-23T10:00:00Z",
+        },
+      ],
+    });
+
+    renderAppAt("/trash");
+
+    expect(await screen.findByRole("heading", { name: "回收站" })).toBeInTheDocument();
+    expect(await screen.findByText("旧报告.txt")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "回收站" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "恢复 旧报告.txt" }));
+    expect(await screen.findByText("已恢复 旧报告.txt")).toBeInTheDocument();
+    expect(await screen.findByText("回收站为空")).toBeInTheDocument();
+  });
+
+  it("requires confirmation before permanently deleting a trashed file", async () => {
+    const state = mockApi({
+      trash: [
+        {
+          nodeType: "file",
+          nodeId: "019b0000-0000-7000-8000-000000000602",
+          name: "废弃.txt",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          parentId: null,
+          sizeBytes: 10,
+          contentType: "text/plain",
+          deletedAt: now,
+          purgeAfter: "2027-01-23T10:00:00Z",
+        },
+      ],
+    });
+
+    renderAppAt("/trash");
+    await screen.findByText("废弃.txt");
+
+    fireEvent.click(screen.getByRole("button", { name: "永久删除 废弃.txt" }));
+    expect(await screen.findByRole("heading", { name: "永久删除" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
+
+    expect(await screen.findByText("已永久删除 废弃.txt")).toBeInTheDocument();
+    expect(await screen.findByText("回收站为空")).toBeInTheDocument();
+    expect(state.trash).toHaveLength(0);
+  });
+
+
+  it("creates a public share link from the file details drawer", async () => {
+    mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "分享链接" }));
+
+    expect(await screen.findByRole("heading", { name: "分享“说明.txt”" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+    expect(await screen.findByText("分享链接已创建")).toBeInTheDocument();
+    const url = await screen.findByTestId("share-url");
+    expect(url).toHaveTextContent("/s/cfsh_test_token_plaintext");
+    expect(await screen.findByText("cfsh_test…", { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders a public read-only file share page", async () => {
+    mockApi({
+      publicShare: {
+        nodeType: "file",
+        nodeId: "019b0000-0000-7000-8000-000000000701",
+        name: "共享文件.txt",
+        sizeBytes: 1234,
+        contentType: "text/plain",
+        updatedAt: now,
+      },
+    });
+
+    renderAppAt("/s/test-token");
+
+    expect(await screen.findByRole("heading", { name: "共享文件.txt" })).toBeInTheDocument();
+    expect(screen.getByText("公开只读分享")).toBeInTheDocument();
+    const download = screen.getByRole("link", { name: "下载文件" });
+    expect(download).toHaveAttribute("href", "/api/v1/public/shares/test-token/content");
+  });
+
+  it("shows an unavailable state for expired or unknown public shares", async () => {
+    mockApi();
+
+    renderAppAt("/s/test-token");
+
+    expect(await screen.findByText("分享链接不可用")).toBeInTheDocument();
+  });
+
+
+  it("copies a file with a new name from the details drawer", async () => {
+    mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "复制到…" }));
+
+    const nameInput = await screen.findByLabelText("新文件名称");
+    fireEvent.change(nameInput, { target: { value: "副本.txt" } });
+    fireEvent.click(screen.getByRole("button", { name: "复制到此目录" }));
+
+    expect(await screen.findByText("已复制")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "副本.txt" })).toBeInTheDocument();
   });
 
 });

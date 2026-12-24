@@ -8,8 +8,8 @@ use utoipa::ToSchema;
 
 use crate::{
     download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
-    preview::PreviewError, quota::QuotaError, spaces::SpaceError, sync::SyncError,
-    upload::UploadError,
+    preview::PreviewError, quota::QuotaError, share::ShareError, spaces::SpaceError,
+    sync::SyncError, trash::TrashError, upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -335,6 +335,40 @@ impl From<QuotaError> for ApiError {
             }
             QuotaError::Validation(message) => Self::bad_request(message),
             QuotaError::NotFound => Self::not_found("resource not found"),
+        }
+    }
+}
+
+impl From<TrashError> for ApiError {
+    fn from(error: TrashError) -> Self {
+        match error {
+            TrashError::Database(error) => {
+                tracing::error!(error = %error, "trash database operation failed");
+                Self::internal("internal server error")
+            }
+            TrashError::Validation(message) => Self::bad_request(message),
+            TrashError::NotFound => Self::not_found("resource not found"),
+            TrashError::Forbidden => Self::forbidden("permission denied"),
+            TrashError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
+impl From<ShareError> for ApiError {
+    fn from(error: ShareError) -> Self {
+        match error {
+            ShareError::Database(error) => {
+                tracing::error!(error = %error, "share link database operation failed");
+                Self::internal("internal server error")
+            }
+            ShareError::Space(error) => Self::from(error),
+            ShareError::Validation(message) => Self::bad_request(message),
+            ShareError::NotFound => Self::not_found("resource not found"),
+            ShareError::Forbidden => Self::forbidden("permission denied"),
+            ShareError::Random(message) => {
+                tracing::error!(error = %message, "share token generation failed");
+                Self::internal("internal server error")
+            }
         }
     }
 }

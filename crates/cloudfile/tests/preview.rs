@@ -424,6 +424,8 @@ async fn preview_status_permissions_content_headers_and_delete_lifecycle(pool: P
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    // Stage 11: delete moves the file to trash while previews remain usable
+    // for restoration; only permanent purge marks previews stale and queues cleanup.
     let stale_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM preview_asset WHERE source_blob_id = $1 AND status = 'stale'",
     )
@@ -431,6 +433,25 @@ async fn preview_status_permissions_content_headers_and_delete_lifecycle(pool: P
     .fetch_one(&pool)
     .await
     .expect("stale preview count");
+    assert_eq!(stale_count, 0);
+    let response = send(
+        &app,
+        json_request(
+            Method::DELETE,
+            &format!("/api/v1/trash/file/{file_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let stale_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM preview_asset WHERE source_blob_id = $1 AND status = 'stale'",
+    )
+    .bind(blob_id)
+    .fetch_one(&pool)
+    .await
+    .expect("stale preview count after purge");
     assert_eq!(stale_count, 2);
     let cleanup_tasks: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM task WHERE kind = 'preview.cleanup' AND queue = 'preview' \

@@ -1,4 +1,13 @@
-import { Download, Eye, FolderInput, Pencil, Trash2, X } from "lucide-react";
+import {
+  Copy,
+  Download,
+  Eye,
+  FolderInput,
+  Pencil,
+  Share2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect } from "react";
 
 import type { EntryDto, FolderDto } from "../api/workspace";
@@ -17,6 +26,8 @@ interface FileDetailsDrawerProps {
   onRename: () => void;
   onMove: () => void;
   onDelete: () => void;
+  onShare: () => void;
+  onCopy: () => void;
 }
 
 export function FileDetailsDrawer({
@@ -31,6 +42,8 @@ export function FileDetailsDrawer({
   onRename,
   onMove,
   onDelete,
+  onShare,
+  onCopy,
 }: FileDetailsDrawerProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -132,9 +145,19 @@ export function FileDetailsDrawer({
                 <Pencil size={16} />
                 重命名
               </button>
+              {!isFolder ? (
+                <button className="button secondary" type="button" onClick={onCopy}>
+                  <Copy size={16} />
+                  复制到…
+                </button>
+              ) : null}
               <button className="button secondary" type="button" onClick={onMove}>
                 <FolderInput size={16} />
                 移动到…
+              </button>
+              <button className="button secondary" type="button" onClick={onShare}>
+                <Share2 size={16} />
+                分享链接
               </button>
               <button className="button danger" type="button" onClick={onDelete}>
                 <Trash2 size={16} />
