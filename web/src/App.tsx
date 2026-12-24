@@ -1,5 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
 
+import {
+  fetchAuthConfig,
+  fetchAuthMe,
+  loginLocalAdmin,
+  logout,
+  oidcLoginUrl,
+} from "./api/auth";
 import { fetchReadiness, fetchSystemInfo } from "./api/system";
 
 const roadmap = [
@@ -7,11 +15,23 @@ const roadmap = [
   { label: "OpenAPI 契约与 TS 类型生成", state: "done" },
   { label: "RustFS 兼容性与校验和测试", state: "done" },
   { label: "PostgreSQL 迁移与任务表", state: "done" },
-  { label: "OIDC、本地管理员与 API Token", state: "next" },
-  { label: "上传会话与分片上传", state: "planned" },
+  { label: "OIDC、本地管理员与 API Token", state: "done" },
+  { label: "用户投影、空间权限与元数据", state: "done" },
+  { label: "上传会话与分片上传", state: "next" },
 ] as const;
 
+const methodLabels: Record<string, string> = {
+  local_admin: "本地管理员",
+  oidc: "OIDC",
+  emergency: "应急模式",
+  api_token: "API Token",
+};
+
 function App() {
+  const queryClient = useQueryClient();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+
   const systemInfo = useQuery({
     queryKey: ["system-info"],
     queryFn: fetchSystemInfo,
@@ -24,6 +44,35 @@ function App() {
     queryFn: fetchReadiness,
     retry: false,
     refetchInterval: 15_000,
+  });
+
+  const authConfig = useQuery({
+    queryKey: ["auth-config"],
+    queryFn: fetchAuthConfig,
+    retry: false,
+  });
+
+  const authMe = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: fetchAuthMe,
+    retry: false,
+  });
+
+  const login = useMutation({
+    mutationFn: ({ username, password }: { username: string; password: string }) =>
+      loginLocalAdmin(username, password),
+    onSuccess: (me) => {
+      queryClient.setQueryData(["auth-me"], me);
+      setPassword("");
+    },
+  });
+
+  const signOut = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      queryClient.setQueryData(["auth-me"], null);
+      queryClient.invalidateQueries({ queryKey: ["auth-config"] });
+    },
   });
 
   const online = systemInfo.isSuccess;
@@ -46,6 +95,13 @@ function App() {
     : systemInfo.isPending || readiness.isPending
       ? "pending"
       : "offline";
+  const currentUser = authMe.data?.user;
+  const providers = authConfig.data?.oidcProviders ?? [];
+
+  function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    login.mutate({ username: username.trim(), password });
+  }
 
   return (
     <div className="shell">
@@ -58,7 +114,10 @@ function App() {
           </span>
           <span className="brand-name">cloudfile</span>
         </a>
-        <span className="stage-tag">Stage 0 · Foundation</span>
+        <div className="topbar-meta">
+          {currentUser ? <span className="user-chip">{currentUser.displayName}</span> : null}
+          <span className="stage-tag">Stage 1 · Identity &amp; Spaces</span>
+        </div>
       </header>
 
       <main>
@@ -77,6 +136,9 @@ function App() {
             <div className="hero-actions">
               <a className="button primary" href="#status">
                 查看服务状态
+              </a>
+              <a className="button secondary" href="#auth">
+                {currentUser ? "账户与登录" : "登录云盘"}
               </a>
               <span className="version-chip">v0.4 架构 · 0.1.0 实现</span>
             </div>
@@ -145,6 +207,118 @@ function App() {
           </aside>
         </section>
 
+        <section className="auth-panel" id="auth" aria-labelledby="auth-title">
+          <div className="auth-copy">
+            <p className="eyebrow">Authentication</p>
+            <h2 id="auth-title">{currentUser ? "当前登录状态" : "登录 cloudfile"}</h2>
+            <p>
+              {currentUser
+                ? "会话保存在 HttpOnly Cookie 中。退出登录会同时在服务端撤销当前会话。"
+                : "使用 OIDC 身份提供方登录，或使用仅用于运维的本地管理员账号。"}
+            </p>
+            {authConfig.data?.emergencyModeActive ? (
+              <p className="auth-notice">应急模式当前处于激活状态。</p>
+            ) : null}
+          </div>
+
+          {currentUser && authMe.data ? (
+            <div className="auth-card account-card">
+              <div>
+                <p className="card-label">{methodLabels[authMe.data.method] ?? authMe.data.method}</p>
+                <p className="account-name">{currentUser.displayName}</p>
+                <p className="account-meta">
+                  {currentUser.email ?? "未绑定邮箱"}
+                  {currentUser.isPlatformAdmin ? " · 平台管理员" : ""}
+                </p>
+              </div>
+              <div className="account-actions">
+                {authMe.data.emergencyModeId ? (
+                  <span className="status-pill">应急模式会话</span>
+                ) : null}
+                <button
+                  className="button secondary"
+                  type="button"
+                  onClick={() => signOut.mutate()}
+                  disabled={signOut.isPending}
+                >
+                  {signOut.isPending ? "正在退出…" : "退出登录"}
+                </button>
+                {signOut.isError ? (
+                  <p className="form-error" role="alert">
+                    {signOut.error.message}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="auth-card">
+              {authConfig.isPending || authMe.isPending ? (
+                <p className="auth-loading">正在读取登录方式…</p>
+              ) : (
+                <>
+                  {providers.length > 0 ? (
+                    <div className="oidc-list">
+                      <p className="card-label">单点登录</p>
+                      {providers.map((provider) => (
+                        <a
+                          key={provider.slug}
+                          className="button primary oidc-button"
+                          href={oidcLoginUrl(provider.slug)}
+                        >
+                          使用 {provider.slug} 登录
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {authConfig.data?.localAdminEnabled !== false ? (
+                    <form className="login-form" onSubmit={handleLogin}>
+                      <p className="card-label">本地管理员</p>
+                      <label>
+                        <span>用户名</span>
+                        <input
+                          name="username"
+                          autoComplete="username"
+                          value={username}
+                          onChange={(event) => setUsername(event.target.value)}
+                          required
+                        />
+                      </label>
+                      <label>
+                        <span>密码</span>
+                        <input
+                          name="password"
+                          type="password"
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(event) => setPassword(event.target.value)}
+                          required
+                        />
+                      </label>
+                      {login.isError ? (
+                        <p className="form-error" role="alert">
+                          {login.error.message === "invalid username or password"
+                            ? "用户名或密码错误。"
+                            : login.error.message}
+                        </p>
+                      ) : null}
+                      <button className="button primary" type="submit" disabled={login.isPending}>
+                        {login.isPending ? "正在登录…" : "登录"}
+                      </button>
+                    </form>
+                  ) : null}
+
+                  {authConfig.isError || authMe.isError ? (
+                    <p className="form-error" role="alert">
+                      无法读取认证配置：{authConfig.error?.message ?? authMe.error?.message}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          )}
+        </section>
+
         <section className="principles" aria-label="架构原则">
           <article>
             <span className="index">01</span>
@@ -163,10 +337,10 @@ function App() {
           </article>
         </section>
 
-        <section className="roadmap" aria-label="阶段 0 进度">
+        <section className="roadmap" aria-label="阶段 1 进度">
           <div className="section-head">
             <p className="eyebrow">Now building</p>
-            <h2>阶段 0：工程骨架与兼容性验证</h2>
+            <h2>阶段 1：身份、空间与元数据</h2>
           </div>
           <ol className="roadmap-list">
             {roadmap.map((item) => (

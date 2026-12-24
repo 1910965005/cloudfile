@@ -109,6 +109,18 @@ code {
   letter-spacing: -0.02em;
 }
 
+.topbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.user-chip {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
 .stage-tag {
   font-size: 0.75rem;
   font-weight: 600;
@@ -186,6 +198,21 @@ h1 {
 
 .button.primary:hover {
   background: var(--accent);
+}
+
+.button.secondary {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid var(--line);
+}
+
+.button.secondary:hover {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .version-chip {
@@ -302,6 +329,141 @@ h1 {
 
 .status-message.error {
   color: var(--danger);
+}
+
+.auth-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(320px, 1.1fr);
+  gap: 32px;
+  align-items: start;
+  margin: 0 0 44px;
+  padding: 32px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.52);
+}
+
+.auth-copy h2 {
+  margin: 0 0 12px;
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+}
+
+.auth-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.75;
+}
+
+.auth-copy .auth-notice {
+  margin-top: 14px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.auth-card {
+  padding: 24px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 12px 34px rgba(19, 32, 43, 0.06);
+}
+
+.auth-loading {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.oidc-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.oidc-list .card-label {
+  margin: 0;
+}
+
+.oidc-button {
+  width: 100%;
+}
+
+.login-form {
+  display: grid;
+  gap: 12px;
+}
+
+.login-form .card-label {
+  margin-bottom: 2px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.login-form input {
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.login-form input:focus {
+  outline: 2px solid rgba(11, 110, 105, 0.3);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.form-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.account-name {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.account-meta {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.account-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.status-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(192, 73, 58, 0.12);
+  color: var(--danger);
+  font-size: 0.74rem;
+  font-weight: 650;
 }
 
 .principles {
@@ -427,6 +589,11 @@ footer {
     padding-top: 36px;
   }
 
+  .auth-panel {
+    grid-template-columns: 1fr;
+    padding: 24px;
+  }
+
   .principles {
     grid-template-columns: 1fr;
   }
@@ -447,6 +614,15 @@ footer {
 
   .stage-tag {
     display: none;
+  }
+
+  .account-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .account-actions {
+    align-items: flex-start;
   }
 
   .status-grid {
