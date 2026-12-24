@@ -9,6 +9,7 @@ import {
   oidcLoginUrl,
 } from "./api/auth";
 import { fetchReadiness, fetchSystemInfo } from "./api/system";
+import { Workspace } from "./components/Workspace";
 
 const roadmap = [
   { label: "Rust API 骨架与健康检查", state: "done" },
@@ -20,7 +21,8 @@ const roadmap = [
   { label: "上传会话与分片上传（中转）", state: "done" },
   { label: "预签名直传与分片续传", state: "done" },
   { label: "代理/预签名下载", state: "done" },
-  { label: "Web SPA 与统一上传管理器", state: "next" },
+  { label: "Web SPA 与统一上传管理器", state: "done" },
+  { label: "运维加固与生命周期", state: "next" },
 ] as const;
 
 const methodLabels: Record<string, string> = {
@@ -119,7 +121,7 @@ function App() {
         </a>
         <div className="topbar-meta">
           {currentUser ? <span className="user-chip">{currentUser.displayName}</span> : null}
-          <span className="stage-tag">Stage 1 · Identity &amp; Spaces</span>
+          <span className="stage-tag">Stage 5 · Web Upload Manager</span>
         </div>
       </header>
 
@@ -322,6 +324,8 @@ function App() {
           )}
         </section>
 
+        {currentUser ? <Workspace /> : null}
+
         <section className="principles" aria-label="架构原则">
           <article>
             <span className="index">01</span>
@@ -343,7 +347,7 @@ function App() {
         <section className="roadmap" aria-label="阶段进度">
           <div className="section-head">
             <p className="eyebrow">Now building</p>
-            <h2>阶段 4：下载闭环</h2>
+            <h2>阶段 5：Web SPA 与统一上传管理器</h2>
           </div>
           <ol className="roadmap-list">
             {roadmap.map((item) => (

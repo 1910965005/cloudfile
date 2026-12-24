@@ -34,7 +34,7 @@ make COMPOSE="sudo docker compose" rust-compat
 | 预签名 PUT | 2 MiB + 77 字节，curl 直传 | 通过 |
 | 预签名 GET | 下载预签名 PUT 上传的对象 | 通过：状态 200，内容一致 |
 | 预签名 UploadPart | 5 MiB 分片 | 通过：请求必须携带并签名 `x-amz-checksum-crc64nvme`；ListParts 返回相同校验和与大小 |
-| CORS 预检 | `OPTIONS` 携带 `Origin: http://localhost:5173` 与 `Access-Control-Request-Method: PUT` | 通过：返回允许的 `Access-Control-Allow-Origin` |
+| CORS 预检 | `OPTIONS` 携带 `Origin: http://localhost:5173`、`Access-Control-Request-Method: PUT` 与校验和请求头 | 通过：返回允许的 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Headers: *` |
 | `AbortMultipartUpload` | 中止后再次 `ListParts` | 通过：返回错误，upload 不可再列出 |
 | `DeleteObject` 与 404 | 删除后 `HeadObject` | 通过：映射为 `StorageError::NotFound` |
 | 中转流式 PutObject / UploadPart | 上传 API 集成测试：11 字节单次上传、17 MiB（16 MiB + 1 MiB）分片上传 | 通过：请求体经背压通道流式转发，无需整文件缓冲；完整对象 CRC64NVME、大小与 GET 内容一致 |

@@ -1,0 +1,113 @@
+import { api } from "./client";
+import type { components } from "./schema";
+
+export type SpaceDto = components["schemas"]["SpaceDto"];
+export type EntryDto = components["schemas"]["EntryDto"];
+export type FolderDto = components["schemas"]["FolderDto"];
+export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
+
+function errorMessage(error: unknown, status: number, prefix: string): string {
+  if (typeof error === "object" && error !== null && "error" in error) {
+    const detail = (error as { error?: { message?: string } }).error;
+    if (detail?.message) {
+      return detail.message;
+    }
+  }
+  return `${prefix}（HTTP ${status}）`;
+}
+
+export async function fetchSpaces(): Promise<SpaceDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/spaces");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "空间列表请求失败"));
+  }
+  return data;
+}
+
+export async function listEntries(
+  spaceId: string,
+  folderId: string | null,
+): Promise<EntryDto[]> {
+  if (folderId) {
+    const { data, error, response } = await api.GET("/api/v1/folders/{folder_id}/entries", {
+      params: { path: { folder_id: folderId } },
+    });
+    if (!response.ok || !data) {
+      throw new Error(errorMessage(error, response.status, "目录内容请求失败"));
+    }
+    return data;
+  }
+  const { data, error, response } = await api.GET("/api/v1/spaces/{space_id}/entries", {
+    params: { path: { space_id: spaceId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "目录内容请求失败"));
+  }
+  return data;
+}
+
+export async function createFolder(
+  spaceId: string,
+  parentId: string | null,
+  name: string,
+): Promise<FolderDto> {
+  const { data, error, response } = await api.POST("/api/v1/spaces/{space_id}/folders", {
+    params: { path: { space_id: spaceId } },
+    body: { name, parentId },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "新建文件夹失败"));
+  }
+  return data;
+}
+
+export async function requestDownload(
+  fileId: string,
+  preferredMode: "proxy" | "direct" | null = "direct",
+  allowFallback = true,
+): Promise<DownloadTicketDto> {
+  const { data, error, response } = await api.POST("/api/v1/files/{file_id}/download", {
+    params: { path: { file_id: fileId } },
+    body: {
+      preferredMode,
+      allowFallback,
+    },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "下载请求失败"));
+  }
+  return data;
+}
+
+export async function performDownload(ticket: DownloadTicketDto): Promise<void> {
+  const headerNames = Object.keys(ticket.headers);
+  if (headerNames.length > 0) {
+    const response = await fetch(ticket.url, {
+      method: ticket.method,
+      headers: ticket.headers,
+      credentials: ticket.mode === "proxy" ? "same-origin" : "omit",
+    });
+    if (!response.ok) {
+      throw new Error(`下载失败（HTTP ${response.status}）`);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      triggerAnchor(objectUrl, ticket.name);
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+    return;
+  }
+  triggerAnchor(ticket.url, ticket.name);
+}
+
+function triggerAnchor(url: string, filename: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = "noopener";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}

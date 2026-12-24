@@ -59,6 +59,9 @@ function mockApi(handler?: RequestHandler) {
       if (url.pathname === "/api/v1/auth/me") {
         return jsonResponse(anonymousMe, 401);
       }
+      if (url.pathname === "/api/v1/spaces") {
+        return jsonResponse([]);
+      }
       return new Response(null, { status: 404 });
     }),
   );
