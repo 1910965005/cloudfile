@@ -19,7 +19,8 @@ const roadmap = [
   { label: "用户投影、空间权限与元数据", state: "done" },
   { label: "上传会话与分片上传（中转）", state: "done" },
   { label: "预签名直传与分片续传", state: "done" },
-  { label: "代理/预签名下载", state: "next" },
+  { label: "代理/预签名下载", state: "done" },
+  { label: "Web SPA 与统一上传管理器", state: "next" },
 ] as const;
 
 const methodLabels: Record<string, string> = {
@@ -342,7 +343,7 @@ function App() {
         <section className="roadmap" aria-label="阶段进度">
           <div className="section-head">
             <p className="eyebrow">Now building</p>
-            <h2>阶段 3：上传闭环（直传）</h2>
+            <h2>阶段 4：下载闭环</h2>
           </div>
           <ol className="roadmap-list">
             {roadmap.map((item) => (

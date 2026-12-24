@@ -8,6 +8,7 @@
 
 pub mod audit;
 pub mod db;
+pub mod download;
 pub mod http;
 pub mod identity;
 pub mod metadata;

@@ -150,6 +150,26 @@ pub struct ObjectMetadata {
     pub checksum_type: Option<String>,
 }
 
+#[derive(Debug)]
+pub struct ObjectStream {
+    pub content_length: u64,
+    pub content_range: Option<String>,
+    pub etag: Option<String>,
+    pub content_type: Option<String>,
+    body: ByteStream,
+}
+
+impl ObjectStream {
+    /// Read the next body chunk, preserving backpressure from the caller.
+    pub async fn next_chunk(&mut self) -> Option<Result<Bytes, StorageError>> {
+        self.body.next().await.map(|chunk| {
+            chunk.map_err(|error| {
+                StorageError::InvalidResponse(format!("failed to read object body: {error}"))
+            })
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadedPart {
     pub part_number: i32,
@@ -354,6 +374,46 @@ impl S3Storage {
             .await
             .map_err(StorageError::backend)?;
         collect_body(output.body).await
+    }
+
+    /// Stream an object or an inclusive byte range without buffering it in
+    /// memory. The caller owns backpressure on the returned body.
+    pub async fn get_object_stream(
+        &self,
+        key: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<ObjectStream, StorageError> {
+        let mut request = self.client.get_object().bucket(&self.bucket).key(key);
+        if let Some((start, end_inclusive)) = range {
+            if end_inclusive < start {
+                return Err(StorageError::InvalidConfig(
+                    "range end must not precede range start".to_owned(),
+                ));
+            }
+            request = request.range(format!("bytes={start}-{end_inclusive}"));
+        }
+        let output = request.send().await.map_err(|error| {
+            if error.as_service_error().is_some_and(|e| e.is_no_such_key()) {
+                StorageError::NotFound(key.to_owned())
+            } else {
+                StorageError::backend(error)
+            }
+        })?;
+        let content_length = output
+            .content_length()
+            .and_then(|value| u64::try_from(value).ok())
+            .ok_or_else(|| {
+                StorageError::InvalidResponse(
+                    "GetObject response is missing content-length".to_owned(),
+                )
+            })?;
+        Ok(ObjectStream {
+            content_length,
+            content_range: output.content_range().map(str::to_owned),
+            etag: output.e_tag().map(str::to_owned),
+            content_type: output.content_type().map(str::to_owned),
+            body: output.body,
+        })
     }
 
     pub async fn head_object(&self, key: &str) -> Result<ObjectMetadata, StorageError> {
@@ -654,12 +714,32 @@ impl S3Storage {
         key: &str,
         expires_in: Duration,
     ) -> Result<PresignedRequest, StorageError> {
+        self.presign_get_with_options(key, None, None, expires_in)
+            .await
+    }
+
+    /// Presign a GetObject request and optionally override response metadata
+    /// such as `Content-Disposition` for browser downloads.
+    pub async fn presign_get_with_options(
+        &self,
+        key: &str,
+        content_disposition: Option<&str>,
+        content_type: Option<&str>,
+        expires_in: Duration,
+    ) -> Result<PresignedRequest, StorageError> {
         let config = presign_config(expires_in)?;
-        let request = self
+        let mut request = self
             .presign_client
             .get_object()
             .bucket(&self.bucket)
-            .key(key)
+            .key(key);
+        if let Some(value) = content_disposition {
+            request = request.response_content_disposition(value);
+        }
+        if let Some(value) = content_type {
+            request = request.response_content_type(value);
+        }
+        let request = request
             .presigned(config)
             .await
             .map_err(|error| StorageError::Presign(error.to_string()))?;
@@ -722,6 +802,7 @@ fn presigned(
         url: request.uri().to_owned(),
         headers: request
             .headers()
+            .filter(|(name, _)| !name.eq_ignore_ascii_case("host"))
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect(),
     }

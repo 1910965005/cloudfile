@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod download;
 pub mod error;
 pub mod metadata;
 pub mod session;
@@ -123,6 +124,14 @@ pub fn router(state: AppState) -> Router {
                 .delete(metadata::delete_file),
         )
         .route("/api/v1/files/{file_id}/move", post(metadata::move_file))
+        .route(
+            "/api/v1/files/{file_id}/download",
+            post(download::download_file),
+        )
+        .route(
+            "/api/v1/files/{file_id}/content",
+            get(download::download_file_content),
+        )
         .route(
             "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
             put(metadata::set_grant).delete(metadata::remove_grant),

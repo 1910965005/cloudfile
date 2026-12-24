@@ -7,6 +7,7 @@ use crate::http::{
         AuthMeResponse, EmergencyModeActivateRequest, EmergencyModeDto,
         EmergencyModeStatusResponse, LocalLoginRequest, OidcProviderDto, UserDto,
     },
+    download::{DownloadRequest, DownloadTicketDto},
     error::{ErrorDetail, ErrorResponse},
     metadata::{
         CreateFileRequest, CreateFolderRequest, EntryDto, FileDto, FolderDto, MoveRequest,
@@ -78,6 +79,8 @@ use crate::http::{
         crate::http::upload::list_upload_parts,
         crate::http::upload::complete_upload,
         crate::http::upload::abort_upload,
+        crate::http::download::download_file,
+        crate::http::download::download_file_content,
     ),
     components(schemas(
         HealthResponse,
@@ -117,6 +120,8 @@ use crate::http::{
         PresignContentRequest,
         PresignPartRequest,
         PresignedUploadDto,
+        DownloadRequest,
+        DownloadTicketDto,
     ))
 )]
 pub struct ApiDoc;

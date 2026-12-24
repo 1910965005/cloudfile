@@ -179,6 +179,43 @@ export interface paths {
         patch: operations["renameFile"];
         trace?: never;
     };
+    "/api/v1/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proxy-stream file content with optional single-range support. */
+        get: operations["downloadFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide a download mode, returning a presigned URL for direct mode or the
+         *     proxy content path for proxy mode.
+         */
+        post: operations["downloadFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/move": {
         parameters: {
             query?: never;
@@ -688,6 +725,30 @@ export interface components {
             preferredMode?: string | null;
             /** Format: int64 */
             sizeBytes: number;
+        };
+        DownloadRequest: {
+            /** @description Whether the server may fall back to its default mode. */
+            allowFallback?: boolean | null;
+            /** @description Optional client preference: `proxy` or `direct`. */
+            preferredMode?: string | null;
+        };
+        DownloadTicketDto: {
+            contentType?: string | null;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            fallbackUsed: boolean;
+            /** Format: uuid */
+            fileId: string;
+            headers: {
+                [key: string]: string;
+            };
+            method: string;
+            mode: string;
+            name: string;
+            requestedMode?: string | null;
+            /** Format: int64 */
+            sizeBytes: number;
+            url: string;
         };
         EmergencyModeActivateRequest: {
             reason: string;
@@ -1379,6 +1440,111 @@ export interface operations {
             };
             /** @description Name already exists */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadFileContent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional bytes range, e.g. bytes=0-1023 */
+                range?: string | null;
+            };
+            path: {
+                /** @description File ID */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File content stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Partial file content stream */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Invalid Range header */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Range not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File ID */
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Download target and mode decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadTicketDto"];
+                };
+            };
+            /** @description Invalid mode or fallback policy */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

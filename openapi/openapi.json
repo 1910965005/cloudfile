@@ -530,6 +530,147 @@
         }
       }
     },
+    "/api/v1/files/{file_id}/content": {
+      "get": {
+        "tags": [
+          "downloads"
+        ],
+        "summary": "Proxy-stream file content with optional single-range support.",
+        "operationId": "downloadFileContent",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "File ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "range",
+            "in": "header",
+            "description": "Optional bytes range, e.g. bytes=0-1023",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial file content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid Range header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Range not satisfiable"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/download": {
+      "post": {
+        "tags": [
+          "downloads"
+        ],
+        "summary": "Decide a download mode, returning a presigned URL for direct mode or the\nproxy content path for proxy mode.",
+        "operationId": "downloadFile",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "File ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Download target and mode decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadTicketDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid mode or fallback policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{file_id}/move": {
       "post": {
         "tags": [
@@ -2398,6 +2539,91 @@
           "sizeBytes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DownloadRequest": {
+        "type": "object",
+        "properties": {
+          "allowFallback": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the server may fall back to its default mode."
+          },
+          "preferredMode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional client preference: `proxy` or `direct`."
+          }
+        }
+      },
+      "DownloadTicketDto": {
+        "type": "object",
+        "required": [
+          "fileId",
+          "name",
+          "sizeBytes",
+          "mode",
+          "fallbackUsed",
+          "method",
+          "url",
+          "headers"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "fallbackUsed": {
+            "type": "boolean"
+          },
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "method": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "requestedMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string"
           }
         }
       },

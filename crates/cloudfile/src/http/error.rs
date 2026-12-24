@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    identity::IdentityError, metadata::MetadataError, oidc::OidcError, spaces::SpaceError,
-    upload::UploadError,
+    download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
+    spaces::SpaceError, upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -189,6 +189,40 @@ impl From<OidcError> for ApiError {
                 tracing::error!(error = %message, "OIDC session creation failed");
                 Self::internal("internal server error")
             }
+        }
+    }
+}
+
+impl From<DownloadError> for ApiError {
+    fn from(error: DownloadError) -> Self {
+        match error {
+            DownloadError::Database(error) => {
+                tracing::error!(error = %error, "download database operation failed");
+                Self::internal("internal server error")
+            }
+            DownloadError::Storage(error) => {
+                tracing::warn!(error = %error, "download storage operation failed");
+                match error {
+                    cloudfile_storage::StorageError::NotFound(_) => {
+                        Self::not_found("file content not found")
+                    }
+                    cloudfile_storage::StorageError::InvalidConfig(message) => {
+                        tracing::error!(error = %message, "storage configuration is invalid");
+                        Self::internal("storage is not configured correctly")
+                    }
+                    _ => Self::bad_gateway("object storage request failed"),
+                }
+            }
+            DownloadError::Metadata(error) => Self::from(error),
+            DownloadError::Validation(message) => Self::bad_request(message),
+            DownloadError::NotFound => Self::not_found("resource not found"),
+            DownloadError::Forbidden => Self::forbidden("permission denied"),
+            DownloadError::Conflict(message) => Self::conflict(message),
+            DownloadError::RangeNotSatisfiable(_) => Self::new(
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+                "requested range is not satisfiable",
+            ),
         }
     }
 }
