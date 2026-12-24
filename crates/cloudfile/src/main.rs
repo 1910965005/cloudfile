@@ -138,9 +138,12 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
         "cloudfile API listening"
     );
 
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }

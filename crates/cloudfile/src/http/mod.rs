@@ -2,8 +2,11 @@ pub mod auth;
 pub mod download;
 pub mod error;
 pub mod metadata;
+pub mod metrics;
+pub mod middleware;
 pub mod ops;
 pub mod preview;
+pub mod quota;
 pub mod session;
 pub mod spaces;
 pub mod sync;
@@ -12,6 +15,7 @@ pub mod upload;
 
 use axum::{
     Router,
+    middleware::from_fn_with_state,
     routing::{delete, get, post, put},
 };
 use tower_http::trace::TraceLayer;
@@ -48,6 +52,11 @@ pub fn router(state: AppState) -> Router {
                 .delete(auth::deactivate_emergency),
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
+        .route(
+            "/api/v1/admin/spaces/{space_id}/quota",
+            get(quota::get_space_quota).put(quota::update_space_quota),
+        )
+        .route("/metrics", get(metrics::get_metrics))
         .route(
             "/api/v1/spaces/{space_id}/sync/snapshot",
             get(sync::get_sync_snapshot),
@@ -159,5 +168,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/openapi.json", get(crate::openapi::openapi_json))
         .layer(TraceLayer::new_for_http())
+        .layer(from_fn_with_state(
+            state.clone(),
+            middleware::observe_request,
+        ))
         .with_state(state)
 }

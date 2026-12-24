@@ -1,10 +1,46 @@
 //! Space quota accounting helpers and reconciliation (architecture section 11.3).
 
+use chrono::{DateTime, Utc};
 use serde_json::json;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::audit::{self, AuditEntry};
+
+#[derive(Debug)]
+pub enum QuotaError {
+    Database(sqlx::Error),
+    Validation(String),
+    NotFound,
+}
+
+impl From<sqlx::Error> for QuotaError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl std::fmt::Display for QuotaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(error) => write!(f, "database error: {error}"),
+            Self::Validation(message) => f.write_str(message),
+            Self::NotFound => f.write_str("space not found"),
+        }
+    }
+}
+
+impl std::error::Error for QuotaError {}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct SpaceQuota {
+    pub space_id: Uuid,
+    pub tenant_id: Uuid,
+    pub quota_bytes: i64,
+    pub used_bytes: i64,
+    pub reserved_bytes: i64,
+    pub updated_at: DateTime<Utc>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaDrift {
@@ -135,4 +171,93 @@ pub async fn reconcile_quotas(pool: &PgPool) -> Result<Vec<QuotaDrift>, sqlx::Er
         });
     }
     Ok(drifts)
+}
+
+/// Return the quota ledger row for a space, creating it from current usage
+/// and the deployment default when the space has not uploaded anything yet.
+pub async fn ensure_space_quota(
+    pool: &PgPool,
+    space_id: Uuid,
+    default_quota_bytes: i64,
+) -> Result<SpaceQuota, QuotaError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO space_quota \
+         (space_id, tenant_id, quota_bytes, used_bytes, reserved_bytes) \
+         SELECT s.id, s.tenant_id, $2, \
+             (SELECT COALESCE(SUM(f.size_bytes), 0)::bigint FROM file f \
+              WHERE f.tenant_id = s.tenant_id AND f.space_id = s.id \
+                AND f.deleted_at IS NULL), \
+             (SELECT COALESCE(SUM(u.size_bytes), 0)::bigint FROM upload_session u \
+              WHERE u.tenant_id = s.tenant_id AND u.space_id = s.id \
+                AND u.status IN ('created', 'uploading', 'verifying')) \
+         FROM space s WHERE s.id = $1 \
+         ON CONFLICT (space_id) DO NOTHING",
+    )
+    .bind(space_id)
+    .bind(default_quota_bytes.max(1))
+    .execute(&mut *tx)
+    .await?;
+    let quota = sqlx::query_as::<_, SpaceQuota>(
+        "SELECT space_id, tenant_id, quota_bytes, used_bytes, reserved_bytes, updated_at \
+         FROM space_quota WHERE space_id = $1",
+    )
+    .bind(space_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(QuotaError::NotFound)?;
+    tx.commit().await?;
+    Ok(quota)
+}
+
+/// Update a space quota as a platform administrator and record an audit row
+/// describing the previous and new limit.
+pub async fn update_space_quota(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    quota_bytes: i64,
+    default_quota_bytes: i64,
+) -> Result<SpaceQuota, QuotaError> {
+    if quota_bytes < 0 {
+        return Err(QuotaError::Validation(
+            "quotaBytes must be non-negative".to_owned(),
+        ));
+    }
+    ensure_space_quota(pool, space_id, default_quota_bytes).await?;
+    let mut tx = pool.begin().await?;
+    let previous: Option<i64> =
+        sqlx::query_scalar("SELECT quota_bytes FROM space_quota WHERE space_id = $1 FOR UPDATE")
+            .bind(space_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(previous_quota_bytes) = previous else {
+        return Err(QuotaError::NotFound);
+    };
+    let updated = sqlx::query_as::<_, SpaceQuota>(
+        "UPDATE space_quota \
+         SET quota_bytes = $2, updated_at = now() \
+         WHERE space_id = $1 \
+         RETURNING space_id, tenant_id, quota_bytes, used_bytes, reserved_bytes, updated_at",
+    )
+    .bind(space_id)
+    .bind(quota_bytes)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("quota.updated")
+            .tenant(updated.tenant_id)
+            .actor(actor_id)
+            .target("space", updated.space_id)
+            .metadata(json!({
+                "previousQuotaBytes": previous_quota_bytes,
+                "quotaBytes": quota_bytes,
+                "usedBytes": updated.used_bytes,
+                "reservedBytes": updated.reserved_bytes,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(updated)
 }

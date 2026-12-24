@@ -18,11 +18,13 @@
 
 阶段 6 已完成：新增后台 Worker 与生命周期任务调度，处理 `upload.cleanup`/`file.cleanup` 幂等清理任务、过期上传会话扫描与配额释放、软删除文件配额返还与无引用 blob 清理、配额对账修复，以及平台管理员运维摘要 API（任务队列/死信/活跃与过期上传）和死信结构化错误日志。
 
-阶段 7 首期已完成：新增预览数据模型（`preview_asset`/`preview_pack`）、`PreviewStore` 单对象存储路径、独立 `cloudfile-preview` 预览 Worker（Rust `image` 解码、严格尺寸/像素/大小限制、EXIF 方向处理与元数据剥离、`sm` 256px/`md` 1024px、无损 WebP 优先/JPEG 回退）、预览状态与内容 API、上传完成异步触发、文件删除后 stale 标记与 `preview.cleanup` 清理任务，以及 Web 端图片缩略图与按需预览弹窗。pack 后端与热缓存按指标在后续迭代接入。
+阶段 7 首期与 7E 已完成：新增预览数据模型（`preview_asset`/`preview_pack`）、`PreviewStore` 单对象存储路径、独立 `cloudfile-preview` 预览 Worker（Rust `image` 解码、严格尺寸/像素/大小限制、EXIF 方向处理与元数据剥离、`sm` 256px/`md` 1024px、无损 WebP 优先/JPEG 回退）、预览状态与内容 API、上传完成异步触发、文件删除后 stale 标记与 `preview.cleanup` 清理任务，以及 Web 端图片缩略图与按需预览弹窗。7E 增加阈值触发的 `preview.pack.seal` 封口任务（顺序拼接 pack + `preview_asset` 偏移索引）、对象存储 Range 按偏移读取、`preview.cleanup`/`preview.pack.gc` 空 pack 回收，以及 API 进程可选 LRU 预览热缓存。
 
 阶段 9 Web Phase 1 已完成：Web 端升级为 TanStack Router 应用壳，提供独立登录页、`/files` 稳定 ID 目录路由（`/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`）、`/settings` 与 `/admin/overview` 管理后台；实现 Windows Fluent 语义 Token 主题（浅色/深色/自动、首屏无闪烁，预留 Material 3 / Apple HIG 主题包）、空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、缩略图与预览灯箱、移动端导航和基于角色的权限禁用态。重命名/移动/删除、文件详情抽屉与 API Token 界面在 Phase 2/3 继续补齐。
 
 阶段 10 首期已完成：新增持久化空间变更日志（`space_sync_state`/`sync_change`）、所有文件/文件夹写路径同事务追加 upsert/墓碑与事务性 `pg_notify`、快照分页与 opaque 游标 `v1:<generation>:<seq>` 增量拉取、PostgreSQL LISTEN/NOTIFY + SSE `/api/v1/sync/events` 轻量通知、后台 compaction/prune 分代快照与日志清理，以及 Web 端 SSE 查询缓存失效联动。后续同节点折叠、分区表等高性能优化按指标启用。
+
+阶段 8 首期已完成：新增 Prometheus `GET /metrics`（HTTP 请求/耗时、限流拒绝、配额调整计数，以及任务队列、上传会话、预览资产、preview pack、同步日志、空间配额的数据库抓取 gauge）、`x-request-id` 请求 ID 与 tracing span、按客户端/类别的令牌桶限流（支持 `Retry-After`）与并发槽保护、平台管理员空间配额读写 API（`GET/PUT /api/v1/admin/spaces/{space_id}/quota`，带 `quota.updated` 审计）以及运维手册 [docs/operations.md](docs/operations.md)。OpenTelemetry OTLP 导出、多实例共享限流与 Playwright E2E 列为后续项。
 
 架构规划已升级至 **v0.7**：在 v0.6 Web 应用壳/稳定 ID 路由/主题系统之外，新增全客户端**变更流与增量同步协议**——持久化空间变更日志、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 唤醒通知、checkpoint/compaction 分代快照与日志清理，以及统一客户端同步状态机。Web 指南见 [Web 界面需求与开发指南](docs/web-ui-guide.md)，同步协议见 [变更流与增量同步协议](docs/sync-protocol.md)，整体阶段与下一步候选见 [当前状态与任务规划](docs/roadmap.md)。
 
@@ -97,6 +99,7 @@ Compose 默认提供以下开发服务：
 - [当前状态与任务规划（v0.7）](docs/roadmap.md)：阶段 0-7 首期交付基线、架构收敛决策、阶段 8-13（含阶段 10 同步协议）与 Web 界面优化任务拆分、验收标准与下一步候选。
 - [决策记录（v0.7）](docs/decisions.md)：D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 S1-S6 决策、Web/同步架构取舍、缩略图存储分析、方案对比与参考资料。
 - [Web 界面需求与开发指南（v0.7）](docs/web-ui-guide.md)：Web 信息架构、稳定 ID 路由、文件主界面、设置/管理后台、Windows Fluent 主题系统、前端工程规范与 Phase 1-4 实施计划。
+- [运维、可观测性与生产加固指南](docs/operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
 - [变更流与增量同步协议（v0.7）](docs/sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
 - [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
 

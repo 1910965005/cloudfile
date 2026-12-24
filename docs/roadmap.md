@@ -8,7 +8,7 @@
 | 对应决策 | [决策记录 v0.7](decisions.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
-| 已交付基线 | `main` / 标签 `stage10-sync`、`stage9-web`（阶段 10 首期与 Web UI Phase 1 已交付） |
+| 已交付基线 | `main` / 标签 `stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`（阶段 10 首期、Web UI Phase 1、预览 pack 后端与阶段 8 首期生产加固已交付） |
 | 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
 
 ## 1. 当前状态总览
@@ -24,9 +24,10 @@
 | 阶段 4 | 已完成 | 代理流式下载、单区间 Range/416、预签名下载、原始文件名 `Content-Disposition`、读取权限校验与下载审计 |
 | 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
-| 阶段 7（首期） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；pack 后端（7E）延后 |
+| 阶段 7（首期 + 7E） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；7E 增加 `preview.pack.seal` 阈值封口任务、pack Range 读取、`preview.pack.gc` 空包回收与可选 API 进程 LRU 预览缓存 |
 | 阶段 10（首期） | 已完成 | 持久化 `sync_change`/`space_sync_state`、写路径同事务变更追加与 `pg_notify`、快照/增量游标 API、`410 sync_reset_required`、SSE 通知、`compact_space`/`prune_expired_changes` 维护任务、Web SSE Query 失效联动；同节点折叠/分区等按指标后续优化 |
 | 阶段 9（Phase 1） | 已完成 | TanStack Router 应用壳与 `/login`、`/files`、`/settings`、`/admin/*` 路由；稳定 ID 目录路由/面包屑/刷新恢复；Windows Fluent 语义 Token 主题（light/dark/system/自动 + Material/Apple 主题包占位）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、缩略图与预览灯箱；移动端抽屉导航 |
+| 阶段 8（首期） | 已完成 | Prometheus `/metrics` 端点（HTTP/限流/配额计数 + 任务/上传/预览/pack/同步/配额数据库 gauge）、`x-request-id` 请求 ID 与 tracing span、请求限流与并发保护（429/503 + Retry-After）、管理员空间配额读写 API（`/api/v1/admin/spaces/{id}/quota` + 审计）、运维手册 `docs/operations.md`；OTel OTLP 导出、Playwright E2E 与多实例共享限流仍为后续项 |
 
 ### 1.2 代码与数据结构现状
 
@@ -41,21 +42,21 @@
   - `0006_sync_changes.sql`：`space_sync_state`、`sync_change`
 - 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
-- 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期。
-- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试与预览 Worker 测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/13 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理及 Web 登录/空间/目录/同步快照的真实冒烟验证。
+- 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期；7E 已支持阈值 pack 封口、Range 读取、空 pack GC 与 API 进程 LRU 热缓存。
+- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试、预览 Worker pack 测试与指标/配额测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/13 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理及 Web 登录/空间/目录/同步快照的真实冒烟验证。
 
 ### 1.3 当前边界与已知缺口
 
-- 预览首期仅支持静态图片（JPEG/PNG/WebP/GIF）与单对象存储；pack 后端、热缓存、视频首帧与 PDF 首页尚未实现。
+- 预览支持静态图片（JPEG/PNG/WebP/GIF）；单对象 + 阈值 pack 后端与 LRU 热缓存已实现，视频首帧与 PDF 首页尚未实现；pack 当前为顺序拼接且无压缩/索引头。
 - Web Phase 1 已交付：应用壳、稳定 ID 路由、Fluent 主题与基础文件界面可用；尚未完成 Phase 2/3 的重命名/移动/删除 UI、文件详情抽屉、预览灯箱序列导航、批量选择、Toast、API Token 管理、应急模式管理页、TanStack Virtual 与 Zod/RHF 表单，`upload-core` 仍位于 `web/src/upload-core` 且续传元数据保存在 `localStorage`。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
 - 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
 - 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
-- 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
+- 可观测性已有结构化 `tracing` 日志、请求/任务 ID、管理员摘要 API 与 Prometheus `/metrics`；OpenTelemetry OTLP 导出、告警规则部署与多实例共享限流仍为后续项，详见 [operations.md](operations.md)。
 - 删除文件当前会立即释放配额并在无引用时标记 blob 删除、排队清理对象；尚未引入回收站或延迟删除保留期。
 - 对象存储当前为单配置 bucket + 可选公开签名 endpoint；尚无数据库中的多后端/能力矩阵表。
 - 阶段 10 首期已实现核心变更流/游标同步/SSE 通知/compaction/prune；后续优化项（同节点变更折叠、分区表/旧分区清理、快照物化、桌面/移动端完整本地同步库）按指标推进，设计见 [sync-protocol.md](sync-protocol.md)。
 - 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
-- 自动化测试尚无 Playwright E2E、`cargo nextest`、`cargo deny` 与完整 CI 流水线。
+- 自动化测试已有 GitHub Actions CI（fmt/clippy/test/RustFS 兼容/契约/Web 测试与构建）；尚无 Playwright E2E、`cargo nextest` 与 `cargo deny`。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
 
@@ -152,11 +153,11 @@ Web SPA / CLI / 后续客户端
 
 ## 4. 分阶段任务规划
 
-### 阶段 7：预览与缩略图（首期 7A-7D 已交付，7E 延后）
+### 阶段 7：预览与缩略图（7A-7E 已交付）
 
 **目标**：在隔离预览 Worker 中异步生成图片缩略图，API 提供受权限保护的预览读取，不影响上传/下载主链路。
 
-交付状态：7A-7D 已完成并集成到 Web 缩略图/预览弹窗；7E（pack 后端与热缓存）按下述条件在后续迭代推进。
+交付状态：7A-7E 已完成并集成到 Web 缩略图/预览弹窗；7E 的 pack 阈值封口、Range 读取、空 pack GC 与 LRU 缓存已实现并通过测试。
 
 已拆分的提交周期：
 
@@ -176,19 +177,17 @@ Web SPA / CLI / 后续客户端
    - 源文件删除/无引用时标记预览 `stale` 并入队 `preview.cleanup`；清理任务幂等删除单对象并更新索引。
    - 集成测试：上传图片→生成→权限拒绝→重复任务幂等→损坏/超大输入失败→删除清理→Worker 重试死信。
    - 更新 `docs/rustfs-compatibility.md` 与接口文档。
-5. **7E pack 后端与缓存（在 7A-7D 稳定后）**
-   - 评估单对象数量与延迟后实现 pack 封装、Range 读取、封口任务与 pack GC。
-   - 可选加入内存/LRU 热缓存（仅缓存，不作为真相源）。
+5. **7E pack 后端与缓存（已完成）**
+   - 当租户 ready 单对象预览达到阈值时由 `preview.pack.seal` 任务生成顺序拼接 pack，写入 `preview_asset.pack_id/pack_offset/pack_length` 并清理原单对象；读取走对象存储 Range 请求。
+   - `preview.cleanup` 与 `preview.pack.gc` 回收无引用 pack 行与对象；API 进程提供可选内存 LRU 缓存（`CLOUDFILE_PREVIEW_CACHE_MAX_BYTES`），不改变 DB/对象存储真相源。
 
-**阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。首期验收已通过；7E 仍待指标验证。
+**阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。7A-7E 验收已通过。
 
-### 阶段 8：生产加固与可观测性（候选下一阶段）
+### 阶段 8：生产加固与可观测性（首期已完成）
 
-- 增加 Prometheus 指标端点与关键指标：上传成功率/失败原因、活跃与过期会话、任务队列积压/死信、配额漂移、预览生成成功率与耗时、存储错误。
-- 接入 OpenTelemetry OTLP（按部署可选）与贯穿 API→任务→Worker→存储的 request/task ID。
-- 上传/下载/预览限流与并发保护；配额管理 API（管理员调整空间 quota）；备份/恢复与运维手册。
-- 引入 `cargo nextest`、`cargo deny`、Playwright 基础 E2E、CI 流水线（fmt/clippy/test/contract-check/web build/test）。
-- 验收：核心指标可抓取告警；死信与失败任务可定位；关键路径有 E2E 回归。
+- **首期已交付**：Prometheus `/metrics`（HTTP/限流/配额计数与任务、上传、预览、pack、同步、配额数据库 gauge）；`x-request-id` 请求 ID 与结构化日志/任务 ID 关联；按客户端与类别的令牌桶限流（429 + `Retry-After`）与同时请求并发保护（503）；管理员空间配额读写 API 与 `quota.updated` 审计；运维/备份/告警手册 [operations.md](operations.md)；CI 已覆盖 fmt/clippy/测试/RustFS 兼容/契约/Web 构建测试。
+- **后续项**：OpenTelemetry OTLP 导出、多实例共享限流/网关规则、`cargo nextest`/`cargo deny`、Playwright 基础 E2E 与告警规则自动化部署。
+- 验收：核心指标可抓取告警；死信与失败任务可定位；配额可审计调整；关键路径具备 CI 回归（E2E 后续补充）。
 
 ### 阶段 9：Web 界面全面优化与 upload-core 包化
 
@@ -261,21 +260,21 @@ Web SPA / CLI / 后续客户端
 | 候选项 | 内容 | 依赖 | 适用目标 |
 | --- | --- | --- | --- |
 | A. Web UI Phase 1（已完成） | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
-| B. 阶段 8 生产加固与可观测性 | 指标/追踪/限流/配额管理 API/CI/E2E | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
-| C. 阶段 7E pack 后端 | 预览 pack 与热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
+| B. 阶段 8 生产加固与可观测性（首期已完成） | 指标/请求 ID/限流/配额管理 API/运维手册；OTel/E2E 后续 | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
+| C. 阶段 7E pack 后端（已完成） | 预览 pack 阈值封口、Range 读取、pack GC 与 LRU 热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
 | D. 阶段 10 变更流与增量同步协议（首期已完成） | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、Web SSE 失效联动；后续客户端同步库/性能优化按指标推进 | 已交付后端与 Web SSE 联动 | 所有客户端增量同步与性能基础 |
 
-说明：Web UI Phase 1 与阶段 8、阶段 10 无强依赖，可按项目目标先后安排；建议避免同时进行大规模前端迁移与后端同步/观测改造，以降低回归风险。同步协议越早接入写路径，后续改造成本越低。
+说明：A/C/B/D 已按 D → A → C → B 顺序交付首期；后续优先项为 Web Phase 2/3、OTel/E2E 与按指标推进的同步/pack 性能优化。
 
 ### 阶段 8 近期迭代清单（下一阶段起点）
 
 | 顺序 | 任务 | 主要涉及模块 | 验收 |
 | --- | --- | --- | --- |
-| 1 | Prometheus 指标与 `/metrics` | API/Worker/预览 Worker 指标模块 | 指标可抓取，覆盖任务/上传/预览/配额 |
-| 2 | 请求/任务追踪 ID 与 OTel 导出 | `tracing` span、任务 payload 关联 | 日志可按 request/task 检索 |
-| 3 | 限流与并发保护 | API 中间件、上传/下载/预览限流配置 | 超限返回稳定错误并记录审计 |
-| 4 | 管理员配额管理 API | 空间配额读写、审计 | 管理员可调整 quota 并校验 ledger |
-| 5 | 工程门禁与 E2E | nextest/cargo-deny/Playwright/CI | 流水线门禁全部通过 |
+| 1 | Prometheus 指标与 `/metrics`（已完成） | API 指标模块 + 数据库抓取快照 | 指标可抓取，覆盖任务/上传/预览/pack/同步/配额 |
+| 2 | 请求/任务追踪 ID（已完成首期，OTel 后续） | `tracing` span、`x-request-id`、任务 payload 关联 | 日志可按 request/task 检索 |
+| 3 | 限流与并发保护（已完成） | API 中间件、上传/下载/预览分类限流配置 | 超限返回稳定 429/503 并记录指标 |
+| 4 | 管理员配额管理 API（已完成） | 空间配额读写、审计 | 管理员可调整 quota 并记录审计 |
+| 5 | 工程门禁与 E2E（CI 已有，Playwright/nextest/deny 后续） | nextest/cargo-deny/Playwright | 流水线门禁全部通过 |
 
 ## 6. 质量门禁与协作约束
 

@@ -43,6 +43,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/spaces/{space_id}/quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a space quota ledger row, lazily initializing it from current usage
+         *     when the space has never uploaded anything.
+         */
+        get: operations["getSpaceQuota"];
+        /** Adjust the configured quota for a space and record an audit entry. */
+        put: operations["updateSpaceQuota"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/api-tokens": {
         parameters: {
             query?: never;
@@ -1077,6 +1098,20 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        SpaceQuotaDto: {
+            /** Format: int64 */
+            quotaBytes: number;
+            /** Format: int64 */
+            reservedBytes: number;
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            tenantId: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            usedBytes: number;
+        };
         SyncChangeDto: {
             /** Format: uuid */
             nodeId: string;
@@ -1168,6 +1203,10 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        UpdateSpaceQuotaRequest: {
+            /** Format: int64 */
+            quotaBytes: number;
         };
         UploadPartDto: {
             checksumCrc64Nvme?: string | null;
@@ -1343,6 +1382,101 @@ export interface operations {
             };
             /** @description Platform administrator required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSpaceQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space quota and usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceQuotaDto"];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Space not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateSpaceQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSpaceQuotaRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated space quota */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceQuotaDto"];
+                };
+            };
+            /** @description Invalid quota value */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Space not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

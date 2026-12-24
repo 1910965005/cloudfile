@@ -1,0 +1,105 @@
+# cloudfile 运维、可观测性与生产加固指南（v0.7 / 阶段 8）
+
+| 项目 | 内容 |
+| --- | --- |
+| 日期 | 2026-12-24 |
+| 适用范围 | 阶段 8 首期生产加固：指标、请求 ID、限流/并发保护、配额管理 API、备份与运维手册 |
+| 相关文档 | [架构设计](architecture.md)、[当前状态与任务规划](roadmap.md)、[同步协议](sync-protocol.md) |
+
+## 1. 可观测性
+
+### 1.1 Prometheus 指标端点
+
+API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，建议仅在内网/抓取网络暴露）：
+
+- `cloudfile_http_requests_total{method,route,status}`：按路由模板统计的请求数（未知路径归并为 `unmatched`，避免标签基数膨胀）。
+- `cloudfile_http_request_duration_seconds_sum` / `_count`：请求耗时摘要。
+- `cloudfile_rate_limit_rejected_total`：限流或并发保护拒绝次数。
+- `cloudfile_quota_updates_total`：管理员配额调整次数。
+- `cloudfile_build_info{version}`：构建信息。
+- `cloudfile_db_available`：抓取时数据库快照是否成功（1/0）。
+- `cloudfile_tasks{queue,status}`：持久化任务队列按队列/状态（含 `dead`、`leased`、`available`）的行数；覆盖生命周期 Worker 与预览 Worker。
+- `cloudfile_upload_sessions{status}`：上传会话状态分布。
+- `cloudfile_preview_assets{status}` / `cloudfile_preview_packs{status}`：预览资产与 pack 状态分布。
+- `cloudfile_sync_changes`：保留中的变更日志行数。
+- `cloudfile_quota_bytes_total` / `cloudfile_quota_used_bytes_total` / `cloudfile_quota_reserved_bytes_total`：空间配额总量与用量。
+
+数据库类 gauge 在每次抓取时按查询快照生成；进程内 HTTP 计数器重启归零。若数据库不可用，`/metrics` 仍返回进程内计数器并标记 `cloudfile_db_available 0`。
+
+建议告警基线：
+
+| 告警 | 条件建议 |
+| --- | --- |
+| 死信任务 | `sum(cloudfile_tasks{status="dead"}) > 0` 持续 5 分钟 |
+| 队列积压 | `sum(cloudfile_tasks{status="available"})` 持续高于阈值 |
+| 上传卡住 | `cloudfile_upload_sessions{status=~"created\|uploading\|verifying"}` 持续增长 |
+| 预览失败 | `cloudfile_preview_assets{status="failed"}` 增长 |
+| 限流压力 | `rate(cloudfile_rate_limit_rejected_total[5m])` 异常升高 |
+| 数据库抓取失败 | `cloudfile_db_available == 0` |
+
+### 1.2 请求 ID 与追踪
+
+- 每个 HTTP 请求生成 UUIDv7 `x-request-id`；若客户端提供合法 `x-request-id`（1-128 位字母数字/`-_.:`）则原样透传并写回响应头。
+- 请求日志 tracing span 携带 `request_id`、`method`、`route`；任务/Worker 日志继续携带 `task_id`、`task.kind` 与 payload 关联字段，可串联 API → 任务 → Worker → 预览 Worker。
+- 结构化 JSON 日志可通过 `CLOUDFILE_LOG_FORMAT=json` 开启（各服务支持），`tracing` 过滤可通过 `RUST_LOG` 调整。
+
+## 2. 限流与并发保护
+
+中间件在 API 进程内按客户端键（直接连接 IP，其次 `X-Forwarded-For` 首项/`X-Real-IP`）与请求类别执行令牌桶限流，并用信号量限制同时在途请求数。超限返回：
+
+- `429 Too Many Requests`，错误码 `rate_limited`，带 `Retry-After` 头。
+- `503 Service Unavailable`，错误码 `server_busy`（并发槽耗尽时）。
+
+`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。多实例部署时进程内限制相互独立，建议同时在入口代理配置全局限流。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `CLOUDFILE_RATE_LIMIT_ENABLED` | `true` | 设为 `false/0/off` 可整体关闭 |
+| `CLOUDFILE_RATE_LIMIT_PER_MINUTE` | `1200` | 一般 API 每分钟每客户端请求数（0 关闭该类别） |
+| `CLOUDFILE_RATE_LIMIT_AUTH_PER_MINUTE` | `60` | 登录/OIDC/令牌等认证接口（防爆破） |
+| `CLOUDFILE_RATE_LIMIT_UPLOAD_PER_MINUTE` | `600` | 上传会话、内容与分片接口 |
+| `CLOUDFILE_RATE_LIMIT_DOWNLOAD_PER_MINUTE` | `600` | 下载票据与代理内容接口 |
+| `CLOUDFILE_RATE_LIMIT_PREVIEW_PER_MINUTE` | `1200` | 预览状态与内容接口 |
+| `CLOUDFILE_MAX_CONCURRENT_REQUESTS` | `256` | 同时在途请求槽位（0 关闭） |
+
+## 3. 管理员配额管理 API
+
+仅平台管理员可用（Cookie 会话或平台管理员 API Token）：
+
+- `GET /api/v1/admin/spaces/{space_id}/quota`：读取空间配额与 `usedBytes`/`reservedBytes`；若空间尚无配额台账行，按当前文件/上传会话用量与部署默认配额惰性初始化。
+- `PUT /api/v1/admin/spaces/{space_id}/quota`，请求体 `{ "quotaBytes": 123456 }`：调整配额（必须为非负整数），返回最新台账并记录 `quota.updated` 审计日志（包含前后配额与用量）。调低配额不会中断已开始的在途上传结算，但会阻止后续新上传预占。
+- 空间不存在返回 404；非平台管理员返回 403；负数返回 400。
+
+配额漂移仍由生命周期 Worker 定期对账（`quota.reconciled` 审计与告警日志）。
+
+## 4. 预览 pack 与热缓存（阶段 7E）
+
+- 默认单对象路径不变：图片预览生成后写入 `previews/{blobId}/{variant}.{ext}`。
+- 当某租户 ready 且未打包的单对象预览数量达到阈值时，预览 Worker 通过任务 `preview.pack.seal` 将多个预览顺序拼接为一个 pack 对象 `previews/packs/{tenantId}/{packId}.pack`，在 `preview_asset` 写入 `pack_id/pack_offset/pack_length`，随后尽力删除原单对象。读取使用对象存储 Range 请求按偏移读取；封口失败或中断可幂等重试。
+- 删除源文件后 `preview.cleanup` 删除索引与单对象，并在 pack 无引用时删除 pack 行与对象（空 pack 也可由 `preview.pack.gc` 任务/维护函数回收）。
+- API 进程提供可选内存 LRU 热缓存（仅缓存，PostgreSQL/对象存储仍是真相源），按资产 revision/更新时间隔离并在内容更新后自动失效。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `CLOUDFILE_PREVIEW_PACK_MIN_ASSETS` | `32` | 触发 pack 封口的 ready 单对象阈值；`0` 关闭打包 |
+| `CLOUDFILE_PREVIEW_PACK_MAX_ASSETS` | `256` | 单个 pack 最多包含的预览数量 |
+| `CLOUDFILE_PREVIEW_PACK_MAX_BYTES` | `67108864` | 单个 pack 目标字节上限（约 64 MiB） |
+| `CLOUDFILE_PREVIEW_CACHE_MAX_BYTES` | `16777216` | API 进程预览 LRU 缓存上限（约 16 MiB）；`0` 关闭 |
+
+## 5. 备份、恢复与日常运维
+
+- **PostgreSQL**：使用 `pg_dump --format=custom` 定期逻辑备份，保留 `preview_pack`/`preview_asset` 索引表与任务表；恢复前停止 API/Worker 写入，恢复后运行 `cloudfile migrate`。
+- **对象存储**：定期复制 bucket 全量对象；由于对象 key 不可变且索引在 PostgreSQL，数据库与对象存储备份应尽量取同一时间窗口；恢复后可用 Worker 对账/重新生成缺失预览。
+- **Worker**：生命周期 Worker 负责过期上传清理、配额对账、同步日志维护；预览 Worker 负责预览生成/清理/pack 封口。两者均幂等且可水平扩展（任务租约 `FOR UPDATE SKIP LOCKED`）。
+- **故障排查顺序**：
+  1. `/healthz`、`/readyz` 与 `/metrics` 查看控制面/依赖状态与队列积压。
+  2. 使用响应头 `x-request-id` 在 API 日志检索请求；任务日志使用 `task_id` / `kind`。
+  3. `/api/v1/admin/ops/summary` 查看死信任务、活跃与过期上传会话。
+  4. 核对 `cloudfile_tasks{status="dead"}` 与 `cloudfile_preview_assets{status="failed"}`，修复依赖后重试对应任务。
+
+## 6. 已知边界
+
+- 限流为单进程内存实现，多实例部署需要边缘/网关统一限流。
+- 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
+- `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
+- OpenTelemetry OTLP 导出与 Playwright E2E 流水线仍可在后续迭代补充；当前以结构化日志、请求/任务 ID 与 Prometheus 指标为首期可观测性基线。

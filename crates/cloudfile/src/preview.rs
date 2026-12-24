@@ -7,6 +7,12 @@
 //! asynchronous on the `preview` task queue and executed by the isolated
 //! preview worker crate.
 
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+};
+
+use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -24,6 +30,169 @@ pub const PREVIEW_SPEC_VERSION: i32 = 1;
 pub const PREVIEW_GENERATOR_VERSION: i32 = 1;
 pub const PREVIEW_MAX_SOURCE_BYTES: i64 = 32 * 1024 * 1024;
 pub const PREVIEW_MAX_SOURCE_PIXELS: u64 = 64_000_000;
+pub const PREVIEW_DEFAULT_PACK_MIN_ASSETS: usize = 32;
+pub const PREVIEW_DEFAULT_PACK_MAX_ASSETS: usize = 256;
+pub const PREVIEW_DEFAULT_PACK_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub const PREVIEW_DEFAULT_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// Pack sealing policy. A value of zero for `min_assets` disables packing and
+/// keeps the single-object backend for all previews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreviewPackSettings {
+    pub min_assets: usize,
+    pub max_assets: usize,
+    pub max_bytes: u64,
+}
+
+impl Default for PreviewPackSettings {
+    fn default() -> Self {
+        Self {
+            min_assets: PREVIEW_DEFAULT_PACK_MIN_ASSETS,
+            max_assets: PREVIEW_DEFAULT_PACK_MAX_ASSETS,
+            max_bytes: PREVIEW_DEFAULT_PACK_MAX_BYTES,
+        }
+    }
+}
+
+impl PreviewPackSettings {
+    pub fn from_env() -> Self {
+        let defaults = Self::default();
+        Self {
+            min_assets: parse_env_usize("CLOUDFILE_PREVIEW_PACK_MIN_ASSETS", defaults.min_assets),
+            max_assets: parse_env_usize("CLOUDFILE_PREVIEW_PACK_MAX_ASSETS", defaults.max_assets)
+                .max(1),
+            max_bytes: parse_env_u64("CLOUDFILE_PREVIEW_PACK_MAX_BYTES", defaults.max_bytes).max(1),
+        }
+    }
+}
+
+fn parse_env_usize(name: &str, fallback: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or(fallback)
+}
+
+fn parse_env_u64(name: &str, fallback: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(fallback)
+}
+
+type CacheKey = (Uuid, i32, i64);
+
+#[derive(Debug)]
+struct PreviewCacheState {
+    entries: HashMap<CacheKey, Bytes>,
+    order: VecDeque<CacheKey>,
+    used_bytes: usize,
+}
+
+/// Optional in-process LRU cache for ready preview bytes. PostgreSQL and
+/// object storage remain the source of truth; cache misses fall through to
+/// storage and cache entries are keyed by asset revision/time.
+#[derive(Debug, Clone)]
+pub struct PreviewCache {
+    inner: Arc<Mutex<PreviewCacheState>>,
+    max_bytes: usize,
+}
+
+impl PreviewCache {
+    pub fn new(max_bytes: usize) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(PreviewCacheState {
+                entries: HashMap::new(),
+                order: VecDeque::new(),
+                used_bytes: 0,
+            })),
+            max_bytes,
+        }
+    }
+
+    pub fn from_env() -> Self {
+        let max_bytes = parse_env_usize(
+            "CLOUDFILE_PREVIEW_CACHE_MAX_BYTES",
+            PREVIEW_DEFAULT_CACHE_MAX_BYTES,
+        );
+        Self::new(max_bytes)
+    }
+
+    pub fn max_bytes(&self) -> usize {
+        self.max_bytes
+    }
+
+    pub fn used_bytes(&self) -> usize {
+        self.inner.lock().map(|state| state.used_bytes).unwrap_or(0)
+    }
+
+    fn cache_key(asset: &PreviewAsset) -> CacheKey {
+        (
+            asset.id,
+            asset.revision,
+            asset.updated_at.timestamp_micros(),
+        )
+    }
+
+    fn get(&self, key: CacheKey) -> Option<Bytes> {
+        if self.max_bytes == 0 {
+            return None;
+        }
+        let mut state = self.inner.lock().ok()?;
+        let bytes = state.entries.get(&key).cloned()?;
+        if let Some(position) = state.order.iter().position(|existing| *existing == key) {
+            state.order.remove(position);
+        }
+        state.order.push_back(key);
+        Some(bytes)
+    }
+
+    fn insert(&self, key: CacheKey, bytes: Bytes) {
+        if self.max_bytes == 0 || bytes.len() > self.max_bytes {
+            return;
+        }
+        let Ok(mut state) = self.inner.lock() else {
+            return;
+        };
+        if let Some(previous) = state.entries.remove(&key) {
+            state.used_bytes = state.used_bytes.saturating_sub(previous.len());
+            if let Some(position) = state.order.iter().position(|existing| *existing == key) {
+                state.order.remove(position);
+            }
+        }
+        while state.used_bytes.saturating_add(bytes.len()) > self.max_bytes {
+            let Some(oldest) = state.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = state.entries.remove(&oldest) {
+                state.used_bytes = state.used_bytes.saturating_sub(removed.len());
+            }
+        }
+        state.used_bytes = state.used_bytes.saturating_add(bytes.len());
+        state.entries.insert(key, bytes);
+        state.order.push_back(key);
+    }
+
+    pub fn invalidate_asset(&self, asset_id: Uuid) {
+        let Ok(mut state) = self.inner.lock() else {
+            return;
+        };
+        let removed_ids: Vec<CacheKey> = state
+            .entries
+            .keys()
+            .filter(|key| key.0 == asset_id)
+            .copied()
+            .collect();
+        for key in removed_ids {
+            if let Some(removed) = state.entries.remove(&key) {
+                state.used_bytes = state.used_bytes.saturating_sub(removed.len());
+            }
+            if let Some(position) = state.order.iter().position(|existing| *existing == key) {
+                state.order.remove(position);
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewVariant {
@@ -133,6 +302,34 @@ pub struct PreviewAsset {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub generated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct PreviewPack {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub bucket: String,
+    pub object_key: String,
+    pub status: String,
+    pub size_bytes: i64,
+    pub checksum_algorithm: Option<String>,
+    pub checksum_value: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub sealed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct PackCandidate {
+    id: Uuid,
+    storage_key: Option<String>,
+    byte_length: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PackSealSummary {
+    pub packs_sealed: usize,
+    pub assets_packed: usize,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -344,6 +541,7 @@ pub async fn get_preview_for_file(
 pub async fn preview_bytes(
     pool: &PgPool,
     storage: &S3Storage,
+    cache: Option<&PreviewCache>,
     actor_id: Uuid,
     file_id: Uuid,
     variant: PreviewVariant,
@@ -352,17 +550,67 @@ pub async fn preview_bytes(
     if asset.status != "ready" {
         return Err(PreviewError::NotReady);
     }
-    let bucket = asset
-        .storage_bucket
-        .as_deref()
-        .ok_or(PreviewError::NotReady)?;
-    let key = asset.storage_key.as_deref().ok_or(PreviewError::NotReady)?;
-    if bucket != storage.bucket() {
-        return Err(PreviewError::Storage(StorageError::InvalidConfig(
-            "preview asset is stored in a different bucket".to_owned(),
-        )));
+    let cache_key = PreviewCache::cache_key(&asset);
+    if let Some(bytes) = cache.and_then(|cache| cache.get(cache_key)) {
+        return Ok(PreviewContent { file, asset, bytes });
     }
-    let bytes = storage.get_object(key).await?;
+
+    let bytes = if let Some(key) = asset.storage_key.as_deref() {
+        let bucket = asset
+            .storage_bucket
+            .as_deref()
+            .ok_or(PreviewError::NotReady)?;
+        if bucket != storage.bucket() {
+            return Err(PreviewError::Storage(StorageError::InvalidConfig(
+                "preview asset is stored in a different bucket".to_owned(),
+            )));
+        }
+        storage.get_object(key).await?
+    } else if let (Some(pack_id), Some(offset), Some(length)) =
+        (asset.pack_id, asset.pack_offset, asset.pack_length)
+    {
+        if offset < 0 || length < 0 {
+            return Err(PreviewError::NotReady);
+        }
+        let pack = sqlx::query_as::<_, PreviewPack>(
+            "SELECT id, tenant_id, bucket, object_key, status, size_bytes, \
+                    checksum_algorithm, checksum_value, created_at, updated_at, sealed_at \
+             FROM preview_pack WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(asset.tenant_id)
+        .bind(pack_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(PreviewError::NotReady)?;
+        if pack.bucket != storage.bucket() {
+            return Err(PreviewError::Storage(StorageError::InvalidConfig(
+                "preview pack is stored in a different bucket".to_owned(),
+            )));
+        }
+        if length == 0 {
+            Bytes::new()
+        } else {
+            let start = u64::try_from(offset).map_err(|_| PreviewError::NotReady)?;
+            let length_u64 = u64::try_from(length).map_err(|_| PreviewError::NotReady)?;
+            let end = start
+                .checked_add(length_u64 - 1)
+                .ok_or(PreviewError::NotReady)?;
+            let bytes = storage
+                .get_object_range(&pack.object_key, start, end)
+                .await?;
+            if i64::try_from(bytes.len()).unwrap_or(i64::MAX) != length {
+                return Err(PreviewError::Storage(StorageError::InvalidResponse(
+                    "preview pack range length does not match metadata".to_owned(),
+                )));
+            }
+            bytes
+        }
+    } else {
+        return Err(PreviewError::NotReady);
+    };
+    if let Some(cache) = cache {
+        cache.insert(cache_key, bytes.clone());
+    }
     Ok(PreviewContent { file, asset, bytes })
 }
 
@@ -460,6 +708,7 @@ pub async fn complete_preview_generation(
     tenant_id: Uuid,
     asset_id: Uuid,
     output: &PreviewOutput,
+    pack_settings: &PreviewPackSettings,
 ) -> Result<PreviewAsset, PreviewError> {
     let mut tx = pool.begin().await?;
     let asset = sqlx::query_as::<_, PreviewAsset>(UPDATE_ASSET_READY_SQL)
@@ -490,8 +739,323 @@ pub async fn complete_preview_generation(
             })),
     )
     .await?;
+    maybe_enqueue_pack_seal(&mut tx, tenant_id, asset.id, pack_settings).await?;
     tx.commit().await?;
     Ok(asset)
+}
+
+async fn maybe_enqueue_pack_seal(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    trigger_asset_id: Uuid,
+    settings: &PreviewPackSettings,
+) -> Result<(), PreviewError> {
+    if settings.min_assets == 0 || settings.max_assets == 0 || settings.max_bytes == 0 {
+        return Ok(());
+    }
+    let max_bytes = i64::try_from(settings.max_bytes).unwrap_or(i64::MAX);
+    let eligible: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM preview_asset \
+         WHERE tenant_id = $1 AND status = 'ready' AND pack_id IS NULL \
+           AND storage_key IS NOT NULL AND byte_length IS NOT NULL \
+           AND byte_length >= 0 AND byte_length <= $2",
+    )
+    .bind(tenant_id)
+    .bind(max_bytes)
+    .fetch_one(&mut *conn)
+    .await?;
+    if eligible < i64::try_from(settings.min_assets).unwrap_or(i64::MAX) {
+        return Ok(());
+    }
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM task \
+         WHERE kind = 'preview.pack.seal' AND status IN ('available', 'leased') \
+           AND payload->>'tenantId' = $1)",
+    )
+    .bind(tenant_id.to_string())
+    .fetch_one(&mut *conn)
+    .await?;
+    if active {
+        return Ok(());
+    }
+    task::enqueue(
+        &mut *conn,
+        NewTask::new("preview.pack.seal", json!({ "tenantId": tenant_id }))
+            .queue("preview")
+            .reference("tenant", tenant_id)
+            .idempotency_key(format!("preview.pack.seal.{tenant_id}.{trigger_asset_id}")),
+    )
+    .await?;
+    Ok(())
+}
+
+fn checksum_parts(
+    storage: &S3Storage,
+    stored: &cloudfile_storage::CompleteResult,
+) -> (Option<String>, Option<String>) {
+    match storage.checksum_algorithm() {
+        cloudfile_storage::ChecksumAlgorithm::Crc64Nvme => (
+            Some("CRC64NVME".to_owned()),
+            stored.checksum_crc64_nvme.clone(),
+        ),
+        cloudfile_storage::ChecksumAlgorithm::Crc32C => {
+            (Some("CRC32C".to_owned()), stored.checksum_crc32_c.clone())
+        }
+        cloudfile_storage::ChecksumAlgorithm::Sha256 => {
+            (Some("SHA-256".to_owned()), stored.checksum_sha256.clone())
+        }
+    }
+}
+
+/// Seal ready single-object previews for a tenant into pack objects once the
+/// configured threshold is reached. Assets are locked with SKIP LOCKED so
+/// multiple preview workers can run concurrently. After a pack commits, the
+/// original single-object bytes are deleted best-effort; readers already use
+/// the pack range index.
+pub async fn seal_ready_previews(
+    pool: &PgPool,
+    storage: &S3Storage,
+    tenant_id: Uuid,
+    settings: &PreviewPackSettings,
+) -> Result<PackSealSummary, PreviewError> {
+    let mut summary = PackSealSummary::default();
+    if settings.min_assets == 0 || settings.max_assets == 0 || settings.max_bytes == 0 {
+        return Ok(summary);
+    }
+    let max_assets = settings.max_assets.max(1);
+    let max_bytes = i64::try_from(settings.max_bytes).unwrap_or(i64::MAX);
+
+    loop {
+        let mut tx = pool.begin().await?;
+        let candidates = sqlx::query_as::<_, PackCandidate>(
+            "SELECT id, storage_key, byte_length \
+             FROM preview_asset \
+             WHERE tenant_id = $1 AND status = 'ready' AND pack_id IS NULL \
+               AND storage_key IS NOT NULL AND storage_bucket = $2 \
+               AND byte_length IS NOT NULL AND byte_length >= 0 AND byte_length <= $3 \
+             ORDER BY id \
+             LIMIT $4 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(tenant_id)
+        .bind(storage.bucket())
+        .bind(max_bytes)
+        .bind(i64::try_from(max_assets).unwrap_or(i64::MAX))
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if candidates.len() < settings.min_assets {
+            tx.rollback().await?;
+            break;
+        }
+
+        let mut selected = Vec::new();
+        let mut total_bytes = 0u64;
+        for candidate in candidates {
+            let length = u64::try_from(candidate.byte_length.unwrap_or(0)).unwrap_or(u64::MAX);
+            if !selected.is_empty() && total_bytes.saturating_add(length) > settings.max_bytes {
+                break;
+            }
+            total_bytes = total_bytes.saturating_add(length);
+            selected.push(candidate);
+        }
+        if selected.len() < settings.min_assets {
+            tx.rollback().await?;
+            break;
+        }
+        if selected.len() > max_assets {
+            selected.truncate(max_assets);
+        }
+
+        let mut pack_bytes = Vec::with_capacity(usize::try_from(total_bytes).unwrap_or(0));
+        let mut placements = Vec::with_capacity(selected.len());
+        let mut source_keys = Vec::with_capacity(selected.len());
+        for candidate in &selected {
+            let key = candidate
+                .storage_key
+                .as_deref()
+                .ok_or(PreviewError::NotReady)?;
+            let expected_length = candidate.byte_length.ok_or(PreviewError::NotReady)?;
+            let bytes = storage.get_object(key).await?;
+            if i64::try_from(bytes.len()).unwrap_or(i64::MAX) != expected_length {
+                return Err(PreviewError::Storage(StorageError::InvalidResponse(
+                    "stored preview object length does not match metadata".to_owned(),
+                )));
+            }
+            let offset = i64::try_from(pack_bytes.len()).map_err(|_| {
+                PreviewError::Storage(StorageError::InvalidConfig(
+                    "preview pack is too large".to_owned(),
+                ))
+            })?;
+            pack_bytes.extend_from_slice(&bytes);
+            placements.push((candidate.id, offset, expected_length, key.to_owned()));
+            source_keys.push(key.to_owned());
+        }
+
+        let pack_id = Uuid::now_v7();
+        let pack_key = format!("previews/packs/{tenant_id}/{pack_id}.pack");
+        let stored = storage
+            .put_object(&pack_key, Bytes::from(pack_bytes.clone()))
+            .await?;
+        let (checksum_algorithm, checksum_value) = checksum_parts(storage, &stored);
+        let size_bytes = i64::try_from(pack_bytes.len()).map_err(|_| {
+            PreviewError::Storage(StorageError::InvalidConfig(
+                "preview pack is too large".to_owned(),
+            ))
+        })?;
+
+        let persisted: Result<(), PreviewError> = async {
+            sqlx::query(
+                "INSERT INTO preview_pack \
+                 (id, tenant_id, bucket, object_key, status, size_bytes, \
+                  checksum_algorithm, checksum_value, sealed_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, 'sealed', $5, $6, $7, now(), now())",
+            )
+            .bind(pack_id)
+            .bind(tenant_id)
+            .bind(storage.bucket())
+            .bind(&pack_key)
+            .bind(size_bytes)
+            .bind(checksum_algorithm.as_deref())
+            .bind(checksum_value.as_deref())
+            .execute(&mut *tx)
+            .await?;
+            for (asset_id, offset, length, _) in &placements {
+                let updated = sqlx::query(
+                    "UPDATE preview_asset \
+                     SET pack_id = $2, pack_offset = $3, pack_length = $4, \
+                         storage_bucket = $5, storage_key = NULL, updated_at = now() \
+                     WHERE id = $1 AND pack_id IS NULL",
+                )
+                .bind(asset_id)
+                .bind(pack_id)
+                .bind(offset)
+                .bind(length)
+                .bind(storage.bucket())
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+                if updated != 1 {
+                    return Err(PreviewError::Validation(
+                        "preview asset changed while sealing pack".to_owned(),
+                    ));
+                }
+            }
+            audit::record(
+                &mut tx,
+                &AuditEntry::new("preview.pack.sealed")
+                    .tenant(tenant_id)
+                    .target("preview_pack", pack_id)
+                    .metadata(json!({
+                        "assetCount": placements.len(),
+                        "sizeBytes": size_bytes,
+                        "bucket": storage.bucket(),
+                        "objectKey": pack_key,
+                    })),
+            )
+            .await?;
+            Ok(())
+        }
+        .await;
+        if let Err(error) = persisted {
+            let _ = storage.delete_object(&pack_key).await;
+            return Err(error);
+        }
+        if let Err(error) = tx.commit().await {
+            let _ = storage.delete_object(&pack_key).await;
+            return Err(error.into());
+        }
+        for key in source_keys {
+            match storage.delete_object(&key).await {
+                Ok(()) | Err(StorageError::NotFound(_)) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        object_key = %key,
+                        error = %error,
+                        "failed to delete single-object preview after pack seal"
+                    );
+                }
+            }
+        }
+        summary.packs_sealed += 1;
+        summary.assets_packed += placements.len();
+    }
+    Ok(summary)
+}
+
+/// Delete a pack row and its object when no preview assets reference it.
+pub async fn gc_pack_if_empty(
+    pool: &PgPool,
+    storage: &S3Storage,
+    pack_id: Uuid,
+) -> Result<bool, PreviewError> {
+    let mut tx = pool.begin().await?;
+    let pack = sqlx::query_as::<_, PreviewPack>(
+        "SELECT id, tenant_id, bucket, object_key, status, size_bytes, \
+                checksum_algorithm, checksum_value, created_at, updated_at, sealed_at \
+         FROM preview_pack WHERE id = $1 FOR UPDATE",
+    )
+    .bind(pack_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(pack) = pack else {
+        tx.commit().await?;
+        return Ok(false);
+    };
+    let has_assets: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM preview_asset WHERE pack_id = $1)")
+            .bind(pack_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if has_assets {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    if pack.bucket != storage.bucket() {
+        return Err(PreviewError::Storage(StorageError::InvalidConfig(
+            "preview pack is stored in a different bucket".to_owned(),
+        )));
+    }
+    sqlx::query("DELETE FROM preview_pack WHERE id = $1")
+        .bind(pack_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    match storage.delete_object(&pack.object_key).await {
+        Ok(()) | Err(StorageError::NotFound(_)) => {}
+        Err(error) => {
+            tracing::warn!(
+                pack_id = %pack.id,
+                object_key = %pack.object_key,
+                error = %error,
+                "failed to delete empty preview pack object"
+            );
+        }
+    }
+    Ok(true)
+}
+
+/// Clean up all empty/orphan packs in bounded batches. Safe to call from
+/// maintenance sweeps or operator commands.
+pub async fn gc_empty_packs(pool: &PgPool, storage: &S3Storage) -> Result<usize, PreviewError> {
+    let mut removed = 0usize;
+    loop {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM preview_pack p \
+             WHERE NOT EXISTS (SELECT 1 FROM preview_asset a WHERE a.pack_id = p.id) \
+             ORDER BY p.id LIMIT 200",
+        )
+        .fetch_all(pool)
+        .await?;
+        if ids.is_empty() {
+            break;
+        }
+        for id in ids {
+            if gc_pack_if_empty(pool, storage, id).await? {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 pub async fn fail_preview_generation(
@@ -518,14 +1082,18 @@ pub async fn cleanup_previews_for_blob(
     storage: &S3Storage,
     blob_id: Uuid,
 ) -> Result<usize, PreviewError> {
-    let rows = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>)>(
-        "SELECT id, storage_bucket, storage_key FROM preview_asset \
+    let rows = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>, Option<Uuid>)>(
+        "SELECT id, storage_bucket, storage_key, pack_id FROM preview_asset \
          WHERE source_blob_id = $1",
     )
     .bind(blob_id)
     .fetch_all(pool)
     .await?;
-    for (_, bucket, key) in &rows {
+    let mut pack_ids = std::collections::BTreeSet::new();
+    for (_, bucket, key, pack_id) in &rows {
+        if let Some(pack_id) = pack_id {
+            pack_ids.insert(*pack_id);
+        }
         if let (Some(bucket), Some(key)) = (bucket.as_deref(), key.as_deref()) {
             if bucket != storage.bucket() {
                 return Err(PreviewError::Storage(StorageError::InvalidConfig(
@@ -543,12 +1111,36 @@ pub async fn cleanup_previews_for_blob(
         .execute(pool)
         .await?
         .rows_affected() as usize;
+    for pack_id in pack_ids {
+        gc_pack_if_empty(pool, storage, pack_id).await?;
+    }
     Ok(deleted)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_cache_evicts_by_lru_and_supports_invalidation() {
+        let cache = PreviewCache::new(8);
+        let asset_id = Uuid::now_v7();
+        let first = (asset_id, 1, 100);
+        let second = (Uuid::now_v7(), 1, 100);
+        cache.insert(first, Bytes::from_static(b"1234"));
+        cache.insert(second, Bytes::from_static(b"5678"));
+        assert_eq!(cache.used_bytes(), 8);
+        assert!(cache.get(first).is_some());
+        cache.insert((Uuid::now_v7(), 1, 100), Bytes::from_static(b"abcd"));
+        assert!(cache.get(second).is_none());
+        assert_eq!(cache.used_bytes(), 8);
+        cache.invalidate_asset(asset_id);
+        assert!(cache.get(first).is_none());
+        assert_eq!(cache.used_bytes(), 4);
+        let disabled = PreviewCache::new(0);
+        disabled.insert(first, Bytes::from_static(b"1234"));
+        assert!(disabled.get(first).is_none());
+    }
 
     #[test]
     fn variants_and_previewable_types_are_validated() {

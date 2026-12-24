@@ -8,7 +8,8 @@ use utoipa::ToSchema;
 
 use crate::{
     download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
-    preview::PreviewError, spaces::SpaceError, sync::SyncError, upload::UploadError,
+    preview::PreviewError, quota::QuotaError, spaces::SpaceError, sync::SyncError,
+    upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -321,6 +322,19 @@ impl From<UploadError> for ApiError {
             UploadError::QuotaExceeded(message) => {
                 Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
             }
+        }
+    }
+}
+
+impl From<QuotaError> for ApiError {
+    fn from(error: QuotaError) -> Self {
+        match error {
+            QuotaError::Database(error) => {
+                tracing::error!(error = %error, "quota database operation failed");
+                Self::internal("internal server error")
+            }
+            QuotaError::Validation(message) => Self::bad_request(message),
+            QuotaError::NotFound => Self::not_found("resource not found"),
         }
     }
 }

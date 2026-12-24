@@ -9,9 +9,18 @@ use cloudfile::{
 };
 use cloudfile_preview::{PreviewWorker, PreviewWorkerConfig};
 use cloudfile_storage::{S3Config, S3Storage, StorageError};
-use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+use image::{DynamicImage, GenericImageView, ImageFormat, Rgb, RgbImage};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+type PackAssetRow = (
+    Uuid,
+    Option<String>,
+    Option<Uuid>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
 
 async fn create_user(pool: &PgPool, tenant_id: Uuid, name: &str) -> Uuid {
     let user_id = Uuid::now_v7();
@@ -55,6 +64,7 @@ fn worker(pool: &PgPool, storage: &S3Storage) -> PreviewWorker {
             lease: Duration::from_secs(60),
             retry_base_delay: Duration::ZERO,
             retry_max_delay: Duration::ZERO,
+            pack_settings: preview::PreviewPackSettings::default(),
         },
     )
 }
@@ -335,4 +345,196 @@ async fn invalid_image_marks_preview_failed_and_returns_retryable_error(pool: Pg
     .expect("preview task count");
     assert_eq!(task_count, 2);
     let _ = storage.delete_object(&source_key).await;
+}
+
+#[sqlx::test(migrations = "../cloudfile/migrations")]
+async fn preview_pack_seals_ranges_reads_and_garbage_collects(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+
+    let mut files = Vec::new();
+    let mut source_keys = Vec::new();
+    for (name, width, height) in [("first.png", 512, 256), ("second.png", 300, 200)] {
+        let source = png_fixture(width, height);
+        let blob_id = Uuid::now_v7();
+        let source_key = format!("blobs/{blob_id}");
+        storage
+            .put_object(&source_key, bytes::Bytes::from(source.clone()))
+            .await
+            .expect("source object stored");
+        source_keys.push(source_key.clone());
+        sqlx::query(
+            "INSERT INTO blob \
+             (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+              content_type, status, created_by) \
+             VALUES ($1, $2, $3, $4, $5, 'CRC64NVME', 'image/png', 'committed', $6)",
+        )
+        .bind(blob_id)
+        .bind(admin.tenant_id)
+        .bind(storage.bucket())
+        .bind(&source_key)
+        .bind(source.len() as i64)
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .expect("blob inserted");
+        let file = metadata::create_file(
+            &pool,
+            alice,
+            space_id,
+            None,
+            name,
+            Some("image/png"),
+            source.len() as i64,
+            Some(blob_id),
+        )
+        .await
+        .expect("file created");
+        preview::get_preview_for_file(&pool, alice, file.id, PreviewVariant::Sm, false)
+            .await
+            .expect("sm asset enqueued");
+        files.push(file);
+    }
+
+    let pack_worker = PreviewWorker::new(
+        pool.clone(),
+        storage.clone(),
+        PreviewWorkerConfig {
+            worker_id: "pack-test-worker".to_owned(),
+            lease: Duration::from_secs(60),
+            retry_base_delay: Duration::ZERO,
+            retry_max_delay: Duration::ZERO,
+            pack_settings: preview::PreviewPackSettings {
+                min_assets: 2,
+                max_assets: 8,
+                max_bytes: 1024 * 1024,
+            },
+        },
+    );
+
+    // Two image generations plus the automatically enqueued pack seal task.
+    assert_eq!(pack_worker.run_until_idle().await.expect("worker runs"), 3);
+
+    let pack: (Uuid, String, String, String, i64, Option<String>) = sqlx::query_as(
+        "SELECT id, bucket, object_key, status, size_bytes, checksum_value \
+         FROM preview_pack LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("pack row exists");
+    assert_eq!(pack.3, "sealed");
+    assert_eq!(pack.1, storage.bucket());
+    assert!(pack.2.ends_with(".pack"));
+    assert!(pack.4 > 0);
+    assert!(pack.5.is_some());
+
+    let assets: Vec<PackAssetRow> = sqlx::query_as(
+        "SELECT id, storage_key, pack_id, pack_offset, pack_length, byte_length \
+             FROM preview_asset ORDER BY pack_offset",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("assets");
+    assert_eq!(assets.len(), 2);
+    assert!(assets.iter().all(|asset| asset.1.is_none()));
+    assert!(assets.iter().all(|asset| asset.2 == Some(pack.0)));
+    assert_eq!(assets[0].3, Some(0));
+    let first_length = assets[0].4.expect("first pack length");
+    assert_eq!(assets[0].5, Some(first_length));
+    assert_eq!(assets[1].3, Some(first_length));
+    assert_eq!(
+        assets[0].4.expect("first length") + assets[1].4.expect("second length"),
+        pack.4
+    );
+
+    let first_preview = preview::preview_bytes(
+        &pool,
+        &storage,
+        None,
+        alice,
+        files[0].id,
+        PreviewVariant::Sm,
+    )
+    .await
+    .expect("first packed preview readable");
+    let second_preview = preview::preview_bytes(
+        &pool,
+        &storage,
+        None,
+        alice,
+        files[1].id,
+        PreviewVariant::Sm,
+    )
+    .await
+    .expect("second packed preview readable");
+    assert_eq!(
+        image::guess_format(&first_preview.bytes).expect("format"),
+        ImageFormat::WebP
+    );
+    assert_eq!(
+        image::guess_format(&second_preview.bytes).expect("format"),
+        ImageFormat::WebP
+    );
+    assert_ne!(first_preview.bytes, second_preview.bytes);
+    let first_dims = image::load_from_memory(&first_preview.bytes)
+        .expect("first decodes")
+        .dimensions();
+    let second_dims = image::load_from_memory(&second_preview.bytes)
+        .expect("second decodes")
+        .dimensions();
+    assert_eq!(first_dims, (256, 128));
+    assert_eq!(second_dims, (256, 171));
+
+    for (_, storage_key, _, _, _, _) in &assets {
+        assert!(storage_key.is_none());
+    }
+    let single_key = preview::preview_object_key(
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM preview_asset LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .expect("asset id"),
+        PreviewVariant::Sm,
+        "webp",
+    );
+    assert!(matches!(
+        storage.head_object(&single_key).await,
+        Err(StorageError::NotFound(_))
+    ));
+
+    // Deleting the files removes both packed assets and garbage-collects the
+    // now-empty pack row and object.
+    for file in &files {
+        metadata::delete_file(&pool, alice, file.id)
+            .await
+            .expect("file deleted");
+    }
+    assert_eq!(pack_worker.run_until_idle().await.expect("cleanup runs"), 2);
+    let remaining_assets: i64 = sqlx::query_scalar("SELECT count(*) FROM preview_asset")
+        .fetch_one(&pool)
+        .await
+        .expect("asset count");
+    let remaining_packs: i64 = sqlx::query_scalar("SELECT count(*) FROM preview_pack")
+        .fetch_one(&pool)
+        .await
+        .expect("pack count");
+    assert_eq!(remaining_assets, 0);
+    assert_eq!(remaining_packs, 0);
+    assert!(matches!(
+        storage.head_object(&pack.2).await,
+        Err(StorageError::NotFound(_))
+    ));
+    for key in source_keys {
+        let _ = storage.delete_object(&key).await;
+    }
 }

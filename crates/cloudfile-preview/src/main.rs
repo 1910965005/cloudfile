@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
-use cloudfile::db;
+use cloudfile::{db, preview::PreviewPackSettings};
 use cloudfile_preview::{PreviewWorker, PreviewWorkerConfig, storage_from_env};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
@@ -68,6 +68,7 @@ async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> 
         lease: Duration::from_secs(args.lease_seconds.max(1)),
         retry_base_delay: Duration::from_millis(args.retry_base_ms),
         retry_max_delay: Duration::from_millis(args.retry_max_ms.max(args.retry_base_ms)),
+        pack_settings: PreviewPackSettings::from_env(),
     };
     tracing::info!(
         worker_id = %config.worker_id,

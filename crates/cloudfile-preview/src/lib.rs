@@ -10,7 +10,7 @@ use std::{future::Future, io::Cursor, time::Duration};
 
 use bytes::Bytes;
 use cloudfile::{
-    preview::{self, PreviewError, PreviewOutput, PreviewVariant},
+    preview::{self, PreviewError, PreviewOutput, PreviewPackSettings, PreviewVariant},
     task::{Task, TaskQueue, TaskStatus},
 };
 use cloudfile_storage::{ChecksumAlgorithm, S3Storage, StorageError};
@@ -33,6 +33,7 @@ pub struct PreviewWorkerConfig {
     pub lease: Duration,
     pub retry_base_delay: Duration,
     pub retry_max_delay: Duration,
+    pub pack_settings: PreviewPackSettings,
 }
 
 impl Default for PreviewWorkerConfig {
@@ -42,6 +43,7 @@ impl Default for PreviewWorkerConfig {
             lease: Duration::from_secs(120),
             retry_base_delay: Duration::from_secs(5),
             retry_max_delay: Duration::from_secs(300),
+            pack_settings: PreviewPackSettings::from_env(),
         }
     }
 }
@@ -105,6 +107,12 @@ struct CleanupPayload {
     blob_id: Uuid,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackSealPayload {
+    tenant_id: Uuid,
+}
+
 #[derive(Debug)]
 struct GeneratedPreview {
     bytes: Vec<u8>,
@@ -150,7 +158,7 @@ impl PreviewWorker {
         else {
             return Ok(TaskOutcome::Idle);
         };
-        match execute_task(&self.pool, &self.storage, &task).await {
+        match execute_task(&self.pool, &self.storage, &task, &self.config.pack_settings).await {
             Ok(()) => {
                 let completed = self.queue.complete(task.id, &self.config.worker_id).await?;
                 if !completed {
@@ -285,7 +293,12 @@ impl PreviewWorker {
     }
 }
 
-async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result<(), String> {
+async fn execute_task(
+    pool: &PgPool,
+    storage: &S3Storage,
+    task: &Task,
+    pack_settings: &PreviewPackSettings,
+) -> Result<(), String> {
     match task.kind.as_str() {
         "preview.generate" => {
             let payload: GeneratePayload = serde_json::from_value(task.payload.clone())
@@ -311,6 +324,7 @@ async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result
                         asset.tenant_id,
                         asset.id,
                         &output,
+                        pack_settings,
                     )
                     .await
                     {
@@ -334,6 +348,31 @@ async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result
             preview::cleanup_previews_for_blob(pool, storage, payload.blob_id)
                 .await
                 .map_err(|error| error.to_string())?;
+            Ok(())
+        }
+        "preview.pack.seal" => {
+            let payload: PackSealPayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid preview.pack.seal payload: {error}"))?;
+            let summary =
+                preview::seal_ready_previews(pool, storage, payload.tenant_id, pack_settings)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            tracing::info!(
+                tenant_id = %payload.tenant_id,
+                packs_sealed = summary.packs_sealed,
+                assets_packed = summary.assets_packed,
+                "preview pack sealing completed"
+            );
+            Ok(())
+        }
+        "preview.pack.gc" => {
+            let removed = preview::gc_empty_packs(pool, storage)
+                .await
+                .map_err(|error| error.to_string())?;
+            tracing::info!(
+                packs_removed = removed,
+                "preview pack garbage collection completed"
+            );
             Ok(())
         }
         other => Err(format!("unsupported preview task kind: {other}")),

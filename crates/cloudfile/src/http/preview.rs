@@ -126,7 +126,15 @@ pub async fn get_file_preview(
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
     let variant = PreviewVariant::parse(&variant)?;
-    let content = preview::preview_bytes(db, storage, context.user.id, file_id, variant).await?;
+    let content = preview::preview_bytes(
+        db,
+        storage,
+        Some(state.preview_cache()),
+        context.user.id,
+        file_id,
+        variant,
+    )
+    .await?;
     let content_type = content
         .asset
         .content_type

@@ -5,7 +5,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    download::DownloadSettings, oidc::SharedOidcService, sync::SyncHub, upload::UploadSettings,
+    download::DownloadSettings,
+    metrics::Metrics,
+    oidc::SharedOidcService,
+    preview::PreviewCache,
+    rate_limit::{RateLimitSettings, RateLimiter},
+    sync::SyncHub,
+    upload::UploadSettings,
 };
 
 /// Shared, read-mostly application state.
@@ -18,6 +24,9 @@ pub struct AppState {
     upload: UploadSettings,
     download: DownloadSettings,
     sync_hub: Option<SyncHub>,
+    preview_cache: PreviewCache,
+    metrics: Metrics,
+    rate_limiter: RateLimiter,
 }
 
 impl fmt::Debug for AppState {
@@ -30,6 +39,9 @@ impl fmt::Debug for AppState {
             .field("upload", &self.upload)
             .field("download", &self.download)
             .field("sync_hub", &self.sync_hub)
+            .field("preview_cache_max_bytes", &self.preview_cache.max_bytes())
+            .field("metrics", &self.metrics)
+            .field("rate_limiter", &self.rate_limiter)
             .finish()
     }
 }
@@ -38,6 +50,8 @@ impl AppState {
     /// Create a state without dependencies. Useful for unit tests that only
     /// exercise liveness and contract endpoints.
     pub fn new() -> Self {
+        let metrics = Metrics::new();
+        let rate_limiter = RateLimiter::from_env(metrics.clone());
         Self {
             instance_id: Uuid::now_v7(),
             db: None,
@@ -46,6 +60,9 @@ impl AppState {
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
             sync_hub: None,
+            preview_cache: PreviewCache::from_env(),
+            metrics,
+            rate_limiter,
         }
     }
 
@@ -53,6 +70,8 @@ impl AppState {
     /// identifier uses UUIDv7 as required by the architecture.
     pub fn with_dependencies(db: PgPool, storage: S3Storage) -> Self {
         let sync_hub = Some(SyncHub::start(db.clone()));
+        let metrics = Metrics::new();
+        let rate_limiter = RateLimiter::from_env(metrics.clone());
         Self {
             instance_id: Uuid::now_v7(),
             db: Some(db),
@@ -61,6 +80,9 @@ impl AppState {
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
             sync_hub,
+            preview_cache: PreviewCache::from_env(),
+            metrics,
+            rate_limiter,
         }
     }
 
@@ -68,6 +90,8 @@ impl AppState {
     /// storage as `not_configured`.
     pub fn with_db(db: PgPool) -> Self {
         let sync_hub = Some(SyncHub::start(db.clone()));
+        let metrics = Metrics::new();
+        let rate_limiter = RateLimiter::from_env(metrics.clone());
         Self {
             instance_id: Uuid::now_v7(),
             db: Some(db),
@@ -76,6 +100,9 @@ impl AppState {
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
             sync_hub,
+            preview_cache: PreviewCache::from_env(),
+            metrics,
+            rate_limiter,
         }
     }
 
@@ -123,6 +150,30 @@ impl AppState {
 
     pub fn sync_hub(&self) -> Option<&SyncHub> {
         self.sync_hub.as_ref()
+    }
+
+    pub fn preview_cache(&self) -> &PreviewCache {
+        &self.preview_cache
+    }
+
+    pub fn metrics(&self) -> &Metrics {
+        &self.metrics
+    }
+
+    pub fn rate_limiter(&self) -> &RateLimiter {
+        &self.rate_limiter
+    }
+
+    /// Override rate limiting settings (used by integration tests).
+    pub fn with_rate_limit_settings(mut self, settings: RateLimitSettings) -> Self {
+        self.rate_limiter = RateLimiter::with_metrics(settings, self.metrics.clone());
+        self
+    }
+
+    /// Override the preview byte cache (used by integration tests).
+    pub fn with_preview_cache(mut self, cache: PreviewCache) -> Self {
+        self.preview_cache = cache;
+        self
     }
 }
 
