@@ -14,7 +14,9 @@
 
 阶段 4 已完成：代理流式下载、单区间 Range 与 416 语义、预签名下载、原始文件名响应头以及统一权限校验与下载审计 API。
 
-阶段 5 已完成：Web SPA 已接入空间与目录浏览、新建文件夹、下载入口和统一上传管理器；上传管理器支持单次/分片上传、中转/直传模式、4 路分片并发、失败重试、取消、会话持久化与基于服务端 `ListParts` 的刷新后续传，并在浏览器端计算 CRC64NVME 分片校验值。下一步进入阶段 6 运维加固与生命周期。当前架构版本：**v0.4**。
+阶段 5 已完成：Web SPA 已接入空间与目录浏览、新建文件夹、下载入口和统一上传管理器；上传管理器支持单次/分片上传、中转/直传模式、4 路分片并发、失败重试、取消、会话持久化与基于服务端 `ListParts` 的刷新后续传，并在浏览器端计算 CRC64NVME 分片校验值。
+
+阶段 6 已完成：新增后台 Worker 与生命周期任务调度，处理 `upload.cleanup`/`file.cleanup` 幂等清理任务、过期上传会话扫描与配额释放、软删除文件配额返还与无引用 blob 清理、配额对账修复，以及平台管理员运维摘要 API（任务队列/死信/活跃与过期上传）和死信结构化错误日志。下一步进入阶段 7 预览与缩略图。当前架构版本：**v0.4**。
 
 开发环境 API 启动时会幂等创建本地管理员（Compose 默认用户名 `admin`，密码 `cloudfile-dev-admin-password`，仅用于本地开发）；OIDC 使用 Dex 测试账号 `admin@cloudfile.local` / `password`。
 
@@ -28,7 +30,7 @@ make tools
 make up
 
 # 运行完整开发栈（API + Web + 依赖）
-make api          # http://127.0.0.1:5173 ，API 在 http://127.0.0.1:8080
+make api          # Web 在 http://127.0.0.1:5173 ，API 在 http://127.0.0.1:8080，同时启动后台 Worker
 
 # 常用质量检查
 make rust-fmt
@@ -52,7 +54,8 @@ Compose 默认提供以下开发服务：
 | `postgres` | `127.0.0.1:5432` | PostgreSQL 18.6，用户/密码/库名均为 `cloudfile` |
 | `rustfs` | `127.0.0.1:9000`（控制台 `9001`） | 固定版本 `rustfs/rustfs:1.1.0` |
 | `dex` | `http://127.0.0.1:5556/dex` | 开发用 OIDC，测试账号 `admin@cloudfile.local` / `password` |
-| `api` | `http://127.0.0.1:8080` | `api` 与 `web-dev` 位于 `app` profile，由 `make api` 启动 |
+| `api` | `http://127.0.0.1:8080` | `api`、`worker` 与 `web-dev` 位于 `app` profile，由 `make api` 启动 |
+| `worker` | — | 后台生命周期 Worker：过期会话、清理任务、配额对账；也可运行 `worker --once` |
 | `web-dev` | `http://127.0.0.1:5173` | Vite 开发服务器，`/api`、`/readyz` 代理到 `api` |
 
 所有数据、Cargo 缓存和 pnpm 缓存均保存在 Docker 命名卷中。`.env.example` 仅记录容器内使用的环境变量名，Compose 已内置开发默认值。API 的 `/readyz` 会同时检查 PostgreSQL 与 RustFS 对象存储的连通性。

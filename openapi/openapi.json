@@ -98,6 +98,37 @@
         }
       }
     },
+    "/api/v1/admin/ops/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Operational summary for monitoring: queue backlog, dead-letter tasks and\nupload session lifecycle counters. Platform administrators only.",
+        "operationId": "getOpsSummary",
+        "responses": {
+          "200": {
+            "description": "Operational summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsSummaryResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Platform administrator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/api-tokens": {
       "get": {
         "tags": [
@@ -2542,6 +2573,62 @@
           }
         }
       },
+      "DeadTaskDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "queue",
+          "attempts",
+          "maxAttempts"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maxAttempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "queue": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "referenceType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DownloadRequest": {
         "type": "object",
         "properties": {
@@ -2985,6 +3072,39 @@
           }
         }
       },
+      "OpsSummaryResponse": {
+        "type": "object",
+        "required": [
+          "tasks",
+          "deadTasks",
+          "activeUploadSessions",
+          "staleUploadSessions",
+          "generatedAt"
+        ],
+        "properties": {
+          "activeUploadSessions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deadTasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadTaskDto"
+            }
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "staleUploadSessions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tasks": {
+            "$ref": "#/components/schemas/TaskStatusCounts"
+          }
+        }
+      },
       "PresignContentRequest": {
         "type": "object",
         "properties": {
@@ -3177,6 +3297,38 @@
           "version": {
             "type": "string",
             "description": "Build version of the running binary."
+          }
+        }
+      },
+      "TaskStatusCounts": {
+        "type": "object",
+        "required": [
+          "available",
+          "leased",
+          "completed",
+          "dead",
+          "cancelled"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dead": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leased": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

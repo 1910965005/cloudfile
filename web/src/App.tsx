@@ -22,7 +22,8 @@ const roadmap = [
   { label: "预签名直传与分片续传", state: "done" },
   { label: "代理/预签名下载", state: "done" },
   { label: "Web SPA 与统一上传管理器", state: "done" },
-  { label: "运维加固与生命周期", state: "next" },
+  { label: "运维加固与生命周期", state: "done" },
+  { label: "预览与缩略图", state: "next" },
 ] as const;
 
 const methodLabels: Record<string, string> = {
@@ -121,7 +122,7 @@ function App() {
         </a>
         <div className="topbar-meta">
           {currentUser ? <span className="user-chip">{currentUser.displayName}</span> : null}
-          <span className="stage-tag">Stage 5 · Web Upload Manager</span>
+          <span className="stage-tag">Stage 6 · Lifecycle &amp; Ops</span>
         </div>
       </header>
 
@@ -347,7 +348,7 @@ function App() {
         <section className="roadmap" aria-label="阶段进度">
           <div className="section-head">
             <p className="eyebrow">Now building</p>
-            <h2>阶段 5：Web SPA 与统一上传管理器</h2>
+            <h2>阶段 6：运维加固与生命周期</h2>
           </div>
           <ol className="roadmap-list">
             {roadmap.map((item) => (

@@ -135,6 +135,7 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}/complete"]["post"].is_object());
     assert!(spec["paths"]["/api/v1/files/{file_id}/download"]["post"].is_object());
     assert!(spec["paths"]["/api/v1/files/{file_id}/content"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/admin/ops/summary"]["get"].is_object());
     assert!(spec["components"]["schemas"]["SpaceDto"].is_object());
     assert!(spec["components"]["schemas"]["EntryDto"].is_object());
     assert!(spec["components"]["schemas"]["UploadSessionDto"].is_object());
@@ -144,4 +145,5 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["components"]["schemas"]["PresignPartRequest"].is_object());
     assert!(spec["components"]["schemas"]["DownloadRequest"].is_object());
     assert!(spec["components"]["schemas"]["DownloadTicketDto"].is_object());
+    assert!(spec["components"]["schemas"]["OpsSummaryResponse"].is_object());
 }

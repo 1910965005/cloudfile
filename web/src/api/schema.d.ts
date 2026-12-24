@@ -23,6 +23,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ops/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operational summary for monitoring: queue backlog, dead-letter tasks and
+         *     upload session lifecycle counters. Platform administrators only.
+         */
+        get: operations["getOpsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/api-tokens": {
         parameters: {
             query?: never;
@@ -726,6 +746,22 @@ export interface components {
             /** Format: int64 */
             sizeBytes: number;
         };
+        DeadTaskDto: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            completedAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            lastError?: string | null;
+            /** Format: int32 */
+            maxAttempts: number;
+            queue: string;
+            /** Format: uuid */
+            referenceId?: string | null;
+            referenceType?: string | null;
+        };
         DownloadRequest: {
             /** @description Whether the server may fall back to its default mode. */
             allowFallback?: boolean | null;
@@ -862,6 +898,16 @@ export interface components {
             issuer: string;
             slug: string;
         };
+        OpsSummaryResponse: {
+            /** Format: int64 */
+            activeUploadSessions: number;
+            deadTasks: components["schemas"]["DeadTaskDto"][];
+            /** Format: date-time */
+            generatedAt: string;
+            /** Format: int64 */
+            staleUploadSessions: number;
+            tasks: components["schemas"]["TaskStatusCounts"];
+        };
         PresignContentRequest: {
             /** @description Optional base64 checksum bound into the signed request header. */
             checksumValue?: string | null;
@@ -925,6 +971,18 @@ export interface components {
             name: string;
             /** @description Build version of the running binary. */
             version: string;
+        };
+        TaskStatusCounts: {
+            /** Format: int64 */
+            available: number;
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            dead: number;
+            /** Format: int64 */
+            leased: number;
         };
         TeamDto: {
             /** Format: date-time */
@@ -1085,6 +1143,35 @@ export interface operations {
             };
             /** @description No active emergency mode */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOpsSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operational summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsSummaryResponse"];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

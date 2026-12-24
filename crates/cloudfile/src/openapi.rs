@@ -13,6 +13,7 @@ use crate::http::{
         CreateFileRequest, CreateFolderRequest, EntryDto, FileDto, FolderDto, MoveRequest,
         RenameRequest, SetGrantRequest,
     },
+    ops::{DeadTaskDto, OpsSummaryResponse, TaskStatusCounts},
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
     upload::{
@@ -81,6 +82,7 @@ use crate::http::{
         crate::http::upload::abort_upload,
         crate::http::download::download_file,
         crate::http::download::download_file_content,
+        crate::http::ops::get_ops_summary,
     ),
     components(schemas(
         HealthResponse,
@@ -122,6 +124,9 @@ use crate::http::{
         PresignedUploadDto,
         DownloadRequest,
         DownloadTicketDto,
+        TaskStatusCounts,
+        DeadTaskDto,
+        OpsSummaryResponse,
     ))
 )]
 pub struct ApiDoc;
