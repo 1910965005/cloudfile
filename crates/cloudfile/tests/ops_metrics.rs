@@ -269,6 +269,35 @@ async fn metrics_endpoint_exposes_db_gauges_and_quota_admin_api_enforces_permiss
             .expect("audit count");
     assert_eq!(audit_count, 1);
 
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            "/api/v1/admin/spaces?q=alice&limit=10",
+            Some(&admin_token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let spaces = json_body(response).await;
+    let items = spaces.as_array().expect("space list");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["spaceId"], space_id.to_string());
+    assert_eq!(items[0]["quotaBytes"], 12345);
+
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            "/api/v1/admin/spaces",
+            Some(&alice_token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
     let response = send(&app, api_request(Method::GET, "/metrics", None, None)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(

@@ -52,6 +52,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(auth::deactivate_emergency),
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
+        .route("/api/v1/admin/spaces", get(quota::list_admin_spaces))
         .route(
             "/api/v1/admin/spaces/{space_id}/quota",
             get(quota::get_space_quota).put(quota::update_space_quota),

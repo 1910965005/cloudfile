@@ -102,6 +102,18 @@ interface ApiOptions {
   readiness?: { status: string; database: string; storage: string };
   readinessStatus?: number;
   entries?: TestEntry[];
+  adminSpaces?: Array<{
+    spaceId: string;
+    tenantId: string;
+    name: string;
+    kind: string;
+    ownerUserId: string | null;
+    quotaBytes: number;
+    usedBytes: number;
+    reservedBytes: number;
+    updatedAt: string;
+  }>;
+  emergencyActive?: boolean;
   operations?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }
 
@@ -110,6 +122,19 @@ function mockApi(options: ApiOptions = {}) {
     loggedIn: options.user !== null,
     user: options.user ?? adminUser,
     entries: (options.entries ?? rootEntries).map((entry) => ({ ...entry })),
+    tokens: [] as Array<{
+      id: string;
+      name: string;
+      tokenPrefix: string;
+      scopes: string[];
+      expiresAt: string | null;
+      revokedAt: string | null;
+      lastUsedAt: string | null;
+      createdAt: string;
+    }>,
+    adminSpaces: (options.adminSpaces ?? []).map((space) => ({ ...space })),
+    emergencyActive: Boolean(options.emergencyActive),
+    emergencyReason: "test emergency",
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -223,6 +248,112 @@ function mockApi(options: ApiOptions = {}) {
             name: "方案.txt",
           },
         ]);
+      }
+      if (path === "/api/v1/auth/api-tokens" && state.loggedIn) {
+        if (request.method === "GET") return jsonResponse(state.tokens);
+        if (request.method === "POST") {
+          const body = (await request.json()) as {
+            name: string;
+            scopes: string[];
+            expiresAt?: string | null;
+          };
+          const id = `token-${state.tokens.length + 1}`;
+          const record = {
+            id,
+            name: body.name,
+            tokenPrefix: "cf_test",
+            scopes: body.scopes,
+            expiresAt: body.expiresAt ?? null,
+            revokedAt: null,
+            lastUsedAt: null,
+            createdAt: now,
+          };
+          state.tokens.push(record);
+          return jsonResponse({ token: "cf_test_secret_token_value", record }, 201);
+        }
+      }
+      const tokenRevoke = path.match(/^\/api\/v1\/auth\/api-tokens\/([^/]+)$/);
+      if (tokenRevoke && request.method === "DELETE" && state.loggedIn) {
+        const token = state.tokens.find((item) => item.id === tokenRevoke[1]);
+        if (!token) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        token.revokedAt = now;
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/api/v1/admin/spaces" && state.loggedIn) {
+        const query = url.searchParams.get("q")?.toLowerCase() ?? "";
+        return jsonResponse(
+          state.adminSpaces.filter((space) => !query || space.name.toLowerCase().includes(query)),
+        );
+      }
+      const quotaPath = path.match(/^\/api\/v1\/admin\/spaces\/([^/]+)\/quota$/);
+      if (quotaPath && state.loggedIn) {
+        const space = state.adminSpaces.find((item) => item.spaceId === quotaPath[1]);
+        if (!space) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        if (request.method === "PUT") {
+          const body = (await request.json()) as { quotaBytes: number };
+          if (!Number.isInteger(body.quotaBytes) || body.quotaBytes < 0) {
+            return jsonResponse({ error: { code: "invalid_request", message: "bad quota" } }, 400);
+          }
+          space.quotaBytes = body.quotaBytes;
+        }
+        return jsonResponse({
+          spaceId: space.spaceId,
+          tenantId: space.tenantId,
+          quotaBytes: space.quotaBytes,
+          usedBytes: space.usedBytes,
+          reservedBytes: space.reservedBytes,
+          updatedAt: now,
+        });
+      }
+      if (path === "/api/v1/admin/emergency-mode" && state.loggedIn) {
+        if (request.method === "GET") {
+          return jsonResponse({
+            active: state.emergencyActive,
+            mode: state.emergencyActive
+              ? {
+                  id: "em-1",
+                  tenantId: adminUser.tenantId,
+                  activatedBy: adminUser.id,
+                  reason: state.emergencyReason,
+                  activatedAt: now,
+                  expiresAt: "2026-12-24T12:00:00Z",
+                  deactivatedAt: null,
+                  deactivatedBy: null,
+                }
+              : null,
+          });
+        }
+        if (request.method === "POST") {
+          const body = (await request.json()) as { reason: string; ttlMinutes: number };
+          state.emergencyActive = true;
+          state.emergencyReason = body.reason;
+          return jsonResponse(
+            {
+              id: "em-1",
+              tenantId: adminUser.tenantId,
+              activatedBy: adminUser.id,
+              reason: body.reason,
+              activatedAt: now,
+              expiresAt: "2026-12-24T12:00:00Z",
+              deactivatedAt: null,
+              deactivatedBy: null,
+            },
+            201,
+          );
+        }
+        if (request.method === "DELETE") {
+          state.emergencyActive = false;
+          return jsonResponse({
+            id: "em-1",
+            tenantId: adminUser.tenantId,
+            activatedBy: adminUser.id,
+            reason: state.emergencyReason,
+            activatedAt: now,
+            expiresAt: "2026-12-24T12:00:00Z",
+            deactivatedAt: now,
+            deactivatedBy: adminUser.id,
+          });
+        }
       }
       if (path === "/api/v1/admin/ops/summary") {
         return jsonResponse({
@@ -523,6 +654,118 @@ describe("App shell and routes", () => {
       dataTransfer: { types: ["Files"], files: [] },
     });
     expect(await screen.findByText("释放以上传到当前目录")).toBeInTheDocument();
+  });
+
+
+  it("creates an API token with one-time plaintext and revokes it", async () => {
+    mockApi();
+
+    renderAppAt("/settings");
+
+    expect(await screen.findByText("尚未创建 API Token。")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Token 名称"), { target: { value: "backup-cli" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建 Token" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "API Token 已创建" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("cf_test_secret_token_value")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "我已保存" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("heading", { name: "API Token 已创建" }),
+      ).not.toBeInTheDocument();
+    });
+
+    expect(await screen.findByText("backup-cli")).toBeInTheDocument();
+    expect(screen.getByText("cf_test…")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(await screen.findByText("撤销 API Token")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+
+    expect(await screen.findByText("API Token 已撤销")).toBeInTheDocument();
+    expect(await screen.findByText("已撤销")).toBeInTheDocument();
+  });
+
+  it("saves local upload preferences", async () => {
+    mockApi();
+
+    renderAppAt("/settings");
+    await screen.findByRole("heading", { name: "设置" });
+
+    fireEvent.change(screen.getByLabelText("默认上传方式"), { target: { value: "proxy" } });
+    fireEvent.change(screen.getByLabelText("分片并发数"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存偏好" }));
+
+    expect(await screen.findByText("上传偏好已保存")).toBeInTheDocument();
+    expect(window.localStorage.getItem("cloudfile.upload.preferences")).toBe(
+      JSON.stringify({ mode: "proxy", concurrency: 6 }),
+    );
+  });
+
+  it("lists admin spaces and updates a quota", async () => {
+    const state = mockApi({
+      adminSpaces: [
+        {
+          spaceId: "019b0000-0000-7000-8000-000000000501",
+          tenantId: adminUser.tenantId,
+          name: "测试空间",
+          kind: "personal",
+          ownerUserId: adminUser.id,
+          quotaBytes: 1024,
+          usedBytes: 512,
+          reservedBytes: 0,
+          updatedAt: now,
+        },
+      ],
+    });
+
+    renderAppAt("/admin/quota");
+
+    expect(await screen.findByRole("heading", { name: "配额管理" })).toBeInTheDocument();
+    expect(await screen.findByText("测试空间")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "调整配额 测试空间" }));
+
+    const input = await screen.findByLabelText("新配额（字节）");
+    fireEvent.change(input, { target: { value: "2048" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存配额" }));
+
+    expect(await screen.findByText("空间配额已更新")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(state.adminSpaces[0]?.quotaBytes).toBe(2048);
+    });
+  });
+
+  it("activates and deactivates emergency mode from the admin page", async () => {
+    const state = mockApi();
+
+    renderAppAt("/admin/emergency");
+
+    expect(await screen.findByText("应急模式未激活")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("激活原因"), {
+      target: { value: "OIDC provider down" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "激活应急模式" }));
+    expect(await screen.findByText("激活应急模式", { selector: "h2" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认激活" }));
+
+    expect(await screen.findByText("应急模式已激活")).toBeInTheDocument();
+    expect(await screen.findByText("应急模式当前已激活")).toBeInTheDocument();
+    expect(screen.getByText("OIDC provider down")).toBeInTheDocument();
+    expect(state.emergencyActive).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "解除应急模式" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认解除" }));
+    expect(await screen.findByText("应急模式已解除")).toBeInTheDocument();
+    expect(await screen.findByText("应急模式未激活")).toBeInTheDocument();
+  });
+
+  it("denies quota and emergency admin routes to regular users", async () => {
+    mockApi({ user: regularUser });
+
+    renderAppAt("/admin/quota");
+
+    expect(await screen.findByText("需要平台管理员权限")).toBeInTheDocument();
   });
 
 });

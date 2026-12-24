@@ -12,7 +12,9 @@ import { RefreshCw } from "lucide-react";
 
 import { fetchAuthMe } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
+import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
+import { AdminQuotaPage } from "../pages/AdminQuotaPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -166,6 +168,18 @@ const adminOverviewRoute = createRoute({
   component: AdminPage,
 });
 
+const adminQuotaRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/quota",
+  component: AdminQuotaPage,
+});
+
+const adminEmergencyRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/emergency",
+  component: AdminEmergencyPage,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -176,6 +190,8 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     adminRoute,
     adminOverviewRoute,
+    adminQuotaRoute,
+    adminEmergencyRoute,
   ]),
 ]);
 

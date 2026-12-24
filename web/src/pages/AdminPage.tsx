@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 
 import { fetchAuthMe } from "../api/auth";
 import { fetchOpsSummary } from "../api/workspace";
+import { AdminNav } from "../components/AdminNav";
 
 const taskLabels: Array<{ key: "available" | "leased" | "completed" | "dead" | "cancelled"; label: string }> = [
   { key: "available", label: "待处理" },
@@ -46,9 +47,7 @@ export function AdminPage() {
         <div>
           <p className="eyebrow">Admin</p>
           <h1 id="admin-title">运维总览</h1>
-          <p className="page-desc">
-            查看任务队列、死信与上传会话生命周期。更完整的任务/配额/用户模块将在 Phase 3 展开。
-          </p>
+          <p className="page-desc">查看任务队列、死信与上传会话生命周期。</p>
         </div>
         <button
           className="button secondary"
@@ -60,6 +59,8 @@ export function AdminPage() {
           刷新
         </button>
       </header>
+
+      <AdminNav />
 
       {summary.isPending ? (
         <div className="route-loading">

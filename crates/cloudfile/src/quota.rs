@@ -261,3 +261,50 @@ pub async fn update_space_quota(
     tx.commit().await?;
     Ok(updated)
 }
+
+#[derive(Debug, Clone)]
+pub struct AdminSpaceQuota {
+    pub space_id: Uuid,
+    pub tenant_id: Uuid,
+    pub name: String,
+    pub kind: String,
+    pub owner_user_id: Option<Uuid>,
+    pub quota: SpaceQuota,
+}
+
+/// Admin-only listing of spaces with their quota ledger, lazily initializing
+/// missing quota rows from current usage and the deployment default.
+pub async fn list_admin_space_quotas(
+    pool: &PgPool,
+    default_quota_bytes: i64,
+    search: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<AdminSpaceQuota>, QuotaError> {
+    let search = search.map(str::trim).filter(|value| !value.is_empty());
+    let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, Option<Uuid>)>(
+        "SELECT id, tenant_id, name, kind, owner_user_id \
+         FROM space \
+         WHERE ($1::text IS NULL OR name ILIKE '%' || $1 || '%') \
+         ORDER BY created_at DESC, id DESC \
+         LIMIT $2 OFFSET $3",
+    )
+    .bind(search)
+    .bind(limit.clamp(1, 200))
+    .bind(offset.max(0))
+    .fetch_all(pool)
+    .await?;
+    let mut results = Vec::with_capacity(rows.len());
+    for (space_id, tenant_id, name, kind, owner_user_id) in rows {
+        let quota = ensure_space_quota(pool, space_id, default_quota_bytes).await?;
+        results.push(AdminSpaceQuota {
+            space_id,
+            tenant_id,
+            name,
+            kind,
+            owner_user_id,
+            quota,
+        });
+    }
+    Ok(results)
+}

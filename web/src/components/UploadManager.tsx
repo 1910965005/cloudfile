@@ -5,6 +5,10 @@ import { X } from "lucide-react";
 
 import { formatBytes } from "../format";
 import {
+  readUploadPreferences,
+  UPLOAD_PREFERENCES_EVENT,
+} from "../features/uploads/preferences";
+import {
   UploadAbortError,
   type UploadMode,
   type UploadProgress,
@@ -101,7 +105,8 @@ export function UploadManager({
 }: UploadManagerProps) {
   const queryClient = useQueryClient();
   const [tasks, setTasks] = useState<UploadTask[]>([]);
-  const [mode, setMode] = useState<"auto" | UploadMode>("auto");
+  const [mode, setMode] = useState<"auto" | UploadMode>(() => readUploadPreferences().mode);
+  const [concurrency, setConcurrency] = useState(() => readUploadPreferences().concurrency);
   const [dragging, setDragging] = useState(false);
   const controllers = useRef(new Map<string, AbortController>());
 
@@ -131,7 +136,7 @@ export function UploadManager({
           file: task.file,
           preferredMode: task.preferredMode,
           allowFallback: task.allowFallback,
-          concurrency: 4,
+          concurrency,
           signal: controller.signal,
           onProgress: (progress) => {
             updateTask(task.id, (current) => {
@@ -171,7 +176,7 @@ export function UploadManager({
         controllers.current.delete(task.id);
       }
     },
-    [queryClient, updateTask],
+    [concurrency, queryClient, updateTask],
   );
 
   useEffect(() => {
@@ -233,6 +238,16 @@ export function UploadManager({
     },
     [canEdit, mode, parentId, spaceId],
   );
+
+  useEffect(() => {
+    const syncPreferences = () => {
+      const preferences = readUploadPreferences();
+      setMode(preferences.mode);
+      setConcurrency(preferences.concurrency);
+    };
+    window.addEventListener(UPLOAD_PREFERENCES_EVENT, syncPreferences);
+    return () => window.removeEventListener(UPLOAD_PREFERENCES_EVENT, syncPreferences);
+  }, []);
 
   useEffect(() => {
     registerEnqueue?.(queueFiles);

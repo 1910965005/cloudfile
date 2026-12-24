@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
 };
 use chrono::{DateTime, Utc};
@@ -45,6 +45,95 @@ impl From<SpaceQuota> for SpaceQuotaDto {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateSpaceQuotaRequest {
     pub quota_bytes: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSpaceListQuery {
+    /// Substring filter on space name.
+    pub q: Option<String>,
+    /// Maximum rows to return (1-200, default 50).
+    pub limit: Option<i64>,
+    /// Offset for admin listing pagination (default 0).
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminSpaceQuotaDto {
+    pub space_id: Uuid,
+    pub tenant_id: Uuid,
+    pub name: String,
+    pub kind: String,
+    pub owner_user_id: Option<Uuid>,
+    pub quota_bytes: i64,
+    pub used_bytes: i64,
+    pub reserved_bytes: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<quota::AdminSpaceQuota> for AdminSpaceQuotaDto {
+    fn from(item: quota::AdminSpaceQuota) -> Self {
+        Self {
+            space_id: item.space_id,
+            tenant_id: item.tenant_id,
+            name: item.name,
+            kind: item.kind,
+            owner_user_id: item.owner_user_id,
+            quota_bytes: item.quota.quota_bytes,
+            used_bytes: item.quota.used_bytes,
+            reserved_bytes: item.quota.reserved_bytes,
+            updated_at: item.quota.updated_at,
+        }
+    }
+}
+
+/// List spaces with quota usage for the admin quota management UI.
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/spaces",
+    tag = "admin",
+    operation_id = "listAdminSpaces",
+    params(
+        ("q" = Option<String>, Query, description = "Space name substring filter"),
+        ("limit" = Option<i64>, Query, description = "Page size (1-200, default 50)"),
+        ("offset" = Option<i64>, Query, description = "Pagination offset (default 0)")
+    ),
+    responses(
+        (status = 200, description = "Spaces with quota usage", body = Vec<AdminSpaceQuotaDto>),
+        (status = 400, description = "Invalid pagination parameters", body = ErrorResponse),
+        (status = 403, description = "Platform administrator required", body = ErrorResponse)
+    )
+)]
+pub async fn list_admin_spaces(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AdminSpaceListQuery>,
+) -> Result<Json<Vec<AdminSpaceQuotaDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_platform_admin(&context)?;
+    let limit = query.limit.unwrap_or(50);
+    let offset = query.offset.unwrap_or(0);
+    if !(1..=200).contains(&limit) {
+        return Err(ApiError::bad_request("limit must be between 1 and 200"));
+    }
+    if !(0..=1_000_000).contains(&offset) {
+        return Err(ApiError::bad_request(
+            "offset must be between 0 and 1000000",
+        ));
+    }
+    let rows = quota::list_admin_space_quotas(
+        db,
+        state.upload_settings().default_space_quota_bytes,
+        query.q.as_deref(),
+        limit,
+        offset,
+    )
+    .await?;
+    Ok(Json(
+        rows.into_iter().map(AdminSpaceQuotaDto::from).collect(),
+    ))
 }
 
 /// Read a space quota ledger row, lazily initializing it from current usage

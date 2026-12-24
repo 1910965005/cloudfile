@@ -129,6 +129,81 @@
         }
       }
     },
+    "/api/v1/admin/spaces": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List spaces with quota usage for the admin quota management UI.",
+        "operationId": "listAdminSpaces",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Space name substring filter",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-200, default 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Pagination offset (default 0)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spaces with quota usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminSpaceQuotaDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pagination parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Platform administrator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/spaces/{space_id}/quota": {
       "get": {
         "tags": [
@@ -2762,6 +2837,86 @@
   },
   "components": {
     "schemas": {
+      "AdminSpaceListQuery": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum rows to return (1-200, default 50)."
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Offset for admin listing pagination (default 0)."
+          },
+          "q": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Substring filter on space name."
+          }
+        }
+      },
+      "AdminSpaceQuotaDto": {
+        "type": "object",
+        "required": [
+          "spaceId",
+          "tenantId",
+          "name",
+          "kind",
+          "quotaBytes",
+          "usedBytes",
+          "reservedBytes",
+          "updatedAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "quotaBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reservedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiTokenCreateRequest": {
         "type": "object",
         "required": [
