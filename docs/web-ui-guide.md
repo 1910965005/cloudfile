@@ -8,7 +8,7 @@
 | 对应决策 | [决策记录 v0.7](decisions.md)（W1-W8、S1-S6） |
 | 任务规划 | [当前状态与任务规划 v0.7](roadmap.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
-| 当前实现基线 | 标签 `stage7-preview`：预览首期已完成，Web 仍为过渡形态 |
+| 当前实现基线 | 标签 `stage9-web`：Web UI Phase 1 已完成（应用壳、路由、Fluent 主题、文件主界面基线） |
 | 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
 
 ## 1. 目标与设计原则
@@ -51,10 +51,10 @@ Web 端从当前的「单页功能展示 + 工作区卡片」升级为 Nextcloud
 
 ## 2. 当前 Web 基线
 
-- 已存在功能：登录面板、空间选择、目录浏览、新建文件夹、上传队列（单次/分片、中转/直传、重试、取消、续传）、图片缩略图（`sm`）、`md` 预览弹窗、下载。
-- 当前结构：单页纵向排列 Hero / 登录 / 工作区 / 架构原则 / 路线图；无前端路由；无独立设置页、管理后台、文件详情抽屉、重命名/移动/删除 UI。
-- 当前技术：React + TypeScript strict + Vite + pnpm + TanStack Query + openapi-fetch + 手写 CSS；`upload-core` 位于 `web/src/upload-core`，尚无 React 依赖。
-- 迁移目标：在不破坏已有功能的前提下，按第 9 节阶段逐步引入 TanStack Router/Virtual、Tailwind + shadcn/Radix、主题 Token 系统与页面结构。
+- 已存在功能（Phase 1 交付）：独立 `/login`、应用壳与移动端抽屉导航、`/files` 稳定 ID 目录路由与面包屑、空间切换、列表/网格、本地搜索过滤/排序、新建文件夹、上传抽屉（单次/分片、中转/直传、重试、取消、续传）、图片缩略图（`sm`）、`md` 预览灯箱（Esc 关闭）、下载、`/settings` 账户与主题设置、`/admin/overview` 管理员运维摘要、SSE Query 缓存失效。
+- 当前主题：Windows Fluent 浅色/深色/自动完整 Token 实现，Material 3 / Apple HIG 已预留 Token 主题包与切换入口；`index.html` 首屏前应用已保存主题，避免闪烁。
+- 当前技术：React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix Dialog + Tailwind CSS + lucide + Vitest；`upload-core` 位于 `web/src/upload-core`，尚无 React 依赖。
+- 后续迁移目标：按第 9 节 Phase 2-4 补齐重命名/移动/删除、文件详情抽屉、灯箱序列导航、批量选择、Toast、API Token/应急模式界面、TanStack Virtual、Zod/RHF 表单与 `upload-core` 包化/IndexedDB。
 
 ## 3. 路由与 URL 设计（W1）
 
@@ -469,7 +469,7 @@ web/src/
 
 > 以下为 Web 界面专项实施顺序；整体后端/运维阶段仍按 `docs/roadmap.md` 的 Stage 8-12 规划推进。下一步由项目负责人决定先启动 Web Phase 1 还是 Stage 8。
 
-### Phase 1：应用壳、路由、主题基础与文件基线
+### Phase 1：应用壳、路由、主题基础与文件基线（已完成）
 
 范围：
 

@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { X } from "lucide-react";
+
 import { formatBytes } from "../format";
 import {
   UploadAbortError,
@@ -33,9 +35,11 @@ interface UploadTask {
 }
 
 interface UploadManagerProps {
-  spaceId: string;
+  spaceId: string | null;
   parentId: string | null;
   canEdit: boolean;
+  open: boolean;
+  onClose: () => void;
 }
 
 const statusLabels: Record<TaskStatus, string> = {
@@ -86,7 +90,13 @@ function statusFromPhase(phase: UploadProgress["phase"]): TaskStatus {
   }
 }
 
-export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps) {
+export function UploadManager({
+  spaceId,
+  parentId,
+  canEdit,
+  open,
+  onClose,
+}: UploadManagerProps) {
   const queryClient = useQueryClient();
   const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [mode, setMode] = useState<"auto" | UploadMode>("auto");
@@ -177,6 +187,19 @@ export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps
   }, [tasks, canEdit, startTask]);
 
   useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
     const activeControllers = controllers.current;
     return () => {
       for (const controller of activeControllers.values()) {
@@ -187,14 +210,15 @@ export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps
 
   const queueFiles = useCallback(
     (files: File[]) => {
-      if (!canEdit || !spaceId || files.length === 0) {
+      const targetSpaceId = spaceId;
+      if (!canEdit || !targetSpaceId || files.length === 0) {
         return;
       }
       const preferredMode = mode === "auto" ? null : mode;
       const created: UploadTask[] = files.map((file) => ({
         id: makeTaskId(),
         file,
-        spaceId,
+        spaceId: targetSpaceId,
         parentId,
         preferredMode,
         allowFallback: mode === "direct",
@@ -243,21 +267,36 @@ export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps
 
   const activeCount = tasks.filter((task) => activeStatus(task.status)).length;
 
+  const canUpload = canEdit && Boolean(spaceId);
+
   return (
-    <aside className="upload-panel" aria-labelledby="upload-title">
+    <aside
+      className={`upload-drawer${open ? " open" : ""}`}
+      aria-labelledby="upload-title"
+      aria-hidden={!open}
+    >
       <div className="upload-heading">
         <div>
           <p className="card-label">Uploads</p>
           <h3 id="upload-title">上传队列</h3>
+          <span className="queue-count">{activeCount} 个进行中</span>
         </div>
-        <span className="queue-count">{activeCount} 个进行中</span>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="关闭上传队列"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
       </div>
+      <div className="upload-drawer-body">
 
       <div
-        className={`upload-dropzone${dragging ? " dragging" : ""}${canEdit ? "" : " disabled"}`}
+        className={`upload-dropzone${dragging ? " dragging" : ""}${canUpload ? "" : " disabled"}`}
         onDragOver={(event) => {
           event.preventDefault();
-          if (canEdit) {
+          if (canUpload) {
             setDragging(true);
           }
         }}
@@ -272,26 +311,26 @@ export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps
               aria-label="上传方式"
               value={mode}
               onChange={(event) => setMode(event.target.value as "auto" | UploadMode)}
-              disabled={!canEdit}
+              disabled={!canUpload}
             >
               <option value="auto">自动（服务端策略）</option>
               <option value="proxy">服务端中转</option>
               <option value="direct">客户端直传</option>
             </select>
           </label>
-          <label className={`button primary upload-picker${canEdit ? "" : " disabled"}`}>
+          <label className={`button primary upload-picker${canUpload ? "" : " disabled"}`}>
             选择文件
             <input
               type="file"
               multiple
               aria-label="选择文件"
               onChange={handleFileChange}
-              disabled={!canEdit}
+              disabled={!canUpload}
             />
           </label>
         </div>
-        {!canEdit ? (
-          <p className="upload-hint">当前空间角色为只读，无法上传文件。</p>
+        {!canUpload ? (
+          <p className="upload-hint">当前空间角色为只读或未选择空间，无法上传文件。</p>
         ) : (
           <p className="upload-hint">
             小文件单次上传，大文件自动分片（默认 16 MiB）并支持失败重试与刷新后续传。
@@ -387,6 +426,7 @@ export function UploadManager({ spaceId, parentId, canEdit }: UploadManagerProps
           })}
         </ul>
       )}
+      </div>
     </aside>
   );
 }

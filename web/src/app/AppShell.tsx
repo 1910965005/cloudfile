@@ -1,0 +1,326 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  Files,
+  FolderPlus,
+  HardDrive,
+  LogOut,
+  Menu,
+  Moon,
+  Settings,
+  Share2,
+  Shield,
+  Sun,
+  Monitor,
+  Trash2,
+  Upload,
+  User,
+  Users,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { fetchAuthMe, logout } from "../api/auth";
+import { fetchSpaces } from "../api/workspace";
+import { connectSyncEvents } from "../api/sync";
+import { UploadManager } from "../components/UploadManager";
+import { useTheme } from "../theme/ThemeProvider";
+import { AppShellActionsContext } from "./AppShellContext";
+import { useEffect } from "react";
+
+const roleLabels: Record<string, string> = {
+  owner: "所有者",
+  admin: "管理员",
+  editor: "编辑者",
+  viewer: "查看者",
+};
+
+const editableRoles = new Set(["owner", "admin", "editor"]);
+
+const methodLabels: Record<string, string> = {
+  local_admin: "本地管理员",
+  oidc: "OIDC",
+  emergency: "应急模式",
+  api_token: "API Token",
+};
+
+export function AppShell() {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { mode, resolvedMode, cycleMode } = useTheme();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+
+  const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe });
+  const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
+
+  const signOut = useMutation({
+    mutationFn: logout,
+    onSuccess: () => {
+      queryClient.setQueryData(["auth-me"], null);
+      void queryClient.invalidateQueries({ queryKey: ["auth-config"] });
+      void navigate({ to: "/login", replace: true });
+    },
+  });
+
+  useEffect(() => {
+    return connectSyncEvents({
+      onChange: (notice) => {
+        if (notice.spaceId) {
+          void queryClient.invalidateQueries({ queryKey: ["entries", notice.spaceId] });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["entries"] });
+        }
+        if (notice.resetRequired) {
+          void queryClient.invalidateQueries({ queryKey: ["entries"] });
+        }
+      },
+      onAccessChanged: () => {
+        void queryClient.invalidateQueries({ queryKey: ["spaces"] });
+        void queryClient.invalidateQueries({ queryKey: ["entries"] });
+      },
+      onResync: () => {
+        void queryClient.invalidateQueries({ queryKey: ["spaces"] });
+        void queryClient.invalidateQueries({ queryKey: ["entries"] });
+      },
+    });
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (authMe.data === null) {
+      void navigate({ to: "/login", replace: true });
+    }
+  }, [authMe.data, navigate]);
+
+  const match = pathname.match(/^\/files\/space\/([^/]+)(?:\/folder\/([^/]+))?/);
+  const currentSpaceId = match?.[1] ?? null;
+  const currentFolderId = match?.[2] ?? null;
+  const spaces = spacesQuery.data ?? [];
+  const currentSpace = spaces.find((space) => space.id === currentSpaceId) ?? null;
+  const canEdit = currentSpace ? editableRoles.has(currentSpace.role) : false;
+  const user = authMe.data?.user;
+  const isFilesPage = pathname.startsWith("/files");
+  const pageTitle = pathname.startsWith("/settings")
+    ? "设置"
+    : pathname.startsWith("/admin")
+      ? "管理后台"
+      : "文件";
+
+  const modeIcon = useMemo(() => {
+    if (mode === "system") return <Monitor size={16} />;
+    return resolvedMode === "dark" ? <Moon size={16} /> : <Sun size={16} />;
+  }, [mode, resolvedMode]);
+
+  if (authMe.isPending) {
+    return (
+      <div className="route-loading" aria-live="polite">
+        <span className="spinner" aria-hidden="true" />
+        正在加载账户…
+      </div>
+    );
+  }
+
+  const uploadProps = {
+    spaceId: currentSpaceId,
+    parentId: currentFolderId,
+    canEdit: canEdit && isFilesPage,
+    open: uploadOpen,
+    onClose: () => setUploadOpen(false),
+  };
+
+  return (
+    <AppShellActionsContext.Provider value={{ openUpload: () => setUploadOpen(true) }}>
+      <div className="app-shell">
+        <aside className={`app-sidebar${sidebarOpen ? " open" : ""}`} aria-label="主导航">
+          <div className="sidebar-brand">
+            <Link className="brand" to="/files" aria-label="cloudfile 首页">
+              <span className="brand-mark" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>cloudfile</span>
+            </Link>
+            <button
+              className="icon-button sidebar-close"
+              type="button"
+              aria-label="关闭导航"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          <nav className="sidebar-nav">
+            <Link
+              className={`side-link${isFilesPage ? " active" : ""}`}
+              to="/files"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Files size={18} />
+              <span>文件</span>
+            </Link>
+            <button className="side-link disabled" type="button" disabled title="规划中：共享视图">
+              <Share2 size={18} />
+              <span>共享</span>
+              <span className="side-badge">稍后</span>
+            </button>
+            <button className="side-link disabled" type="button" disabled title="规划中：回收站">
+              <Trash2 size={18} />
+              <span>回收站</span>
+              <span className="side-badge">稍后</span>
+            </button>
+          </nav>
+
+          <div className="sidebar-section">
+            <div className="sidebar-section-title">
+              <HardDrive size={14} />
+              空间
+            </div>
+            <div className="space-list">
+              {spacesQuery.isPending ? (
+                <div className="sidebar-muted">正在加载空间…</div>
+              ) : spacesQuery.isError ? (
+                <div className="sidebar-muted">空间加载失败</div>
+              ) : spaces.length === 0 ? (
+                <div className="sidebar-muted">暂无可用空间</div>
+              ) : (
+                spaces.map((space) => {
+                  const active = space.id === currentSpaceId;
+                  return (
+                    <Link
+                      className={`space-link${active ? " active" : ""}`}
+                      key={space.id}
+                      to="/files/space/$spaceId"
+                      params={{ spaceId: space.id }}
+                      onClick={() => setSidebarOpen(false)}
+                    >
+                      {space.kind === "personal" ? <User size={16} /> : <Users size={16} />}
+                      <span className="space-link-text">
+                        <span className="space-link-name">{space.name}</span>
+                        <span className="space-link-role">
+                          {space.kind === "personal" ? "个人空间" : "团队空间"} ·{" "}
+                          {roleLabels[space.role] ?? space.role}
+                        </span>
+                      </span>
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+            {isFilesPage && currentSpace && canEdit ? (
+              <button
+                className="side-link subtle"
+                type="button"
+                onClick={() => setUploadOpen(true)}
+              >
+                <FolderPlus size={17} />
+                <span>打开上传队列</span>
+              </button>
+            ) : null}
+          </div>
+
+          <div className="sidebar-footer">
+            <Link
+              className={`side-link${pathname.startsWith("/settings") ? " active" : ""}`}
+              to="/settings"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Settings size={18} />
+              <span>设置</span>
+            </Link>
+            {user?.isPlatformAdmin ? (
+              <Link
+                className={`side-link${pathname.startsWith("/admin") ? " active" : ""}`}
+                to="/admin/overview"
+                onClick={() => setSidebarOpen(false)}
+              >
+                <Shield size={18} />
+                <span>管理后台</span>
+              </Link>
+            ) : null}
+            <div className="user-card">
+              <div className="avatar" aria-hidden="true">
+                {(user?.displayName ?? "U").slice(0, 1).toUpperCase()}
+              </div>
+              <div className="user-card-text">
+                <span className="user-card-name">{user?.displayName ?? "未登录"}</span>
+                <span className="user-card-meta">
+                  {authMe.data ? methodLabels[authMe.data.method] ?? authMe.data.method : ""}
+                </span>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="退出登录"
+                title="退出登录"
+                onClick={() => signOut.mutate()}
+                disabled={signOut.isPending}
+              >
+                <LogOut size={17} />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {sidebarOpen ? (
+          <button
+            className="sidebar-backdrop"
+            type="button"
+            aria-label="关闭导航"
+            onClick={() => setSidebarOpen(false)}
+          />
+        ) : null}
+
+        <div className="app-main">
+          <header className="app-topbar">
+            <div className="topbar-left">
+              <button
+                className="icon-button mobile-menu"
+                type="button"
+                aria-label="打开导航"
+                onClick={() => setSidebarOpen(true)}
+              >
+                <Menu size={20} />
+              </button>
+              <span className="topbar-title">{pageTitle}</span>
+              {currentSpace ? (
+                <span className="topbar-space">{currentSpace.name}</span>
+              ) : null}
+            </div>
+            <div className="topbar-actions">
+              {isFilesPage && currentSpace ? (
+                <button
+                  className="button primary"
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  disabled={!canEdit}
+                  title={canEdit ? "上传文件" : "当前空间为只读"}
+                >
+                  <Upload size={16} />
+                  上传
+                </button>
+              ) : null}
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="切换主题模式"
+                title={`主题模式：${mode}`}
+                onClick={cycleMode}
+              >
+                {modeIcon}
+              </button>
+            </div>
+          </header>
+
+          <main className="app-content">
+            <Outlet />
+          </main>
+        </div>
+
+        <UploadManager {...uploadProps} />
+      </div>
+    </AppShellActionsContext.Provider>
+  );
+}

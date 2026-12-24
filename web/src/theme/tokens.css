@@ -1,0 +1,244 @@
+/* Semantic theme tokens. Components consume variables only; theme packs
+   override tokens without branching component logic. */
+
+:root,
+:root[data-theme="fluent"] {
+  color-scheme: light;
+  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", system-ui, sans-serif;
+  --bg: #eef2f5;
+  --bg-glow: radial-gradient(circle at 12% 0%, rgba(11, 110, 105, 0.16), transparent 34rem),
+    radial-gradient(circle at 88% 8%, rgba(231, 176, 75, 0.14), transparent 30rem);
+  --sidebar-bg: rgba(244, 247, 250, 0.86);
+  --topbar-bg: rgba(255, 255, 255, 0.68);
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-solid: #ffffff;
+  --surface-2: rgba(255, 255, 255, 0.56);
+  --surface-hover: rgba(255, 255, 255, 0.94);
+  --overlay: rgba(255, 255, 255, 0.94);
+  --input-bg: rgba(255, 255, 255, 0.88);
+  --border: rgba(19, 32, 43, 0.1);
+  --border-strong: rgba(19, 32, 43, 0.18);
+  --text: #13202b;
+  --text-muted: #5d6c78;
+  --text-subtle: #7f8b96;
+  --accent: #0b6e69;
+  --accent-hover: #075652;
+  --accent-contrast: #f4fffd;
+  --accent-soft: rgba(11, 110, 105, 0.12);
+  --brand-highlight: #f2c66d;
+  --scrim: rgba(10, 16, 22, 0.5);
+  --preview-bg: #0d141a;
+  --danger: #c0493a;
+  --danger-soft: rgba(192, 73, 58, 0.12);
+  --success: #167d5f;
+  --success-soft: rgba(22, 125, 95, 0.13);
+  --warning: #946508;
+  --warning-soft: rgba(231, 176, 75, 0.18);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --shadow-sm: 0 1px 2px rgba(19, 32, 43, 0.06);
+  --shadow-md: 0 8px 24px rgba(19, 32, 43, 0.08);
+  --shadow-lg: 0 18px 48px rgba(19, 32, 43, 0.14);
+  --blur-surface: 18px;
+  --row-height: 48px;
+  --motion-fast: 120ms ease;
+  --motion-normal: 180ms ease;
+}
+
+:root[data-theme="fluent"][data-mode="dark"],
+:root:not([data-theme])[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #101419;
+  --bg-glow: radial-gradient(circle at 12% 0%, rgba(79, 184, 174, 0.16), transparent 34rem),
+    radial-gradient(circle at 88% 8%, rgba(231, 176, 75, 0.1), transparent 30rem);
+  --sidebar-bg: rgba(23, 27, 33, 0.88);
+  --topbar-bg: rgba(25, 30, 37, 0.76);
+  --surface: rgba(33, 38, 46, 0.78);
+  --surface-solid: #22272f;
+  --surface-2: rgba(42, 48, 58, 0.6);
+  --surface-hover: rgba(50, 57, 68, 0.88);
+  --overlay: rgba(35, 41, 50, 0.95);
+  --input-bg: rgba(27, 32, 40, 0.9);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --text: #eef2f6;
+  --text-muted: #a7b2bd;
+  --text-subtle: #7f8c98;
+  --accent: #4fb8ae;
+  --accent-hover: #6bc8bf;
+  --accent-contrast: #06201e;
+  --accent-soft: rgba(79, 184, 174, 0.16);
+  --danger: #f08b7d;
+  --danger-soft: rgba(240, 139, 125, 0.15);
+  --success: #65c9a5;
+  --success-soft: rgba(101, 201, 165, 0.15);
+  --warning: #f0c36d;
+  --warning-soft: rgba(240, 195, 109, 0.16);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.45);
+}
+
+/* Google Material 3 theme pack (reserved/selectable, token-level implementation) */
+:root[data-theme="material"] {
+  color-scheme: light;
+  --font-sans: "Roboto", "Inter", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --bg: #f8f8fb;
+  --bg-glow: none;
+  --sidebar-bg: #f3f3f8;
+  --topbar-bg: #fdfbff;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --surface-2: #f1f0f6;
+  --surface-hover: #eeedf5;
+  --overlay: #ffffff;
+  --input-bg: #ffffff;
+  --border: rgba(30, 32, 45, 0.1);
+  --border-strong: rgba(30, 32, 45, 0.22);
+  --text: #1b1b21;
+  --text-muted: #5f6070;
+  --text-subtle: #7d7e8f;
+  --accent: #1a73e8;
+  --accent-hover: #155fc0;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(26, 115, 232, 0.12);
+  --danger: #b3261e;
+  --danger-soft: rgba(179, 38, 30, 0.12);
+  --success: #146c43;
+  --success-soft: rgba(20, 108, 67, 0.12);
+  --warning: #8a5a00;
+  --warning-soft: rgba(231, 176, 75, 0.2);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --shadow-sm: 0 1px 3px rgba(30, 32, 45, 0.08);
+  --shadow-md: 0 8px 24px rgba(30, 32, 45, 0.1);
+  --shadow-lg: 0 18px 48px rgba(30, 32, 45, 0.16);
+  --blur-surface: 0px;
+  --row-height: 52px;
+}
+
+:root[data-theme="material"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #111318;
+  --bg-glow: none;
+  --sidebar-bg: #171920;
+  --topbar-bg: #1b1d25;
+  --surface: #1d2028;
+  --surface-solid: #1d2028;
+  --surface-2: #252833;
+  --surface-hover: #2b2f3c;
+  --overlay: #22252f;
+  --input-bg: #191c24;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --text: #e8e7ef;
+  --text-muted: #b4b4c4;
+  --text-subtle: #8c8d9e;
+  --accent: #8ab4f8;
+  --accent-hover: #aecbfa;
+  --accent-contrast: #0b1a36;
+  --accent-soft: rgba(138, 180, 248, 0.16);
+  --danger: #f2b8b5;
+  --danger-soft: rgba(242, 184, 181, 0.14);
+  --success: #8dd6b4;
+  --success-soft: rgba(141, 214, 180, 0.14);
+  --warning: #f0c36d;
+  --warning-soft: rgba(240, 195, 109, 0.16);
+}
+
+/* Apple HIG theme pack (reserved/selectable, token-level implementation) */
+:root[data-theme="apple"] {
+  color-scheme: light;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Helvetica Neue", system-ui, sans-serif;
+  --bg: #f5f5f7;
+  --bg-glow: radial-gradient(circle at 20% 0%, rgba(0, 122, 255, 0.1), transparent 32rem),
+    radial-gradient(circle at 84% 10%, rgba(255, 149, 0, 0.08), transparent 28rem);
+  --sidebar-bg: rgba(247, 247, 249, 0.82);
+  --topbar-bg: rgba(255, 255, 255, 0.66);
+  --surface: rgba(255, 255, 255, 0.74);
+  --surface-solid: #ffffff;
+  --surface-2: rgba(255, 255, 255, 0.56);
+  --surface-hover: rgba(255, 255, 255, 0.94);
+  --overlay: rgba(255, 255, 255, 0.86);
+  --input-bg: rgba(255, 255, 255, 0.82);
+  --border: rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.18);
+  --text: #1d1d1f;
+  --text-muted: #5f5f66;
+  --text-subtle: #86868b;
+  --accent: #007aff;
+  --accent-hover: #0066d6;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --danger: #d70015;
+  --danger-soft: rgba(215, 0, 21, 0.11);
+  --success: #248a3d;
+  --success-soft: rgba(36, 138, 61, 0.12);
+  --warning: #a05a00;
+  --warning-soft: rgba(255, 159, 10, 0.16);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 22px 56px rgba(0, 0, 0, 0.18);
+  --blur-surface: 26px;
+  --row-height: 50px;
+}
+
+:root[data-theme="apple"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #111113;
+  --bg-glow: radial-gradient(circle at 20% 0%, rgba(10, 132, 255, 0.16), transparent 32rem),
+    radial-gradient(circle at 84% 10%, rgba(255, 159, 10, 0.08), transparent 28rem);
+  --sidebar-bg: rgba(28, 28, 30, 0.84);
+  --topbar-bg: rgba(28, 28, 30, 0.72);
+  --surface: rgba(44, 44, 46, 0.72);
+  --surface-solid: #2c2c2e;
+  --surface-2: rgba(58, 58, 60, 0.56);
+  --surface-hover: rgba(72, 72, 74, 0.86);
+  --overlay: rgba(44, 44, 46, 0.9);
+  --input-bg: rgba(44, 44, 46, 0.86);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text: #f5f5f7;
+  --text-muted: #b0b0b6;
+  --text-subtle: #86868b;
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --danger: #ff6961;
+  --danger-soft: rgba(255, 105, 97, 0.15);
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.14);
+  --warning: #ffd60a;
+  --warning-soft: rgba(255, 214, 10, 0.14);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --sidebar-bg: var(--surface-solid);
+    --topbar-bg: var(--surface-solid);
+    --surface: var(--surface-solid);
+    --overlay: var(--surface-solid);
+    --blur-surface: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms linear;
+    --motion-normal: 0ms linear;
+  }
+}

@@ -6,6 +6,7 @@ export type EntryDto = components["schemas"]["EntryDto"];
 export type FolderDto = components["schemas"]["FolderDto"];
 export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
 export type PreviewStatusDto = components["schemas"]["PreviewStatusDto"];
+export type OpsSummaryResponse = components["schemas"]["OpsSummaryResponse"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -43,6 +44,37 @@ export async function listEntries(
   });
   if (!response.ok || !data) {
     throw new Error(errorMessage(error, response.status, "目录内容请求失败"));
+  }
+  return data;
+}
+
+export async function fetchFolder(folderId: string): Promise<FolderDto> {
+  const { data, error, response } = await api.GET("/api/v1/folders/{folder_id}", {
+    params: { path: { folder_id: folderId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "文件夹信息请求失败"));
+  }
+  return data;
+}
+
+export async function fetchFolderPath(folderId: string): Promise<FolderDto[]> {
+  const chain: FolderDto[] = [];
+  const seen = new Set<string>();
+  let current: string | null = folderId;
+  while (current && !seen.has(current) && chain.length < 64) {
+    seen.add(current);
+    const folder = await fetchFolder(current);
+    chain.unshift(folder);
+    current = folder.parentId ?? null;
+  }
+  return chain;
+}
+
+export async function fetchOpsSummary(): Promise<OpsSummaryResponse> {
+  const { data, error, response } = await api.GET("/api/v1/admin/ops/summary");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "运维摘要请求失败"));
   }
   return data;
 }

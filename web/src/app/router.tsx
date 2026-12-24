@@ -1,0 +1,196 @@
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import {
+  Link,
+  Navigate,
+  Outlet,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+} from "@tanstack/react-router";
+import { RefreshCw } from "lucide-react";
+
+import { fetchAuthMe } from "../api/auth";
+import { fetchSpaces } from "../api/workspace";
+import { AdminPage } from "../pages/AdminPage";
+import { FilesPage } from "../pages/FilesPage";
+import { LoginPage } from "../pages/LoginPage";
+import { SettingsPage } from "../pages/SettingsPage";
+import { AppShell } from "./AppShell";
+
+function HomeRedirect() {
+  const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe, retry: false });
+  if (authMe.isPending) {
+    return (
+      <div className="route-loading">
+        <span className="spinner" aria-hidden="true" />
+        正在加载…
+      </div>
+    );
+  }
+  return <Navigate to={authMe.data ? "/files" : "/login"} replace />;
+}
+
+function FilesIndexPage() {
+  const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
+  if (spacesQuery.isPending) {
+    return (
+      <div className="route-loading">
+        <span className="spinner" aria-hidden="true" />
+        正在加载空间…
+      </div>
+    );
+  }
+  if (spacesQuery.isError) {
+    return (
+      <div className="empty-state">
+        <h2>无法加载空间</h2>
+        <p className="form-error">{spacesQuery.error.message}</p>
+        <button className="button primary" type="button" onClick={() => spacesQuery.refetch()}>
+          <RefreshCw size={16} />
+          重试
+        </button>
+      </div>
+    );
+  }
+  const firstSpace = spacesQuery.data?.[0];
+  if (!firstSpace) {
+    return (
+      <div className="empty-state">
+        <h2>暂无可用空间</h2>
+        <p>当前账户还没有个人或团队空间。</p>
+      </div>
+    );
+  }
+  return <Navigate to="/files/space/$spaceId" params={{ spaceId: firstSpace.id }} replace />;
+}
+
+function NotFoundPage() {
+  return (
+    <div className="route-error">
+      <p className="eyebrow">404</p>
+      <h1>页面不存在</h1>
+      <Link className="button primary" to="/files">
+        返回文件
+      </Link>
+    </div>
+  );
+}
+
+function RootErrorPage() {
+  return (
+    <div className="route-error">
+      <p className="eyebrow">Connection error</p>
+      <h1>无法加载页面</h1>
+      <p>请确认 API 服务已启动，然后刷新页面重试。</p>
+      <button className="button primary" type="button" onClick={() => window.location.reload()}>
+        刷新
+      </button>
+    </div>
+  );
+}
+
+const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  component: () => <Outlet />,
+  notFoundComponent: NotFoundPage,
+  errorComponent: RootErrorPage,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: HomeRedirect,
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "login",
+  validateSearch: (search: Record<string, unknown>): { next?: string } => ({
+    next: typeof search.next === "string" ? search.next : undefined,
+  }),
+  component: LoginPage,
+});
+
+const appLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "app",
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.queryClient.ensureQueryData({
+      queryKey: ["auth-me"],
+      queryFn: fetchAuthMe,
+    });
+    if (!me) {
+      const next = `${location.pathname}${location.searchStr}`;
+      throw redirect({
+        to: "/login",
+        search: next && next !== "/" ? { next } : {},
+      });
+    }
+  },
+  component: AppShell,
+});
+
+const filesIndexRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "files",
+  component: FilesIndexPage,
+});
+
+const spaceRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "files/space/$spaceId",
+  component: FilesPage,
+});
+
+const folderRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "files/space/$spaceId/folder/$folderId",
+  component: FilesPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings",
+  component: SettingsPage,
+});
+
+const adminRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin",
+  component: () => <Navigate to="/admin/overview" replace />,
+});
+
+const adminOverviewRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/overview",
+  component: AdminPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  loginRoute,
+  appLayoutRoute.addChildren([
+    filesIndexRoute,
+    spaceRoute,
+    folderRoute,
+    settingsRoute,
+    adminRoute,
+    adminOverviewRoute,
+  ]),
+]);
+
+export function createAppRouter(queryClient: QueryClient) {
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    defaultPreload: false,
+  });
+}
+
+export type AppRouter = ReturnType<typeof createAppRouter>;
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: AppRouter;
+  }
+}

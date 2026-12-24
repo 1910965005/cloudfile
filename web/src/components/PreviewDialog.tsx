@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { fetchPreviewStatus, previewContentUrl, type EntryDto } from "../api/workspace";
 import { isPreviewableImage } from "../preview-utils";
@@ -10,6 +11,17 @@ interface PreviewDialogProps {
 
 export function PreviewDialog({ entry, onClose }: PreviewDialogProps) {
   const previewable = isPreviewableImage(entry.contentType, entry.name);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const statusQuery = useQuery({
     queryKey: ["preview", entry.id, "md"],
     queryFn: () => fetchPreviewStatus(entry.id, "md"),

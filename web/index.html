@@ -9,6 +9,24 @@
       content="cloudfile — API-first cloud drive built on PostgreSQL and S3-compatible object storage."
     />
     <title>cloudfile</title>
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("cloudfile.theme") || "fluent";
+          if (["fluent", "material", "apple"].indexOf(theme) === -1) theme = "fluent";
+          var mode = localStorage.getItem("cloudfile.mode") || "system";
+          var dark =
+            mode === "dark" ||
+            (mode === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var root = document.documentElement;
+          root.dataset.theme = theme;
+          root.dataset.mode = dark ? "dark" : "light";
+          root.style.colorScheme = dark ? "dark" : "light";
+        } catch (error) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

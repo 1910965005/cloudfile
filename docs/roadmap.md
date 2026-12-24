@@ -8,7 +8,7 @@
 | 对应决策 | [决策记录 v0.7](decisions.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
-| 已交付基线 | `main` / 标签 `stage7-preview`（阶段 7 预览首期已交付） |
+| 已交付基线 | `main` / 标签 `stage10-sync`、`stage9-web`（阶段 10 首期与 Web UI Phase 1 已交付） |
 | 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
 
 ## 1. 当前状态总览
@@ -26,26 +26,28 @@
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
 | 阶段 7（首期） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；pack 后端（7E）延后 |
 | 阶段 10（首期） | 已完成 | 持久化 `sync_change`/`space_sync_state`、写路径同事务变更追加与 `pg_notify`、快照/增量游标 API、`410 sync_reset_required`、SSE 通知、`compact_space`/`prune_expired_changes` 维护任务、Web SSE Query 失效联动；同节点折叠/分区等按指标后续优化 |
+| 阶段 9（Phase 1） | 已完成 | TanStack Router 应用壳与 `/login`、`/files`、`/settings`、`/admin/*` 路由；稳定 ID 目录路由/面包屑/刷新恢复；Windows Fluent 语义 Token 主题（light/dark/system/自动 + Material/Apple 主题包占位）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、缩略图与预览灯箱；移动端抽屉导航 |
 
 ### 1.2 代码与数据结构现状
 
 - 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker）与 `crates/cloudfile-storage`（S3 适配、流式上传/下载、预签名与 RustFS 兼容测试）。
-- 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Query + openapi-fetch + Vitest）。
+- 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix + Tailwind CSS + lucide + Vitest）。
 - 数据库迁移：
   - `0001_task_queue.sql`：`task`
   - `0002_identity_and_spaces.sql`：租户、用户、团队、空间、目录/文件、blob、grant、API Token、审计
   - `0003_oidc_login_flow.sql`：OIDC 登录流程
   - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
   - `0005_preview_assets.sql`：`preview_pack`、`preview_asset`
+  - `0006_sync_changes.sql`：`space_sync_state`、`sync_change`
 - 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
 - 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期。
-- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试与预览 Worker 测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/12 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理的真实冒烟验证。
+- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试与预览 Worker 测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/13 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理及 Web 登录/空间/目录/同步快照的真实冒烟验证。
 
 ### 1.3 当前边界与已知缺口
 
 - 预览首期仅支持静态图片（JPEG/PNG/WebP/GIF）与单对象存储；pack 后端、热缓存、视频首帧与 PDF 首页尚未实现。
-- Web 尚未完成 v0.6 规划的完整应用形态：当前仍为单页过渡结构，使用手写 CSS 与轻量组件，未引入 Tailwind/shadcn、TanStack Router/Virtual、Zod、lucide；缺少登录/文件/设置/管理后台分区、文件操作完整 UI、Windows Fluent 主题与模块化主题系统；`upload-core` 位于 `web/src/upload-core`，尚未抽成独立包；会话续传元数据保存在 `localStorage` 而非 IndexedDB。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
+- Web Phase 1 已交付：应用壳、稳定 ID 路由、Fluent 主题与基础文件界面可用；尚未完成 Phase 2/3 的重命名/移动/删除 UI、文件详情抽屉、预览灯箱序列导航、批量选择、Toast、API Token 管理、应急模式管理页、TanStack Virtual 与 Zod/RHF 表单，`upload-core` 仍位于 `web/src/upload-core` 且续传元数据保存在 `localStorage`。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
 - 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
 - 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
 - 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
@@ -192,7 +194,7 @@ Web SPA / CLI / 后续客户端
 
 按 [Web 界面需求与开发指南](web-ui-guide.md) 分阶段实施：
 
-- **Phase 1**：TanStack Router + 应用壳 + `/login`、`/files`、`/settings`、`/admin` 路由；稳定 ID 目录路由与面包屑；Windows Fluent 主题（light/dark/system）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、预览灯箱。
+- **Phase 1（已完成）**：TanStack Router + 应用壳 + `/login`、`/files`、`/settings`、`/admin` 路由；稳定 ID 目录路由与面包屑；Windows Fluent 主题（light/dark/system）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、预览灯箱。
 - **Phase 2**：重命名/移动/删除 UI、文件详情抽屉、拖拽上传、预览灯箱导航、选择框与单文件操作菜单、Toast/错误态、移动端适配。
 - **Phase 3**：个人设置（API Token、外观主题、上传偏好）、管理后台（运维总览/死信/活跃上传/应急模式）与管理员路由守卫。
 - **Phase 4**：依赖后端 API 的配额管理、任务重放、用户/团队/审计 UI、共享/回收站、搜索、批量操作；Material 3 / Apple HIG 主题包；`upload-core` 抽离 workspace 包 + IndexedDB。
@@ -258,7 +260,7 @@ Web SPA / CLI / 后续客户端
 
 | 候选项 | 内容 | 依赖 | 适用目标 |
 | --- | --- | --- | --- |
-| A. Web UI Phase 1 | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
+| A. Web UI Phase 1（已完成） | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
 | B. 阶段 8 生产加固与可观测性 | 指标/追踪/限流/配额管理 API/CI/E2E | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
 | C. 阶段 7E pack 后端 | 预览 pack 与热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
 | D. 阶段 10 变更流与增量同步协议（首期已完成） | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、Web SSE 失效联动；后续客户端同步库/性能优化按指标推进 | 已交付后端与 Web SSE 联动 | 所有客户端增量同步与性能基础 |
