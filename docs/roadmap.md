@@ -1,13 +1,14 @@
-# cloudfile 当前状态与任务规划（v0.5）
+# cloudfile 当前状态与任务规划（v0.6）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.5 规划基线，随架构 v0.5 生效 |
+| 文档状态 | v0.6 规划基线，随架构 v0.6 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.5](architecture.md) |
-| 对应决策 | [决策记录 v0.5](decisions.md) |
-| 已交付基线 | `main` / 标签 `stage6-complete` |
-| 说明 | 本文档记录阶段 0-6 的实际交付状态、与 v0.4 方案的收敛决策，以及阶段 7-12 的任务规划与验收标准 |
+| 对应架构 | [架构设计 v0.6](architecture.md) |
+| 对应决策 | [决策记录 v0.6](decisions.md) |
+| Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
+| 已交付基线 | `main` / 标签 `stage7-preview`（阶段 7 预览首期已交付） |
+| 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-12 与 Web 界面优化的任务规划与验收标准 |
 
 ## 1. 当前状态总览
 
@@ -34,14 +35,15 @@
   - `0003_oidc_login_flow.sql`：OIDC 登录流程
   - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
   - `0005_preview_assets.sql`：`preview_pack`、`preview_asset`
-- 后台任务：`cargo run -p cloudfile -- worker`，Compose `app` profile 提供 `worker` 服务；支持 `--once` 执行一次扫描与队列排空。
+- 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
-- 当前验证基线：Rust 全量测试（含 38 个 SQLx 集成测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/11 个 Vitest 测试均通过。
+- 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期。
+- 当前验证基线：Rust 全量测试通过（含 SQLx 集成测试与预览 Worker 测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/12 个 Vitest 测试通过；完整容器栈已完成上传→预览生成→预览内容→清理的真实冒烟验证。
 
 ### 1.3 当前边界与已知缺口
 
 - 预览首期仅支持静态图片（JPEG/PNG/WebP/GIF）与单对象存储；pack 后端、热缓存、视频首帧与 PDF 首页尚未实现。
-- Web 尚未完全采用 v0.4 T6 中的目标 UI/前端工程：当前使用手写 CSS 与轻量组件，未引入 Tailwind/shadcn、TanStack Router/Virtual、Zod、lucide；`upload-core` 位于 `web/src/upload-core`，尚未抽成独立包；会话续传元数据保存在 `localStorage` 而非 IndexedDB。
+- Web 尚未完成 v0.6 规划的完整应用形态：当前仍为单页过渡结构，使用手写 CSS 与轻量组件，未引入 Tailwind/shadcn、TanStack Router/Virtual、Zod、lucide；缺少登录/文件/设置/管理后台分区、文件操作完整 UI、Windows Fluent 主题与模块化主题系统；`upload-core` 位于 `web/src/upload-core`，尚未抽成独立包；会话续传元数据保存在 `localStorage` 而非 IndexedDB。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
 - 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
 - 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
 - 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
@@ -50,7 +52,7 @@
 - 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
 - 自动化测试尚无 Playwright E2E、`cargo nextest`、`cargo deny` 与完整 CI 流水线。
 
-## 2. v0.5 规划决策（P1-P7）
+## 2. 既有规划决策（P1-P7，v0.5）
 
 | 编号 | 决策 | 结论与理由 |
 | --- | --- | --- |
@@ -62,7 +64,20 @@
 | P6 | 存储后端保持单实例 | 当前保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`；多存储后端与能力矩阵在需要时引入 `storage_backend` 表和选择策略，不在阶段 7 提前泛化 |
 | P7 | 删除语义与回收站 | 当前删除为逻辑删除并立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理（保留期后 purge），并允许恢复未过期文件 |
 
-## 3. v0.5 目标架构调整
+### 2.1 v0.6 Web 界面与主题决策（W1-W8）
+
+| 编号 | 决策 | 结论 |
+| --- | --- | --- |
+| W1 | Web 路由 | 稳定 ID 目录路由 `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；`view`/`sort`/`q` 作为查询参数；`/home` 预留，不以目录名/`?dir=` 作为 canonical URL |
+| W2 | 应用壳 | Nextcloud 式一站式应用壳；`/login`、`/files`、`/settings`、`/admin/*` 分离；角色与平台管理员驱动导航 |
+| W3 | 文件界面 | Proton Drive 视觉/留白 + Microsoft OneDrive 命令栏、列表/网格、详情与操作交互 |
+| W4 | 主题系统 | 必须支持 light/dark/system；默认 Windows Fluent；语义 Token 模块化，预留 Material 3 / Apple HIG 主题包 |
+| W5 | 前端工程 | Tailwind + shadcn/Radix + TanStack Router/Query/Virtual + RHF/Zod + lucide；渐进迁移已有上传/预览能力 |
+| W6 | 能力边界 | 权限感知 UI；后端未完成的共享/回收站/配额/用户/审计/搜索/批量等只预留不造假 |
+| W7 | WebDAV | 独立 `/dav/...` 协议入口与认证；按路径解析到稳定 ID 并复用领域服务，不影响 SPA 路由 |
+| W8 | 预览收敛 | 首期独立 Worker + 纯 Rust `image` 库 + 单对象存储；pack、热缓存、视频/PDF 与 libvips/ffmpeg/poppler 按指标后续引入 |
+
+## 3. 目标架构调整（v0.6 更新）
 
 ### 3.1 进程与部署形态
 
@@ -109,12 +124,12 @@ Web SPA / CLI / 后续客户端
    - 定义 `PreviewStore` 抽象与单对象后端；在 `cloudfile-storage` 增加预览对象写入/删除（复用 S3 适配与幂等语义）。
    - 单元/SQLx 测试覆盖唯一键、状态流转与单对象读写。
 2. **7B 隔离预览 Worker**
-   - 新建独立预览 Worker 容器/二进制入口与镜像，安装并固定 `libvips`（首批）；后续按需加入 `ffmpeg`/`poppler`。
-   - 实现图片解码与缩放：输入大小/像素上限、格式识别、EXIF 移除与方向修正、`sm` 256/`md` 1024、WebP 优先/JPEG 回退。
+   - 新建独立预览 Worker（`crates/cloudfile-preview`）与 Compose 服务；首期采用纯 Rust `image` 库（JPEG/PNG/WebP/GIF），后续视频/PDF 再按需引入 `ffmpeg`/`poppler`/`libvips`。
+   - 实现图片解码与缩放：输入大小 32 MiB/64MP 上限、格式识别、EXIF 方向修正与重编码剥离元数据、`sm` 256/`md` 1024、WebP lossless 优先/JPEG 回退。
    - 由任务表消费 `preview.generate`：幂等生成、失败重试/死信、任务租约与超时；资源限制与非 root 运行。
 3. **7C 预览 API 与触发链路**
    - 上传提交成功后对支持的 MIME 入队 `preview.generate`（不阻塞提交）。
-   - 新增 `GET /api/v1/files/{file_id}/preview/{variant}`（变体 `sm`/`md`）：复用文件读取权限；`ready` 返回字节与 `Content-Type`/`ETag`/`Cache-Control`；`pending/generating` 返回 202 或占位；`failed/stale` 可触发重建；文件不支持时 404/415。
+   - 新增 `GET /api/v1/files/{file_id}/preview/{variant}` 与 `/preview/{variant}/status`（变体 `sm`/`md`）：复用文件读取权限；`ready` 返回字节与 `Content-Type`/`ETag`/`Cache-Control`；状态端点返回 `pending/generating/ready/failed/stale` 并支持 `?retry=true` 重试；内容未就绪返回 `404 preview_not_ready`，不支持文件返回 `404 preview_unavailable`。
    - 列表元数据可按需返回预览状态，便于 Web 显示缩略图或类型图标。
 4. **7D 预览生命周期与验收**
    - 源文件删除/无引用时标记预览 `stale` 并入队 `preview.cleanup`；清理任务幂等删除单对象并更新索引。
@@ -134,12 +149,15 @@ Web SPA / CLI / 后续客户端
 - 引入 `cargo nextest`、`cargo deny`、Playwright 基础 E2E、CI 流水线（fmt/clippy/test/contract-check/web build/test）。
 - 验收：核心指标可抓取告警；死信与失败任务可定位；关键路径有 E2E 回归。
 
-### 阶段 9：Web SPA 完善与 upload-core 包化
+### 阶段 9：Web 界面全面优化与 upload-core 包化
 
-- 将 `upload-core` 抽为独立 workspace 包，加入 IndexedDB 会话/进度持久化与更强恢复策略。
-- 渐进引入 TanStack Router/Virtual、统一组件与样式体系；完善错误/空态/无障碍。
-- 增加预览网格/灯箱、团队/成员/授权管理 UI、API Token 管理 UI、空间配额展示与管理员运维摘要界面。
-- 验收：大目录虚拟滚动、刷新续传、预览展示、权限 UI 与 E2E 覆盖。
+按 [Web 界面需求与开发指南](web-ui-guide.md) 分阶段实施：
+
+- **Phase 1**：TanStack Router + 应用壳 + `/login`、`/files`、`/settings`、`/admin` 路由；稳定 ID 目录路由与面包屑；Windows Fluent 主题（light/dark/system）；空间切换、列表/网格、搜索/排序、新建文件夹、上传抽屉、下载、预览灯箱。
+- **Phase 2**：重命名/移动/删除 UI、文件详情抽屉、拖拽上传、预览灯箱导航、选择框与单文件操作菜单、Toast/错误态、移动端适配。
+- **Phase 3**：个人设置（API Token、外观主题、上传偏好）、管理后台（运维总览/死信/活跃上传/应急模式）与管理员路由守卫。
+- **Phase 4**：依赖后端 API 的配额管理、任务重放、用户/团队/审计 UI、共享/回收站、搜索、批量操作；Material 3 / Apple HIG 主题包；`upload-core` 抽离 workspace 包 + IndexedDB。
+- 验收：URL 刷新恢复、主题切换无闪烁、已有上传/下载/预览无回归、权限 UI 与 E2E 覆盖。
 
 ### 阶段 10：协作与文件生命周期
 
@@ -158,7 +176,7 @@ Web SPA / CLI / 后续客户端
 - Rust CLI（基于 OpenAPI 契约与 API Token）、OpenAPI SDK 发布策略、Tauri 2 桌面端（复用 SPA 与 upload-core）、移动端 PWA 评估。
 - 验收：核心 API 契约兼容，CLI/桌面端完成上传、下载、续传与预览基础流程。
 
-## 5. 近期执行计划（阶段 7 迭代清单）
+## 5. 近期执行计划与下一步候选
 
 ### 阶段 7 已完成清单
 
@@ -169,6 +187,16 @@ Web SPA / CLI / 后续客户端
 | 3 | 7B 预览 Worker | 已完成 | `crates/cloudfile-preview`、Compose `preview-worker`、WebP lossless/JPEG、EXIF 处理 |
 | 4 | 7C 预览 API 与上传触发 | 已完成 | `/preview/{variant}`、`/preview/{variant}/status`、Web 缩略图与预览弹窗 |
 | 5 | 7D 清理与文档 | 已完成 | 删除后 stale、`preview.cleanup`、测试与契约更新 |
+
+### 下一步候选（由项目负责人决定排序）
+
+| 候选项 | 内容 | 依赖 | 适用目标 |
+| --- | --- | --- | --- |
+| A. Web UI Phase 1 | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
+| B. 阶段 8 生产加固与可观测性 | 指标/追踪/限流/配额管理 API/CI/E2E | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
+| C. 阶段 7E pack 后端 | 预览 pack 与热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
+
+说明：Web UI Phase 1 与阶段 8 无强依赖，可按项目目标先后安排；建议避免同时进行大规模前端迁移与后端观测改造，以降低回归风险。
 
 ### 阶段 8 近期迭代清单（下一阶段起点）
 
@@ -190,7 +218,7 @@ Web SPA / CLI / 后续客户端
 
 ## 7. 风险与待确认事项
 
-- **媒体依赖与镜像体积**：`libvips`/`ffmpeg`/`poppler` 会增加镜像与构建成本；阶段 7 首批应只引入图片所需最小依赖，并单独镜像。
+- **媒体依赖与镜像体积**：阶段 7 首期已使用纯 Rust `image` 库，无需系统媒体包；后续视频/PDF 引入 `libvips`/`ffmpeg`/`poppler` 前需评估镜像体积与构建成本。
 - **不可信输入安全**：图片解压炸弹、畸形文件、超大尺寸与 EXIF 泄露必须在 Worker 资源限制与超时内失败；不得在 API 进程内解码。
 - **pack 时机**：单对象缩略图实现简单，但百万级小对象会带来对象存储请求与元开销；先以指标验证再切 pack。
 - **前端升级范围**：框架迁移与预览功能并行时注意保持现有上传/下载可用；优先补测试再迁 UI 依赖。

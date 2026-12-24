@@ -25,6 +25,7 @@ const roadmap = [
   { label: "运维加固与生命周期", state: "done" },
   { label: "预览与缩略图（单对象）", state: "done" },
   { label: "生产加固与可观测性", state: "next" },
+  { label: "Web 界面全面优化（应用壳/主题）", state: "planned" },
 ] as const;
 
 const methodLabels: Record<string, string> = {
@@ -147,7 +148,7 @@ function App() {
               <a className="button secondary" href="#auth">
                 {currentUser ? "账户与登录" : "登录云盘"}
               </a>
-              <span className="version-chip">v0.5 架构 · 0.1.0 实现</span>
+              <span className="version-chip">v0.6 架构 · 0.1.0 实现</span>
             </div>
           </div>
 

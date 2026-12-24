@@ -1,12 +1,12 @@
-# cloudfile 架构设计（v0.5）
+# cloudfile 架构设计（v0.6）
 
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 当前有效规划基线 |
-| 架构版本 | v0.5 |
+| 架构版本 | v0.6 |
 | 日期 | 2026-12-24 |
-| 上一版本 | v0.4 |
-| 关联文档 | [决策记录](decisions.md)、[当前状态与任务规划](roadmap.md)、[项目说明](../README.md) |
+| 上一版本 | v0.5 |
+| 关联文档 | [决策记录](decisions.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[项目说明](../README.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
 ## 版本记录
@@ -18,8 +18,9 @@
 | v0.3 | 2026-12-24 | 落实 O1-O8：UUIDv7 标识与对象 key、内容指纹暂不启用、分片与并发默认值、CRC64NVME 校验策略、共享扩展接口、本地管理员与应急模式、追加写默认模型、API Token 方案；新增预览缩略图架构与打包存储策略 |
 | v0.4 | 2026-12-24 | 确定技术选型：Rust 后端（Axum/Tokio/SQLx/aws-sdk-s3）、自建 PostgreSQL 任务表、utoipa 生成 OpenAPI 契约、React + TypeScript SPA、Rust Worker/CLI、后续 Tauri 2 桌面端及配套工程规范 |
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
+| v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
 
-历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
+历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 
 ## 1. 背景与目标
 
@@ -313,7 +314,7 @@
 ### 7.2 生成方式
 
 - **触发方式**：上传提交后由任务表异步触发，或首次被列表/详情请求时按需触发；不阻塞上传和下载闭环。支持的后缀和 MIME 由策略列出。
-- **处理范围**：首批支持图片、视频首帧、PDF 首页；Office 文档预览成本和安全风险较高，后续通过独立转换组件扩展。无法预览的文件显示按文件类型通用的静态图标，不为每个文件单独生成图标。
+- **处理范围**：首批支持图片、视频首帧、PDF 首页；Office 文档预览成本和安全风险较高，后续通过独立转换组件扩展。无法预览的文件显示按文件类型通用的静态图标，不为每个文件单独生成图标。当前首期已实现静态图片（JPEG/PNG/WebP/GIF），由独立 `cloudfile-preview` Worker 使用纯 Rust `image` 库完成解码/缩放/WebP 编码，后续视频/PDF 再按需引入 `ffmpeg`/`poppler`/`libvips`。
 - **隔离执行**：图片解码、视频抽帧、文档转换在独立 Worker 或隔离容器中执行，不在 API 进程内运行；限制 CPU、内存、处理时长、输入大小，禁止不必要的网络访问，使用非 root 用户。
 - **安全**：校验实际文件类型而非只信任扩展名；防范解压炸弹和畸形文件；输出缩略图时去除 EXIF 等敏感元数据并按需应用方向旋转。
 - **尺寸与格式**：控制变体数量。默认生成列表用 `sm`（长边约 256 px）；详情用 `md`（长边约 1024 px）按需生成。首版优先 WebP，必要时回退 JPEG。缩略图尺寸、压缩质量和格式属于可配置规格。
@@ -531,7 +532,7 @@
 - 指标覆盖上传成功率、失败原因、活跃会话数、分片失败率、过期会话数、孤儿对象数、任务积压和任务延迟、缩略图生成成功率、缩略图/pack 数量与容量、预览缓存命中率、存储用量。
 - 对配额异常、任务持续失败、对象校验失败、缩略图 pack 孤儿增长和对象存储错误设置告警。
 
-### 12.4 演进路线（v0.5 重基线）
+### 12.4 演进路线（v0.6 更新）
 
 1. **阶段 0：架构与契约** — 已交付
    工程骨架、Compose 开发环境、OpenAPI 生成与漂移检查、任务表、RustFS 兼容性测试。
@@ -552,7 +553,7 @@
 9. **阶段 8：生产加固与可观测性**
    Prometheus/OTel、请求追踪、限流与并发保护、配额管理 API、备份恢复、`cargo nextest`/`cargo deny`/Playwright E2E/CI。
 10. **阶段 9：Web SPA 完善与 upload-core 包化**
-    抽离 upload-core 独立包与 IndexedDB 持久化，渐进引入 TanStack Router/Virtual 与统一组件体系，补充团队/授权/Token/配额/预览/运维界面。
+    按 `docs/web-ui-guide.md` 实施 Nextcloud 式应用壳、稳定 ID 路由、Proton Drive 视觉 + OneDrive 文件交互、Windows Fluent 默认主题与模块化主题系统；抽离 upload-core 独立包与 IndexedDB 持久化，逐步补充设置/管理后台/团队/授权/Token/配额/审计界面。
 11. **阶段 10：协作与文件生命周期**
     回收站（延迟清理/恢复）、文件版本、复制、公开分享链接与协作 UI；跨租户共享按专项评估。
 12. **阶段 11：高级传输与内容服务**
@@ -631,9 +632,10 @@
 ## 15. 文档维护
 
 - 每次架构策略形成新结论时提升架构版本号，并更新文首版本记录。
-- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`。
+- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`。
 - 决策原因、方案对比和参考资料维护在 [决策记录](decisions.md)。
 - 当前实现基线、阶段任务拆分与验收标准维护在 [当前状态与任务规划](roadmap.md)。
+- Web 信息架构、路由、文件界面、主题系统与开发规范维护在 [Web 界面需求与开发指南](web-ui-guide.md)。
 - 接口细节、数据表结构、部署手册和运维手册分别归档，避免本文档膨胀为实现说明书。
 
 ## 16. v0.5 当前实现基线与规划摘要
@@ -647,3 +649,44 @@
 - 工程：容器化开发、OpenAPI 提交与漂移检查、RustFS 兼容测试、Rust 全量测试与 Web Vitest。
 
 与 v0.4 方案的主要收敛见决策 P1-P7：认证保持服务端 HttpOnly 会话与后端 PKCE；生命周期 Worker 与 API 同二进制；Web 与 `upload-core` 采用渐进升级；删除当前为立即清理，回收站需要延迟清理；可观测性分阶段补齐。阶段 7 起的具体任务、里程碑、验收标准与风险见 [docs/roadmap.md](roadmap.md)。
+
+## 17. Web 界面架构与主题系统（v0.6）
+
+### 17.1 定位与页面结构
+
+Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件应用：
+
+```text
+/login
+/                      登录后跳转 /files
+/files                 重定向到默认空间根目录
+/files/space/{spaceId}
+/files/space/{spaceId}/folder/{folderId}
+/settings              个人设置（账户、API Token、主题、上传偏好）
+/admin/*               平台管理员管理后台（仅管理员可见）
+```
+
+- 路由使用空间/文件夹稳定 ID，避免目录重命名/移动导致 URL 失效；面包屑展示真实目录路径；`view`/`sort`/`q` 等界面状态放入查询参数。
+- `/home` 预留给后续工作台/概览；WebDAV 使用独立 `/dav/...` 协议命名空间，不复用 SPA 路由。
+- 统一应用壳由左侧导航（文件/共享预留/回收站预留/空间列表/设置/管理后台）、顶部上下文栏（面包屑/搜索/操作/用户菜单）和主工作区组成；支持桌面、平板与移动端响应式。
+
+### 17.2 文件主界面
+
+- 参考 **Proton Drive** 的克制留白、层次与预览体验，吸收 **Microsoft OneDrive** 的命令栏、列表/网格、选择与文件操作结构。
+- 核心视图：面包屑/搜索/排序/视图切换、列表与网格、文件详情抽屉、上传队列抽屉、图片预览灯箱、拖拽上传、空态/错误态/权限态。
+- 首期复用既有 API：空间/目录浏览、新建文件夹、上传（中转/直传/分片/续传）、下载、缩略图/预览、重命名/移动/删除；共享、回收站、后端搜索、批量操作、配额管理等需对应后端 API 补齐后开放。
+
+### 17.3 主题系统
+
+- 必须支持 `light` / `dark` / `system` 三模式；默认主题为 **Windows Fluent**（Mica/Acrylic 灵感、精细层级、适度圆角与生产力密度，浅色/深色独立设计）。
+- 主题模块化：使用语义 Token（背景/表面/边框/文字/强调色/圆角/阴影/模糊/密度/动效）与 `data-theme` + `data-mode` 切换；组件只消费语义 Token。
+- 预留 **Google Material 3** 与 **Apple HIG / Liquid Glass** 主题包，通过新增 Token 文件与注册项扩展，不修改业务组件。
+- 可访问性与性能：对比度、焦点可见、键盘操作、`prefers-reduced-motion`、`prefers-reduced-transparency` 降级；模糊/玻璃仅用于浮层/导航等局部。
+
+### 17.4 前端工程与权限
+
+- 技术栈：React + TypeScript strict + Vite + pnpm、TanStack Router/Query/Virtual、Tailwind CSS + shadcn/Radix 风格组件、React Hook Form + Zod、OpenAPI 生成类型 + `openapi-fetch`；`upload-core` 保持独立模块并预留包化。
+- 权限驱动 UI：viewer 只读；editor/admin/owner 具备相应写权限；管理后台仅平台管理员可见并可访问；浏览器不保存 OIDC token，继续使用 HttpOnly 会话 Cookie 与后端 PKCE。
+- 详细需求、组件约定、目录结构、测试门禁与 Web 分阶段实施清单见 [Web 界面需求与开发指南](web-ui-guide.md)。
+
+当前实现基线：阶段 0-7 首期已交付（标签 `stage7-preview`），阶段 8 与 Web 界面 Phase 1 为下一步候选，按项目负责人决定排序推进。

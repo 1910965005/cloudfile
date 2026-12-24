@@ -1,12 +1,12 @@
-# cloudfile 决策记录（v0.5）
+# cloudfile 决策记录（v0.6）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.5 生效 |
+| 文档状态 | 随架构 v0.6 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.5](architecture.md) |
-| 规划文档 | [当前状态与任务规划](roadmap.md) |
-| 说明 | 记录 D1-D10、O1-O8、T1-T8 与 v0.5 规划收敛决策 P1-P7 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
+| 对应架构 | [架构设计 v0.6](architecture.md) |
+| 规划文档 | [当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md) |
+| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7 与 v0.6 Web 界面/主题决策 W1-W8 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
 
 ## 决策总览
 
@@ -46,8 +46,16 @@
 | P5 | 可观测性分步 | 阶段 7 前保持结构化日志与运维摘要，阶段 8 增加 Prometheus/OTel/限流/告警 |
 | P6 | 单存储实例 | 保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`，多后端/能力矩阵按需在后续阶段引入 |
 | P7 | 删除与回收站 | 当前逻辑删除后立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理并支持恢复 |
+| W1 | Web 路由方案 | 采用稳定 ID 目录路由 `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；视图/排序用查询参数 |
+| W2 | 应用壳与页面分区 | Nextcloud 式一站式应用壳；`/login`、`/files`、`/settings`、`/admin/*` 分离，角色驱动显示 |
+| W3 | 文件界面参考 | 视觉与空间感参考 Proton Drive，文件管理交互吸收 Microsoft OneDrive |
+| W4 | 主题架构 | 浅色/深色/自动三模式；默认 Windows Fluent；语义 Token 模块化，预留 Material 3 与 Apple HIG |
+| W5 | 前端工程栈 | Tailwind + shadcn/Radix + TanStack Router/Query/Virtual + React Hook Form/Zod + lucide；渐进迁移 |
+| W6 | 权限与能力边界 | UI 按空间角色/平台管理员控制；未完成后端能力不展示假功能，预留导航与占位态 |
+| W7 | WebDAV 边界 | WebDAV 使用独立 `/dav/...` 协议入口与独立认证，路径在协议层解析到稳定 ID 并复用领域服务，不影响 SPA 路由 |
+| W8 | 预览实现收敛 | 阶段 7 首期使用独立预览 Worker + 纯 Rust `image` 库处理静态图片与单对象存储；pack/视频/PDF 与 libvips/ffmpeg/poppler 按后续指标引入 |
 
-> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7。
+> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8。
 
 ---
 
@@ -798,6 +806,52 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 - **结论**：当前 `delete_file` 为逻辑删除，立即释放配额并在无引用时清理 blob 对象；阶段 10 引入回收站时改为延迟清理（保留期后 purge）并支持恢复未过期文件。
 - **理由**：先保证配额和对象不泄漏；恢复语义涉及任务取消/延迟、版本与配额占用策略，作为独立阶段设计。
+
+---
+
+## v0.6 Web 界面与主题决策（W1-W8）
+
+这些决策以已交付的阶段 0-7 首期（标签 `stage7-preview`）为基线，定义 Web 端从过渡页面升级为完整网盘应用架构。完整需求、组件约定与实施阶段见 [web-ui-guide.md](web-ui-guide.md)。
+
+### W1 路由方案：稳定 ID 路径
+
+- **结论**：规范路由采用 `/files`、`/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；目录重命名/移动不影响 URL 稳定性；`view`、`sort`、`order`、`q` 只作为查询参数。`/home` 留给未来工作台/概览；不以 `?dir=/a/b` 或真实目录名路径作为 canonical URL。
+- **理由**：目录名称会随重命名/移动变化，纯路径会破坏旧链接并需要后端路径解析及编码/大小写/Unicode 处理；稳定 ID 路由与现有 `folder_id` API 匹配，也适合未来共享/回收站等虚拟集合。地址栏可读性通过面包屑与可选的未来别名满足。
+
+### W2 应用壳与页面分区
+
+- **结论**：采用 Nextcloud 式一站式应用壳：未登录 `/login`，登录后 `/files` 为主应用，`/settings` 为个人设置，`/admin/*` 为平台管理员后台；左侧全局导航 + 顶部上下文栏 + 主工作区 + 上传抽屉/详情抽屉/预览灯箱等浮层。共享、回收站等未完成模块只在导航预留位置，不放置假功能。
+- **理由**：文件、设置、管理后台职责和权限不同，分区可避免当前单页堆叠结构，并为后续扩展提供稳定框架。
+
+### W3 文件主界面设计基准
+
+- **结论**：视觉与空间感参考 Proton Drive（克制留白、层次、详情与预览），文件管理交互吸收 Microsoft OneDrive（顶部命令栏、列表/网格、选择与操作菜单、详情面板、响应式）。列表/网格切换、搜索过滤、排序、新建文件夹、上传队列抽屉、拖拽上传、图片预览灯箱、文件详情抽屉与权限态纳入统一文件页。
+- **理由**：Proton 的简洁观感适合网盘主界面，OneDrive 的成熟文件操作结构覆盖面完整；组合后避免过度装饰或交互缺失。共享/外链/评论等协作功能按后端能力后置。
+
+### W4 主题系统：三模式 + 默认 Fluent + 模块化主题包
+
+- **结论**：必须支持 `light` / `dark` / `system` 自动模式；默认主题为 Windows Fluent（浅色/深色独立设计，Mica/Acrylic 灵感但限制在导航/浮层等局部）。使用语义 Token + `data-theme`/`data-mode`，预留 Google Material 3 与 Apple HIG / Liquid Glass 主题包；组件禁止硬编码颜色/阴影。
+- **理由**：主题与模式正交，Token 化后可无侵入新增主题并统一保证对比度、焦点与降级（`prefers-reduced-motion`、`prefers-reduced-transparency`）。大面积模糊会影响性能与表格可读性，需克制并支持不透明回退。
+
+### W5 前端工程栈与渐进迁移
+
+- **结论**：采用 React + TypeScript strict + Vite + pnpm、TanStack Router/Query/Virtual、Tailwind CSS + shadcn/Radix、React Hook Form + Zod、lucide、OpenAPI 生成类型 + `openapi-fetch`；`upload-core` 保持独立模块并阶段 9 抽包/IndexedDB。按 Phase 1-4 渐进迁移，先搭应用壳、路由与 Fluent 主题，再完善文件交互、设置/管理后台与后端依赖模块。
+- **理由**：统一组件、路由与主题基础可减少后续重复开发；渐进迁移保障已交付的上传/下载/预览不回归。
+
+### W6 权限感知 UI 与诚实能力边界
+
+- **结论**：UI 按空间角色（viewer/editor/admin/owner）与平台管理员身份显示/禁用操作；`/admin/*` 仅平台管理员可访问。未具备后端 API 的功能（共享、回收站、搜索、批量、配额管理、用户/审计管理等）隐藏或显示“规划中”，不渲染虚假数据/按钮。
+- **理由**：权限应在交互层提前体现且仍以服务端校验为最终边界；诚实的能力边界避免用户误以为功能已完成。
+
+### W7 WebDAV 未来边界
+
+- **结论**：WebDAV 使用独立协议命名空间（建议 `/dav/spaces/{spaceId}/...`、`/dav/files/{username}/...`）与独立认证（API Token/应用专用密码），不依赖 SPA 的 `/files/...` 路由；协议层按路径名解析到真实 `folder_id`/`file_id`，复用元数据、权限、配额、上传/下载与审计服务。
+- **理由**：SPA 路由稳定 ID 与 WebDAV 路径协议互不约束；稳定内部 ID 有利于目录重命名/移动与未来协议适配，浏览器端无需为 WebDAV 做路径解析。
+
+### W8 预览首期实现收敛
+
+- **结论**：阶段 7 首期聚焦静态图片（JPEG/PNG/WebP/GIF）与单对象存储：独立 `cloudfile-preview` Worker 使用纯 Rust `image` 库（带大小/像素/分辨率限制、EXIF 方向处理与重编码剥离元数据），WebP lossless 优先/JPEG 回退；API 提供状态与内容端点并在上传/删除时联动任务。pack 后端、热缓存、视频首帧与 PDF 后续按指标引入 `ffmpeg`/`poppler`/`libvips`。
+- **理由**：纯 Rust 图像库可在现有容器与依赖条件下完成首期目标，无需额外系统媒体包；独立 Worker 隔离解码进程，后续可替换或扩展媒体后端而不影响 API。
 
 ---
 
