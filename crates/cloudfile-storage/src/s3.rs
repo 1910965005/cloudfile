@@ -72,6 +72,9 @@ impl FromStr for ChecksumAlgorithm {
 #[derive(Debug, Clone)]
 pub struct S3Config {
     pub endpoint: String,
+    /// Endpoint used when signing browser-facing presigned URLs. May be a
+    /// public hostname while `endpoint` stays on the private network.
+    pub public_endpoint: Option<String>,
     pub region: String,
     pub bucket: String,
     pub access_key_id: String,
@@ -97,8 +100,14 @@ impl S3Config {
             .map(|value| !matches!(value.as_str(), "0" | "false" | "FALSE"))
             .unwrap_or(true);
 
+        let public_endpoint = std::env::var("CLOUDFILE_S3_PUBLIC_ENDPOINT")
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_owned())
+            .filter(|value| !value.is_empty());
+
         Ok(Self {
             endpoint: required("CLOUDFILE_S3_ENDPOINT")?,
+            public_endpoint,
             region: std::env::var("CLOUDFILE_S3_REGION").unwrap_or_else(|_| "us-east-1".to_owned()),
             bucket: std::env::var("CLOUDFILE_S3_BUCKET").unwrap_or_else(|_| "cloudfile".to_owned()),
             access_key_id: required("CLOUDFILE_S3_ACCESS_KEY_ID")?,
@@ -168,6 +177,7 @@ pub struct PresignedRequest {
 #[derive(Debug, Clone)]
 pub struct S3Storage {
     client: Client,
+    presign_client: Client,
     bucket: String,
     checksum_algorithm: ChecksumAlgorithm,
 }
@@ -181,20 +191,29 @@ impl S3Storage {
             None,
             "cloudfile-config",
         );
-        let sdk_config = aws_sdk_s3::Config::builder()
-            .behavior_version(BehaviorVersion::latest())
-            .region(Region::new(config.region.clone()))
-            .endpoint_url(config.endpoint.clone())
-            .credentials_provider(credentials)
-            .force_path_style(config.force_path_style)
-            // Checksums are requested explicitly per operation so that
-            // presigned URLs and streaming calls stay predictable.
-            .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
-            .response_checksum_validation(ResponseChecksumValidation::WhenSupported)
-            .build();
+        let build_client = |endpoint: String| {
+            let sdk_config = aws_sdk_s3::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new(config.region.clone()))
+                .endpoint_url(endpoint)
+                .credentials_provider(credentials.clone())
+                .force_path_style(config.force_path_style)
+                // Checksums are requested explicitly per operation so that
+                // presigned URLs and streaming calls stay predictable.
+                .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
+                .response_checksum_validation(ResponseChecksumValidation::WhenSupported)
+                .build();
+            Client::from_conf(sdk_config)
+        };
+        let client = build_client(config.endpoint.clone());
+        let presign_client = match config.public_endpoint.clone() {
+            Some(endpoint) if endpoint != config.endpoint => build_client(endpoint),
+            _ => client.clone(),
+        };
 
         Self {
-            client: Client::from_conf(sdk_config),
+            client,
+            presign_client,
             bucket: config.bucket,
             checksum_algorithm: config.checksum_algorithm,
         }
@@ -597,12 +616,33 @@ impl S3Storage {
         key: &str,
         expires_in: Duration,
     ) -> Result<PresignedRequest, StorageError> {
+        self.presign_put_with_checksum(key, None, expires_in).await
+    }
+
+    /// Presign a single PutObject request, optionally binding an expected
+    /// checksum header into the signature so the backend rejects tampered or
+    /// truncated bodies.
+    pub async fn presign_put_with_checksum(
+        &self,
+        key: &str,
+        checksum: Option<&str>,
+        expires_in: Duration,
+    ) -> Result<PresignedRequest, StorageError> {
         let config = presign_config(expires_in)?;
-        let request = self
-            .client
+        let mut request = self
+            .presign_client
             .put_object()
             .bucket(&self.bucket)
-            .key(key)
+            .key(key);
+        if let Some(checksum) = checksum {
+            request = request.checksum_algorithm(self.checksum_algorithm.sdk());
+            request = match self.checksum_algorithm {
+                ChecksumAlgorithm::Crc64Nvme => request.checksum_crc64_nvme(checksum),
+                ChecksumAlgorithm::Crc32C => request.checksum_crc32_c(checksum),
+                ChecksumAlgorithm::Sha256 => request.checksum_sha256(checksum),
+            };
+        }
+        let request = request
             .presigned(config)
             .await
             .map_err(|error| StorageError::Presign(error.to_string()))?;
@@ -616,7 +656,7 @@ impl S3Storage {
     ) -> Result<PresignedRequest, StorageError> {
         let config = presign_config(expires_in)?;
         let request = self
-            .client
+            .presign_client
             .get_object()
             .bucket(&self.bucket)
             .key(key)
@@ -641,7 +681,7 @@ impl S3Storage {
     ) -> Result<PresignedRequest, StorageError> {
         let config = presign_config(expires_in)?;
         let mut request = self
-            .client
+            .presign_client
             .upload_part()
             .bucket(&self.bucket)
             .key(key)
@@ -684,5 +724,42 @@ fn presigned(
             .headers()
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config(public_endpoint: Option<&str>) -> S3Config {
+        S3Config {
+            endpoint: "http://internal-storage:9000".to_owned(),
+            public_endpoint: public_endpoint.map(str::to_owned),
+            region: "us-east-1".to_owned(),
+            bucket: "bucket".to_owned(),
+            access_key_id: "access".to_owned(),
+            secret_access_key: "secret".to_owned(),
+            force_path_style: true,
+            checksum_algorithm: ChecksumAlgorithm::Crc64Nvme,
+        }
+    }
+
+    #[tokio::test]
+    async fn presigned_urls_use_public_endpoint_and_checksum_header() {
+        let storage = S3Storage::new(test_config(Some("https://uploads.example.test")));
+        let signed = storage
+            .presign_put_with_checksum("blobs/test", Some("AAAAAAAAAAA="), Duration::from_secs(60))
+            .await
+            .expect("presigning does not require network access");
+        assert!(
+            signed
+                .url
+                .starts_with("https://uploads.example.test/bucket/blobs/test?"),
+            "unexpected presigned URL: {}",
+            signed.url
+        );
+        assert!(signed.headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("x-amz-checksum-crc64nvme") && value == "AAAAAAAAAAA="
+        }));
     }
 }

@@ -15,8 +15,8 @@ use crate::http::{
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
     upload::{
-        CompleteUploadResponse, CreateUploadRequest, UploadPartDto, UploadPartsResponse,
-        UploadSessionDto,
+        CompleteUploadResponse, CreateUploadRequest, PresignContentRequest, PresignPartRequest,
+        PresignedUploadDto, UploadPartDto, UploadPartsResponse, UploadSessionDto,
     },
 };
 
@@ -73,6 +73,8 @@ use crate::http::{
         crate::http::upload::get_upload,
         crate::http::upload::upload_single_content,
         crate::http::upload::upload_part,
+        crate::http::upload::presign_upload_content,
+        crate::http::upload::presign_upload_part,
         crate::http::upload::list_upload_parts,
         crate::http::upload::complete_upload,
         crate::http::upload::abort_upload,
@@ -112,6 +114,9 @@ use crate::http::{
         UploadPartDto,
         UploadPartsResponse,
         CompleteUploadResponse,
+        PresignContentRequest,
+        PresignPartRequest,
+        PresignedUploadDto,
     ))
 )]
 pub struct ApiDoc;

@@ -109,6 +109,9 @@ services:
   api:
     <<: *rust-service
     profiles: ["app"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_S3_PUBLIC_ENDPOINT: http://127.0.0.1:9000
     command: ["cargo", "run", "-p", "cloudfile", "--", "api", "--bind", "0.0.0.0:8080"]
     ports:
       - "127.0.0.1:8080:8080"

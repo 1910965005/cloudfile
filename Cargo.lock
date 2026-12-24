@@ -708,6 +708,7 @@ dependencies = [
  "chrono",
  "clap",
  "cloudfile-storage",
+ "crc64fast-nvme",
  "getrandom 0.2.17",
  "http",
  "http-body",

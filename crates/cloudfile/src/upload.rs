@@ -6,6 +6,8 @@
 //! with blob state and quota settlement. Direct uploads will reuse the same
 //! session state machine in stage 3.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -17,7 +19,7 @@ use crate::{
     task::{self, NewTask},
 };
 use cloudfile_storage::{
-    ChecksumAlgorithm, CompleteResult, ObjectMetadata, S3Storage, StorageError,
+    ChecksumAlgorithm, CompleteResult, ObjectMetadata, PresignedRequest, S3Storage, StorageError,
 };
 
 const MIB: i64 = 1024 * 1024;
@@ -30,6 +32,8 @@ const DEFAULT_SINGLE_THRESHOLD_BYTES: i64 = 100 * MIB;
 const IDLE_TTL_HOURS: i64 = 24;
 const ABSOLUTE_TTL_DAYS: i64 = 7;
 const DEFAULT_SPACE_QUOTA_BYTES: i64 = 100 * 1024 * MIB;
+const PRESIGN_TTL_MINUTES: i64 = 15;
+const MAX_PRESIGN_TTL_MINUTES: i64 = 7 * 24 * 60;
 
 /// Upload policy values from O3, configurable per deployment and test.
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +42,8 @@ pub struct UploadSettings {
     pub default_space_quota_bytes: i64,
     pub idle_ttl_hours: i64,
     pub absolute_ttl_days: i64,
+    pub presign_ttl_minutes: i64,
+    pub direct_upload_enabled: bool,
 }
 
 impl Default for UploadSettings {
@@ -47,7 +53,21 @@ impl Default for UploadSettings {
             default_space_quota_bytes: DEFAULT_SPACE_QUOTA_BYTES,
             idle_ttl_hours: IDLE_TTL_HOURS,
             absolute_ttl_days: ABSOLUTE_TTL_DAYS,
+            presign_ttl_minutes: PRESIGN_TTL_MINUTES,
+            direct_upload_enabled: true,
         }
+    }
+}
+
+fn env_bool(name: &str, default: bool) -> bool {
+    match std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("1" | "true" | "yes" | "on") => true,
+        Some("0" | "false" | "no" | "off") => false,
+        _ => default,
     }
 }
 
@@ -70,6 +90,14 @@ impl UploadSettings {
         {
             settings.default_space_quota_bytes = value;
         }
+        if let Some(value) = std::env::var("CLOUDFILE_UPLOAD_PRESIGN_TTL_MINUTES")
+            .ok()
+            .and_then(|value| value.parse::<i64>().ok())
+            .filter(|value| (1..=MAX_PRESIGN_TTL_MINUTES).contains(value))
+        {
+            settings.presign_ttl_minutes = value;
+        }
+        settings.direct_upload_enabled = env_bool("CLOUDFILE_UPLOAD_DIRECT_ENABLED", true);
         settings
     }
 
@@ -86,6 +114,7 @@ impl UploadSettings {
         if self.absolute_ttl_days <= 0 {
             self.absolute_ttl_days = ABSOLUTE_TTL_DAYS;
         }
+        self.presign_ttl_minutes = self.presign_ttl_minutes.clamp(1, MAX_PRESIGN_TTL_MINUTES);
         self
     }
 }
@@ -206,6 +235,39 @@ pub struct CompletedUpload {
     pub file: File,
 }
 
+/// Short-lived browser transfer target returned by presign endpoints.
+#[derive(Debug, Clone)]
+pub struct PresignedUpload {
+    pub method: &'static str,
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+fn presigned_upload(request: PresignedRequest, expires_at: DateTime<Utc>) -> PresignedUpload {
+    PresignedUpload {
+        method: request.method,
+        url: request.url,
+        headers: request.headers.into_iter().collect(),
+        expires_at,
+    }
+}
+
+fn validate_checksum_value(value: &str) -> Result<String, UploadError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || !trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    {
+        return Err(UploadError::Validation(
+            "checksumValue must be a base64-encoded checksum".to_owned(),
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
 fn validate_content_type(value: Option<&str>) -> Result<Option<String>, UploadError> {
     let Some(value) = value else {
         return Ok(None);
@@ -266,6 +328,7 @@ pub fn plan_upload(
 fn choose_mode(
     preferred: Option<&str>,
     allow_fallback: bool,
+    settings: UploadSettings,
 ) -> Result<(String, Option<String>, bool), UploadError> {
     let requested = match preferred.map(str::trim) {
         None | Some("") => None,
@@ -279,6 +342,9 @@ fn choose_mode(
     };
     match requested {
         None | Some("proxy") => Ok(("proxy".to_owned(), requested.map(str::to_owned), false)),
+        Some("direct") if settings.direct_upload_enabled => {
+            Ok(("direct".to_owned(), Some("direct".to_owned()), false))
+        }
         Some("direct") if allow_fallback => {
             Ok(("proxy".to_owned(), Some("direct".to_owned()), true))
         }
@@ -583,8 +649,11 @@ pub async fn create_upload(
     let name = metadata::validate_name(&input.name)?;
     let content_type = validate_content_type(input.content_type.as_deref())?;
     let (strategy, part_size_bytes, part_count) = plan_upload(input.size_bytes, settings)?;
-    let (mode, requested_mode, fallback_used) =
-        choose_mode(input.preferred_mode.as_deref(), input.allow_fallback)?;
+    let (mode, requested_mode, fallback_used) = choose_mode(
+        input.preferred_mode.as_deref(),
+        input.allow_fallback,
+        settings,
+    )?;
 
     let mut tx = pool.begin().await?;
     let tenant_id =
@@ -758,6 +827,11 @@ async fn mark_uploading(
             session.status
         )));
     }
+    if session.mode != "proxy" {
+        return Err(UploadError::Validation(
+            "direct uploads must use presigned URLs".to_owned(),
+        ));
+    }
     let now = Utc::now();
     let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
     session = sqlx::query_as::<_, UploadSession>(
@@ -822,6 +896,11 @@ where
     if session.strategy != "single" {
         return Err(UploadError::Validation(
             "multipart uploads must be sent to the parts endpoint".to_owned(),
+        ));
+    }
+    if session.mode != "proxy" {
+        return Err(UploadError::Validation(
+            "direct uploads must use presigned URLs".to_owned(),
         ));
     }
     let expected = u64::try_from(session.size_bytes)
@@ -943,6 +1022,164 @@ where
     Ok(part)
 }
 
+/// Presign a single PutObject URL for a direct-mode session.
+pub async fn presign_single_upload(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    checksum_value: Option<&str>,
+    settings: UploadSettings,
+) -> Result<PresignedUpload, UploadError> {
+    let settings = settings.sanitized();
+    let checksum = checksum_value.map(validate_checksum_value).transpose()?;
+    let mut tx = pool.begin().await?;
+    let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
+    if session.is_active() && session.is_expired_at(Utc::now()) {
+        transition_terminal(
+            &mut tx,
+            &mut session,
+            "expired",
+            "upload session expired",
+            actor_id,
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(UploadError::Conflict("upload session expired".to_owned()));
+    }
+    if !session.is_active() {
+        return Err(UploadError::Conflict(format!(
+            "upload session is {} and cannot issue upload URLs",
+            session.status
+        )));
+    }
+    if session.mode != "direct" {
+        return Err(UploadError::Validation(
+            "upload session is not in direct mode".to_owned(),
+        ));
+    }
+    if session.strategy != "single" {
+        return Err(UploadError::Validation(
+            "multipart uploads require per-part presigned URLs".to_owned(),
+        ));
+    }
+    if session.status == "verifying" {
+        return Err(UploadError::Conflict(
+            "upload content has already been received".to_owned(),
+        ));
+    }
+
+    let now = Utc::now();
+    let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
+    sqlx::query(
+        "UPDATE upload_session \
+         SET status = 'uploading', idle_expires_at = $2, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(upload_id)
+    .bind(idle)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let ttl = std::time::Duration::from_secs(
+        u64::try_from(settings.presign_ttl_minutes * 60).unwrap_or(900),
+    );
+    let signed = storage
+        .presign_put_with_checksum(&session.object_key, checksum.as_deref(), ttl)
+        .await?;
+    Ok(presigned_upload(
+        signed,
+        Utc::now() + Duration::minutes(settings.presign_ttl_minutes),
+    ))
+}
+
+/// Presign an UploadPart URL for one logical part of a direct-mode multipart
+/// session. The part checksum is bound into the signature.
+#[allow(clippy::too_many_arguments)]
+pub async fn presign_upload_part(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    part_number: i32,
+    checksum_value: &str,
+    settings: UploadSettings,
+) -> Result<PresignedUpload, UploadError> {
+    let settings = settings.sanitized();
+    let checksum = validate_checksum_value(checksum_value)?;
+    let mut tx = pool.begin().await?;
+    let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
+    if session.is_active() && session.is_expired_at(Utc::now()) {
+        transition_terminal(
+            &mut tx,
+            &mut session,
+            "expired",
+            "upload session expired",
+            actor_id,
+        )
+        .await?;
+        tx.commit().await?;
+        return Err(UploadError::Conflict("upload session expired".to_owned()));
+    }
+    if !session.is_active() {
+        return Err(UploadError::Conflict(format!(
+            "upload session is {} and cannot issue upload URLs",
+            session.status
+        )));
+    }
+    if session.mode != "direct" {
+        return Err(UploadError::Validation(
+            "upload session is not in direct mode".to_owned(),
+        ));
+    }
+    if session.strategy != "multipart" {
+        return Err(UploadError::Validation(
+            "single uploads require the content presign endpoint".to_owned(),
+        ));
+    }
+    if session.status == "verifying" {
+        return Err(UploadError::Conflict(
+            "upload content has already been received".to_owned(),
+        ));
+    }
+    expected_part_size(&session, part_number)?;
+    let multipart_upload_id = session
+        .multipart_upload_id
+        .clone()
+        .ok_or_else(|| UploadError::Conflict("multipart upload is not initialized".to_owned()))?;
+
+    let now = Utc::now();
+    let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
+    sqlx::query(
+        "UPDATE upload_session \
+         SET status = 'uploading', idle_expires_at = $2, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(upload_id)
+    .bind(idle)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let ttl = std::time::Duration::from_secs(
+        u64::try_from(settings.presign_ttl_minutes * 60).unwrap_or(900),
+    );
+    let signed = storage
+        .presign_upload_part(
+            &session.object_key,
+            &multipart_upload_id,
+            part_number,
+            &checksum,
+            ttl,
+        )
+        .await?;
+    Ok(presigned_upload(
+        signed,
+        Utc::now() + Duration::minutes(settings.presign_ttl_minutes),
+    ))
+}
+
 /// List parts already persisted by object storage for resume/status queries.
 pub async fn list_upload_parts(
     pool: &PgPool,
@@ -1022,7 +1259,7 @@ pub async fn complete_upload(
             session.status
         )));
     }
-    if session.strategy == "single" && session.status != "verifying" {
+    if session.mode == "proxy" && session.strategy == "single" && session.status != "verifying" {
         return Err(UploadError::Conflict(
             "upload content has not been received".to_owned(),
         ));
@@ -1313,6 +1550,8 @@ mod tests {
             default_space_quota_bytes: 0,
             idle_ttl_hours: 0,
             absolute_ttl_days: -1,
+            presign_ttl_minutes: 0,
+            direct_upload_enabled: false,
         };
         settings = settings.sanitized();
         assert_eq!(settings.single_threshold_bytes, MIN_PART_BYTES);
@@ -1322,6 +1561,42 @@ mod tests {
         );
         assert_eq!(settings.idle_ttl_hours, IDLE_TTL_HOURS);
         assert_eq!(settings.absolute_ttl_days, ABSOLUTE_TTL_DAYS);
+        assert_eq!(settings.presign_ttl_minutes, 1);
+    }
+
+    #[test]
+    fn mode_selection_respects_direct_policy_and_fallback() {
+        let enabled = UploadSettings::default();
+        assert_eq!(
+            choose_mode(None, false, enabled).expect("default proxy"),
+            ("proxy".to_owned(), None, false)
+        );
+        assert_eq!(
+            choose_mode(Some("direct"), false, enabled).expect("direct allowed"),
+            ("direct".to_owned(), Some("direct".to_owned()), false)
+        );
+        let disabled = UploadSettings {
+            direct_upload_enabled: false,
+            ..enabled
+        };
+        assert!(matches!(
+            choose_mode(Some("direct"), false, disabled),
+            Err(UploadError::Validation(_))
+        ));
+        assert_eq!(
+            choose_mode(Some("direct"), true, disabled).expect("fallback to proxy"),
+            ("proxy".to_owned(), Some("direct".to_owned()), true)
+        );
+    }
+
+    #[test]
+    fn checksum_values_must_be_base64() {
+        assert_eq!(
+            validate_checksum_value(" AAAAAAAAAAA= ").expect("valid"),
+            "AAAAAAAAAAA="
+        );
+        assert!(validate_checksum_value("").is_err());
+        assert!(validate_checksum_value("has spaces").is_err());
     }
 
     #[test]

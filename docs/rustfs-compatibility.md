@@ -38,6 +38,8 @@ make COMPOSE="sudo docker compose" rust-compat
 | `AbortMultipartUpload` | 中止后再次 `ListParts` | 通过：返回错误，upload 不可再列出 |
 | `DeleteObject` 与 404 | 删除后 `HeadObject` | 通过：映射为 `StorageError::NotFound` |
 | 中转流式 PutObject / UploadPart | 上传 API 集成测试：11 字节单次上传、17 MiB（16 MiB + 1 MiB）分片上传 | 通过：请求体经背压通道流式转发，无需整文件缓冲；完整对象 CRC64NVME、大小与 GET 内容一致 |
+| 直传预签名 PutObject | 上传 API 集成测试：带/不带 CRC64NVME 头的单次预签名 PUT | 通过：带校验和时签名头强制校验，服务端完成阶段校验大小并提交元数据 |
+| 直传预签名 UploadPart + Complete | 上传 API 集成测试：17 MiB（16 MiB + 1 MiB）分片直传、ListParts 续传与 Complete | 通过：分片校验和头参与签名，ListParts 可查询已传分片，完成阶段完整对象 CRC64NVME 与内容一致 |
 
 ## 关键结论
 

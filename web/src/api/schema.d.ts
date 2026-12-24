@@ -508,6 +508,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/uploads/{upload_id}/content/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return a short-lived presigned PUT URL for a direct single upload session. */
+        post: operations["presignUploadContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/{upload_id}/parts": {
         parameters: {
             query?: never;
@@ -536,6 +553,23 @@ export interface paths {
         /** Stream one logical part for a multipart proxy upload. */
         put: operations["uploadPart"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/uploads/{upload_id}/parts/{part_number}/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Return a short-lived presigned UploadPart URL for one logical part. */
+        post: operations["presignUploadPart"];
         delete?: never;
         options?: never;
         head?: never;
@@ -766,6 +800,23 @@ export interface components {
         OidcProviderDto: {
             issuer: string;
             slug: string;
+        };
+        PresignContentRequest: {
+            /** @description Optional base64 checksum bound into the signed request header. */
+            checksumValue?: string | null;
+        };
+        PresignPartRequest: {
+            /** @description Base64 checksum of the part, bound into the signed request header. */
+            checksumValue: string;
+        };
+        PresignedUploadDto: {
+            /** Format: date-time */
+            expiresAt: string;
+            headers: {
+                [key: string]: string;
+            };
+            method: string;
+            url: string;
         };
         /** @description Readiness response including the PostgreSQL and object storage checks. */
         ReadinessResponse: {
@@ -2242,6 +2293,60 @@ export interface operations {
             };
         };
     };
+    presignUploadContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Upload session ID */
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresignContentRequest"];
+            };
+        };
+        responses: {
+            /** @description Presigned single-object upload target */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresignedUploadDto"];
+                };
+            };
+            /** @description Invalid session mode, strategy or checksum */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Upload not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Upload session is not active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listUploadParts: {
         parameters: {
             query?: never;
@@ -2308,6 +2413,62 @@ export interface operations {
             };
             /** @description Content-Length required */
             411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    presignUploadPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Upload session ID */
+                upload_id: string;
+                /** @description Part number from 1 to partCount */
+                part_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresignPartRequest"];
+            };
+        };
+        responses: {
+            /** @description Presigned part upload target */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresignedUploadDto"];
+                };
+            };
+            /** @description Invalid session mode, strategy, part number or checksum */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Upload not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Upload session is not active */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1796,6 +1796,79 @@
         }
       }
     },
+    "/api/v1/uploads/{upload_id}/content/presign": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Return a short-lived presigned PUT URL for a direct single upload session.",
+        "operationId": "presignUploadContent",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "description": "Upload session ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignContentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Presigned single-object upload target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedUploadDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session mode, strategy or checksum",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upload not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Upload session is not active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/uploads/{upload_id}/parts": {
       "get": {
         "tags": [
@@ -1891,6 +1964,89 @@
           },
           "411": {
             "description": "Content-Length required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/uploads/{upload_id}/parts/{part_number}/presign": {
+      "post": {
+        "tags": [
+          "uploads"
+        ],
+        "summary": "Return a short-lived presigned UploadPart URL for one logical part.",
+        "operationId": "presignUploadPart",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "description": "Upload session ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "part_number",
+            "in": "path",
+            "description": "Part number from 1 to partCount",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignPartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Presigned part upload target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignedUploadDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session mode, strategy, part number or checksum",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Upload not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Upload session is not active",
             "content": {
               "application/json": {
                 "schema": {
@@ -2599,6 +2755,60 @@
             "type": "string"
           },
           "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "PresignContentRequest": {
+        "type": "object",
+        "properties": {
+          "checksumValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional base64 checksum bound into the signed request header."
+          }
+        }
+      },
+      "PresignPartRequest": {
+        "type": "object",
+        "required": [
+          "checksumValue"
+        ],
+        "properties": {
+          "checksumValue": {
+            "type": "string",
+            "description": "Base64 checksum of the part, bound into the signed request header."
+          }
+        }
+      },
+      "PresignedUploadDto": {
+        "type": "object",
+        "required": [
+          "method",
+          "url",
+          "headers",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "method": {
+            "type": "string"
+          },
+          "url": {
             "type": "string"
           }
         }

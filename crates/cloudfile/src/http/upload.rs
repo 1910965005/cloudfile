@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     pin::Pin,
     task::{Context, Poll},
 };
@@ -24,7 +25,7 @@ use crate::{
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
     state::AppState,
-    upload::{self, CreateUpload, UploadSession},
+    upload::{self, CreateUpload, PresignedUpload, UploadSession},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -126,6 +127,40 @@ pub struct UploadPartsResponse {
 pub struct CompleteUploadResponse {
     pub upload: UploadSessionDto,
     pub file: FileDto,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresignContentRequest {
+    /// Optional base64 checksum bound into the signed request header.
+    pub checksum_value: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresignPartRequest {
+    /// Base64 checksum of the part, bound into the signed request header.
+    pub checksum_value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresignedUploadDto {
+    pub method: String,
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl From<PresignedUpload> for PresignedUploadDto {
+    fn from(upload: PresignedUpload) -> Self {
+        Self {
+            method: upload.method.to_owned(),
+            url: upload.url,
+            headers: upload.headers,
+            expires_at: upload.expires_at,
+        }
+    }
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -343,6 +378,84 @@ pub async fn upload_part(
     )
     .await?;
     Ok(Json(UploadPartDto::from(part)))
+}
+
+/// Return a short-lived presigned PUT URL for a direct single upload session.
+#[utoipa::path(
+    post,
+    path = "/api/v1/uploads/{upload_id}/content/presign",
+    tag = "uploads",
+    operation_id = "presignUploadContent",
+    params(("upload_id" = Uuid, Path, description = "Upload session ID")),
+    request_body = PresignContentRequest,
+    responses(
+        (status = 200, description = "Presigned single-object upload target", body = PresignedUploadDto),
+        (status = 400, description = "Invalid session mode, strategy or checksum", body = ErrorResponse),
+        (status = 404, description = "Upload not found", body = ErrorResponse),
+        (status = 409, description = "Upload session is not active", body = ErrorResponse)
+    )
+)]
+pub async fn presign_upload_content(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(upload_id): Path<Uuid>,
+    Json(request): Json<PresignContentRequest>,
+) -> Result<Json<PresignedUploadDto>, ApiError> {
+    let db = database(&state)?;
+    let storage = storage(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_WRITE)?;
+    let signed = upload::presign_single_upload(
+        db,
+        storage,
+        context.user.id,
+        upload_id,
+        request.checksum_value.as_deref(),
+        state.upload_settings(),
+    )
+    .await?;
+    Ok(Json(PresignedUploadDto::from(signed)))
+}
+
+/// Return a short-lived presigned UploadPart URL for one logical part.
+#[utoipa::path(
+    post,
+    path = "/api/v1/uploads/{upload_id}/parts/{part_number}/presign",
+    tag = "uploads",
+    operation_id = "presignUploadPart",
+    params(
+        ("upload_id" = Uuid, Path, description = "Upload session ID"),
+        ("part_number" = i32, Path, description = "Part number from 1 to partCount")
+    ),
+    request_body = PresignPartRequest,
+    responses(
+        (status = 200, description = "Presigned part upload target", body = PresignedUploadDto),
+        (status = 400, description = "Invalid session mode, strategy, part number or checksum", body = ErrorResponse),
+        (status = 404, description = "Upload not found", body = ErrorResponse),
+        (status = 409, description = "Upload session is not active", body = ErrorResponse)
+    )
+)]
+pub async fn presign_upload_part(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((upload_id, part_number)): Path<(Uuid, i32)>,
+    Json(request): Json<PresignPartRequest>,
+) -> Result<Json<PresignedUploadDto>, ApiError> {
+    let db = database(&state)?;
+    let storage = storage(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_WRITE)?;
+    let signed = upload::presign_upload_part(
+        db,
+        storage,
+        context.user.id,
+        upload_id,
+        part_number,
+        &request.checksum_value,
+        state.upload_settings(),
+    )
+    .await?;
+    Ok(Json(PresignedUploadDto::from(signed)))
 }
 
 /// Query uploaded parts for resume, using object storage ListParts as truth.

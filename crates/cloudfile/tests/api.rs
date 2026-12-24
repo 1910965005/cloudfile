@@ -125,11 +125,19 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}"]["delete"].is_object());
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}/content"]["put"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}/content/presign"]["post"].is_object());
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}/parts"]["get"].is_object());
+    assert!(
+        spec["paths"]["/api/v1/uploads/{upload_id}/parts/{part_number}/presign"]["post"]
+            .is_object()
+    );
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}/parts/{part_number}"]["put"].is_object());
     assert!(spec["paths"]["/api/v1/uploads/{upload_id}/complete"]["post"].is_object());
     assert!(spec["components"]["schemas"]["SpaceDto"].is_object());
     assert!(spec["components"]["schemas"]["EntryDto"].is_object());
     assert!(spec["components"]["schemas"]["UploadSessionDto"].is_object());
     assert!(spec["components"]["schemas"]["CompleteUploadResponse"].is_object());
+    assert!(spec["components"]["schemas"]["PresignedUploadDto"].is_object());
+    assert!(spec["components"]["schemas"]["PresignContentRequest"].is_object());
+    assert!(spec["components"]["schemas"]["PresignPartRequest"].is_object());
 }

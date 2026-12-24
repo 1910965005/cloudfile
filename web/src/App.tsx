@@ -17,7 +17,9 @@ const roadmap = [
   { label: "PostgreSQL 迁移与任务表", state: "done" },
   { label: "OIDC、本地管理员与 API Token", state: "done" },
   { label: "用户投影、空间权限与元数据", state: "done" },
-  { label: "上传会话与分片上传", state: "next" },
+  { label: "上传会话与分片上传（中转）", state: "done" },
+  { label: "预签名直传与分片续传", state: "done" },
+  { label: "代理/预签名下载", state: "next" },
 ] as const;
 
 const methodLabels: Record<string, string> = {
@@ -337,10 +339,10 @@ function App() {
           </article>
         </section>
 
-        <section className="roadmap" aria-label="阶段 1 进度">
+        <section className="roadmap" aria-label="阶段进度">
           <div className="section-head">
             <p className="eyebrow">Now building</p>
-            <h2>阶段 1：身份、空间与元数据</h2>
+            <h2>阶段 3：上传闭环（直传）</h2>
           </div>
           <ol className="roadmap-list">
             {roadmap.map((item) => (

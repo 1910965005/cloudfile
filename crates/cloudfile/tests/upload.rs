@@ -3,6 +3,7 @@ use axum::{
     body::Body,
     http::{Method, Request, Response, StatusCode, header},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use cloudfile::{
     identity::{bootstrap_local_admin, create_api_token},
     router,
@@ -152,6 +153,7 @@ async fn single_upload_flow_quota_abort_and_permissions(pool: PgPool) {
     let settings = UploadSettings {
         single_threshold_bytes: 100 * MIB,
         default_space_quota_bytes: MIB,
+        direct_upload_enabled: false,
         ..UploadSettings::default()
     };
     let app = router(
@@ -538,6 +540,73 @@ fn payload(len: usize, seed: u64) -> Vec<u8> {
         data.push((state >> 33) as u8);
     }
     data
+}
+
+fn crc64_nvme(data: &[u8]) -> String {
+    let mut digest = crc64fast_nvme::Digest::new();
+    digest.write(data);
+    BASE64.encode(digest.sum64().to_be_bytes())
+}
+
+fn curl_put(signed: &Value, body: &[u8]) -> u16 {
+    use std::{
+        io::Write as _,
+        process::{Command, Stdio},
+    };
+
+    let mut command = Command::new("curl");
+    command.args([
+        "-sS",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        "-X",
+        "PUT",
+        "-H",
+        "Content-Type:",
+        "--data-binary",
+        "@-",
+    ]);
+    let headers = signed["headers"]
+        .as_object()
+        .expect("presigned headers are an object");
+    for (name, value) in headers {
+        if name.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        command.args([
+            "-H",
+            &format!(
+                "{name}: {}",
+                value.as_str().expect("header value is a string")
+            ),
+        ]);
+    }
+    command.arg(signed["url"].as_str().expect("presigned URL"));
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .expect("curl is available in the test container");
+    child
+        .stdin
+        .take()
+        .expect("curl stdin is piped")
+        .write_all(body)
+        .expect("request body is written");
+    let output = child.wait_with_output().expect("curl completes");
+    assert!(
+        output.status.success(),
+        "curl PUT failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u16>()
+        .expect("curl returns an HTTP status")
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -1055,6 +1124,448 @@ async fn upload_respects_inherited_folder_editor_grant(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let entries = json_body(response).await;
     assert_eq!(entries[0]["name"], "note.txt");
+    storage
+        .delete_object(&object_key)
+        .await
+        .expect("test object deleted");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn direct_single_upload_uses_presigned_put_and_checksum(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let bob = create_user(&pool, admin.tenant_id, "bob").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let alice_readonly = token_for(&pool, alice, "alice-readonly", &["spaces:read"]).await;
+    let bob_token = token_for(&pool, bob, "bob-full", &["spaces:read", "spaces:write"]).await;
+
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        direct_upload_enabled: true,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+
+    let body = b"hello world".to_vec();
+    let checksum = crc64_nvme(&body);
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({
+            "name": "direct.txt",
+            "contentType": "text/plain",
+            "sizeBytes": body.len(),
+            "preferredMode": "direct",
+            "allowFallback": false
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    assert_eq!(created["mode"], "direct");
+    assert_eq!(created["requestedMode"], "direct");
+    assert_eq!(created["fallbackUsed"], false);
+    assert_eq!(created["status"], "created");
+    let upload_id = created["id"].as_str().expect("upload id").to_owned();
+    let blob_id: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob id")
+        .parse()
+        .expect("blob uuid");
+
+    // Direct sessions cannot be streamed through the proxy endpoint.
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            body.clone(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let presign_uri = format!("/api/v1/uploads/{upload_id}/content/presign");
+    let response = send(
+        &app,
+        json_request(Method::POST, &presign_uri, &alice_readonly, Some(json!({}))),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &presign_uri,
+            &bob_token,
+            Some(json!({ "checksumValue": checksum })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &presign_uri,
+            &alice_token,
+            Some(json!({ "checksumValue": "not a checksum!" })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &presign_uri,
+            &alice_token,
+            Some(json!({ "checksumValue": checksum })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let signed = json_body(response).await;
+    assert_eq!(signed["method"], "PUT");
+    assert!(signed["expiresAt"].is_string());
+    assert_eq!(signed["headers"]["x-amz-checksum-crc64nvme"], checksum);
+    assert!(
+        signed["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("http://"))
+    );
+    assert_eq!(curl_put(&signed, &body), 200);
+
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/uploads/{upload_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["status"], "uploading");
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let completed = json_body(response).await;
+    assert_eq!(completed["upload"]["status"], "committed");
+    assert_eq!(completed["file"]["name"], "direct.txt");
+    assert_eq!(completed["file"]["sizeBytes"], body.len());
+    let (blob_status, checksum_value, object_key): (String, Option<String>, String) =
+        sqlx::query_as("SELECT status, checksum_value, object_key FROM blob WHERE id = $1")
+            .bind(blob_id)
+            .fetch_one(&pool)
+            .await
+            .expect("blob row");
+    assert_eq!(blob_status, "committed");
+    assert_eq!(checksum_value.as_deref(), Some(checksum.as_str()));
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota row");
+    assert_eq!((reserved, used), (0, body.len() as i64));
+    assert_eq!(storage.get_object(&object_key).await.expect("object"), body);
+    storage
+        .delete_object(&object_key)
+        .await
+        .expect("test object deleted");
+
+    // Checksums are optional for a single direct PUT; size is still verified.
+    let unchecked_body = b"plain".to_vec();
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({
+            "name": "unchecked.txt",
+            "sizeBytes": unchecked_body.len(),
+            "preferredMode": "direct",
+            "allowFallback": false
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let unchecked_id = created["id"].as_str().expect("upload id").to_owned();
+    let unchecked_blob: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob id")
+        .parse()
+        .expect("blob uuid");
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{unchecked_id}/content/presign"),
+            &alice_token,
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let signed = json_body(response).await;
+    assert_eq!(curl_put(&signed, &unchecked_body), 200);
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{unchecked_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["upload"]["status"], "committed");
+    let unchecked_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(unchecked_blob)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+    assert_eq!(
+        storage.get_object(&unchecked_key).await.expect("object"),
+        unchecked_body
+    );
+    storage
+        .delete_object(&unchecked_key)
+        .await
+        .expect("test object deleted");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn direct_multipart_upload_presigns_parts_and_resumes(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let settings = UploadSettings {
+        single_threshold_bytes: 5 * MIB,
+        default_space_quota_bytes: 64 * MIB,
+        direct_upload_enabled: true,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+
+    let total_size = 17 * MIB;
+    let data = payload(usize::try_from(total_size).expect("size fits usize"), 11);
+    let whole_checksum = crc64_nvme(&data);
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({
+            "name": "direct-big.bin",
+            "contentType": "application/octet-stream",
+            "sizeBytes": total_size,
+            "preferredMode": "direct",
+            "allowFallback": false
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    assert_eq!(created["mode"], "direct");
+    assert_eq!(created["strategy"], "multipart");
+    assert_eq!(created["partSizeBytes"], 16 * MIB);
+    assert_eq!(created["partCount"], 2);
+    let upload_id = created["id"].as_str().expect("upload id").to_owned();
+    let blob_id: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob id")
+        .parse()
+        .expect("blob uuid");
+
+    let part_1 = &data[..16 * 1024 * 1024];
+    let part_2 = &data[16 * 1024 * 1024..];
+    let part_1_checksum = crc64_nvme(part_1);
+    let part_2_checksum = crc64_nvme(part_2);
+    let presign_uri = format!("/api/v1/uploads/{upload_id}/parts/1/presign");
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &presign_uri,
+            &alice_token,
+            Some(json!({ "checksumValue": "" })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/parts/3/presign"),
+            &alice_token,
+            Some(json!({ "checksumValue": part_1_checksum })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &presign_uri,
+            &alice_token,
+            Some(json!({ "checksumValue": part_1_checksum })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let signed = json_body(response).await;
+    assert_eq!(
+        signed["headers"]["x-amz-checksum-crc64nvme"],
+        part_1_checksum
+    );
+    assert_eq!(curl_put(&signed, part_1), 200);
+
+    // Resume status comes from ListParts and shows only the completed part.
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/uploads/{upload_id}/parts"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let listed = json_body(response).await;
+    assert_eq!(listed["upload"]["status"], "uploading");
+    assert_eq!(listed["parts"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["parts"][0]["partNumber"], 1);
+    assert_eq!(listed["parts"][0]["checksumCrc64Nvme"], part_1_checksum);
+
+    // Missing part 2 is a retryable conflict, not a terminal failure.
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert!(
+        json_body(response).await["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("missing parts"))
+    );
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/uploads/{upload_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(json_body(response).await["status"], "uploading");
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/parts/2/presign"),
+            &alice_token,
+            Some(json!({ "checksumValue": part_2_checksum })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let signed = json_body(response).await;
+    assert_eq!(
+        signed["headers"]["x-amz-checksum-crc64nvme"],
+        part_2_checksum
+    );
+    assert_eq!(curl_put(&signed, part_2), 200);
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let completed = json_body(response).await;
+    assert_eq!(completed["upload"]["status"], "committed");
+    assert_eq!(completed["file"]["name"], "direct-big.bin");
+    assert_eq!(completed["file"]["sizeBytes"], total_size);
+    let (blob_status, checksum_value, object_key): (String, Option<String>, String) =
+        sqlx::query_as("SELECT status, checksum_value, object_key FROM blob WHERE id = $1")
+            .bind(blob_id)
+            .fetch_one(&pool)
+            .await
+            .expect("blob row");
+    assert_eq!(blob_status, "committed");
+    assert_eq!(checksum_value.as_deref(), Some(whole_checksum.as_str()));
+    assert_eq!(
+        &storage.get_object(&object_key).await.expect("object")[..],
+        &data[..]
+    );
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota row");
+    assert_eq!((reserved, used), (0, total_size));
     storage
         .delete_object(&object_key)
         .await
