@@ -20,6 +20,8 @@
 
 阶段 7 首期已完成：新增预览数据模型（`preview_asset`/`preview_pack`）、`PreviewStore` 单对象存储路径、独立 `cloudfile-preview` 预览 Worker（Rust `image` 解码、严格尺寸/像素/大小限制、EXIF 方向处理与元数据剥离、`sm` 256px/`md` 1024px、无损 WebP 优先/JPEG 回退）、预览状态与内容 API、上传完成异步触发、文件删除后 stale 标记与 `preview.cleanup` 清理任务，以及 Web 端图片缩略图与按需预览弹窗。pack 后端与热缓存按指标在后续迭代接入。
 
+阶段 10 首期已完成：新增持久化空间变更日志（`space_sync_state`/`sync_change`）、所有文件/文件夹写路径同事务追加 upsert/墓碑与事务性 `pg_notify`、快照分页与 opaque 游标 `v1:<generation>:<seq>` 增量拉取、PostgreSQL LISTEN/NOTIFY + SSE `/api/v1/sync/events` 轻量通知、后台 compaction/prune 分代快照与日志清理，以及 Web 端 SSE 查询缓存失效联动。后续同节点折叠、分区表等高性能优化按指标启用。
+
 架构规划已升级至 **v0.7**：在 v0.6 Web 应用壳/稳定 ID 路由/主题系统之外，新增全客户端**变更流与增量同步协议**——持久化空间变更日志、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 唤醒通知、checkpoint/compaction 分代快照与日志清理，以及统一客户端同步状态机。Web 指南见 [Web 界面需求与开发指南](docs/web-ui-guide.md)，同步协议见 [变更流与增量同步协议](docs/sync-protocol.md)，整体阶段与下一步候选见 [当前状态与任务规划](docs/roadmap.md)。
 
 开发环境 API 启动时会幂等创建本地管理员（Compose 默认用户名 `admin`，密码 `cloudfile-dev-admin-password`，仅用于本地开发）；OIDC 使用 Dex 测试账号 `admin@cloudfile.local` / `password`。

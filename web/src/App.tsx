@@ -26,7 +26,7 @@ const roadmap = [
   { label: "预览与缩略图（单对象）", state: "done" },
   { label: "生产加固与可观测性", state: "next" },
   { label: "Web 界面全面优化（应用壳/主题）", state: "planned" },
-  { label: "变更流与增量同步协议", state: "planned" },
+  { label: "变更流与增量同步协议", state: "done" },
 ] as const;
 
 const methodLabels: Record<string, string> = {

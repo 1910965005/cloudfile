@@ -25,6 +25,7 @@
 | 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
 | 阶段 7（首期） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；pack 后端（7E）延后 |
+| 阶段 10（首期） | 已完成 | 持久化 `sync_change`/`space_sync_state`、写路径同事务变更追加与 `pg_notify`、快照/增量游标 API、`410 sync_reset_required`、SSE 通知、`compact_space`/`prune_expired_changes` 维护任务、Web SSE Query 失效联动；同节点折叠/分区等按指标后续优化 |
 
 ### 1.2 代码与数据结构现状
 
@@ -50,7 +51,7 @@
 - 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
 - 删除文件当前会立即释放配额并在无引用时标记 blob 删除、排队清理对象；尚未引入回收站或延迟删除保留期。
 - 对象存储当前为单配置 bucket + 可选公开签名 endpoint；尚无数据库中的多后端/能力矩阵表。
-- 尚未实现变更流/游标同步/SSE 通知/日志 compaction；项目已决定将其作为阶段 10 的统一客户端同步基础设施，设计见 [sync-protocol.md](sync-protocol.md)。
+- 阶段 10 首期已实现核心变更流/游标同步/SSE 通知/compaction/prune；后续优化项（同节点变更折叠、分区表/旧分区清理、快照物化、桌面/移动端完整本地同步库）按指标推进，设计见 [sync-protocol.md](sync-protocol.md)。
 - 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
 - 自动化测试尚无 Playwright E2E、`cargo nextest`、`cargo deny` 与完整 CI 流水线。
 
@@ -197,7 +198,7 @@ Web SPA / CLI / 后续客户端
 - **Phase 4**：依赖后端 API 的配额管理、任务重放、用户/团队/审计 UI、共享/回收站、搜索、批量操作；Material 3 / Apple HIG 主题包；`upload-core` 抽离 workspace 包 + IndexedDB。
 - 验收：URL 刷新恢复、主题切换无闪烁、已有上传/下载/预览无回归、权限 UI 与 E2E 覆盖。
 
-### 阶段 10：变更流与增量同步协议
+### 阶段 10：变更流与增量同步协议（首期已完成）
 
 详细协议、数据表、API 示例与失败场景见 [sync-protocol.md](sync-protocol.md)。核心目标：以持久化变更列表作为同步真相，通知只做唤醒，支持所有客户端按游标高效增量同步并在日志增长时通过 checkpoint/compaction 保持性能。
 
@@ -260,7 +261,7 @@ Web SPA / CLI / 后续客户端
 | A. Web UI Phase 1 | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
 | B. 阶段 8 生产加固与可观测性 | 指标/追踪/限流/配额管理 API/CI/E2E | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
 | C. 阶段 7E pack 后端 | 预览 pack 与热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
-| D. 阶段 10 变更流与增量同步协议 | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、客户端同步状态机 | 现有元数据/上传写路径；建议越早接入业务事务越好 | Web 实时刷新、桌面/移动/WebDAV 等所有客户端增量同步与性能基础 |
+| D. 阶段 10 变更流与增量同步协议（首期已完成） | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、Web SSE 失效联动；后续客户端同步库/性能优化按指标推进 | 已交付后端与 Web SSE 联动 | 所有客户端增量同步与性能基础 |
 
 说明：Web UI Phase 1 与阶段 8、阶段 10 无强依赖，可按项目目标先后安排；建议避免同时进行大规模前端迁移与后端同步/观测改造，以降低回归风险。同步协议越早接入写路径，后续改造成本越低。
 

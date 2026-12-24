@@ -9,6 +9,7 @@ import {
   performDownload,
   requestDownload,
 } from "../api/workspace";
+import { connectSyncEvents } from "../api/sync";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
 import { FileThumbnail } from "./FileThumbnail";
@@ -64,6 +65,28 @@ export function Workspace() {
   const activeSpaceId = currentSpace?.id ?? "";
   const folderId = path.length > 0 ? path[path.length - 1].id : null;
   const canEdit = currentSpace ? editableRoles.has(currentSpace.role) : false;
+
+  useEffect(() => {
+    return connectSyncEvents({
+      onChange: (notice) => {
+        if (notice.spaceId) {
+          void queryClient.invalidateQueries({
+            queryKey: ["entries", notice.spaceId],
+          });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["entries"] });
+        }
+      },
+      onAccessChanged: () => {
+        void queryClient.invalidateQueries({ queryKey: ["spaces"] });
+        void queryClient.invalidateQueries({ queryKey: ["entries"] });
+      },
+      onResync: () => {
+        void queryClient.invalidateQueries({ queryKey: ["spaces"] });
+        void queryClient.invalidateQueries({ queryKey: ["entries"] });
+      },
+    });
+  }, [queryClient]);
 
   const entriesQuery = useQuery({
     queryKey: ["entries", activeSpaceId, folderId],

@@ -399,6 +399,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pull incremental changes after an opaque cursor. */
+        get: operations["getSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space_id}/entries": {
         parameters: {
             query?: never;
@@ -468,6 +485,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space_id}/sync/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return a consistent snapshot page and opaque cursor for a space. */
+        get: operations["getSyncSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space_id}/uploads": {
         parameters: {
             query?: never;
@@ -479,6 +513,27 @@ export interface paths {
         put?: never;
         /** Create an upload session and reserve quota for its declared size. */
         post: operations["createUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-Sent Events wake-up stream. Notifications contain only `spaceId` +
+         *     `seq` (or access/resync hints), never node metadata; clients pull changes
+         *     by cursor for correctness.
+         */
+        get: operations["streamSyncEvents"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1021,6 +1076,61 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        SyncChangeDto: {
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            operation: string;
+            payload?: null | components["schemas"]["SyncNodeStateDto"];
+            /** Format: int64 */
+            seq: number;
+        };
+        SyncChangesQuery: {
+            cursor?: string | null;
+            /** Format: int64 */
+            limit?: number | null;
+        };
+        SyncChangesResponse: {
+            changes: components["schemas"]["SyncChangeDto"][];
+            /** Format: int64 */
+            generation: number;
+            hasMore: boolean;
+            nextCursor: string;
+            /** Format: uuid */
+            spaceId: string;
+        };
+        SyncNodeStateDto: {
+            /** Format: uuid */
+            blobId?: string | null;
+            contentType?: string | null;
+            name: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: int64 */
+            sizeBytes?: number | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SyncSnapshotEntryDto: {
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            payload: components["schemas"]["SyncNodeStateDto"];
+        };
+        SyncSnapshotQuery: {
+            /** Format: int64 */
+            limit?: number | null;
+            pageToken?: string | null;
+        };
+        SyncSnapshotResponse: {
+            cursor: string;
+            entries: components["schemas"]["SyncSnapshotEntryDto"][];
+            /** Format: int64 */
+            generation: number;
+            nextPageToken?: string | null;
+            /** Format: uuid */
+            spaceId: string;
         };
         /** @description Basic service metadata used by clients and diagnostics. */
         SystemInfoResponse: {
@@ -2139,6 +2249,61 @@ export interface operations {
             };
         };
     };
+    getSyncChanges: {
+        parameters: {
+            query: {
+                /** @description Opaque cursor v1:<generation>:<seq> */
+                cursor: string;
+                /** @description Page size (1-1000) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Incremental changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChangesResponse"];
+                };
+            };
+            /** @description Invalid cursor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Space not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Cursor expired or generation changed; resync snapshot */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listSpaceEntries: {
         parameters: {
             query?: {
@@ -2332,6 +2497,61 @@ export interface operations {
             };
         };
     };
+    getSyncSnapshot: {
+        parameters: {
+            query?: {
+                /** @description Page size (1-1000) */
+                limit?: number;
+                /** @description Opaque snapshot page token */
+                pageToken?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Snapshot page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncSnapshotResponse"];
+                };
+            };
+            /** @description Invalid page token */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Space not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Snapshot generation changed; restart snapshot */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createUpload: {
         parameters: {
             query?: never;
@@ -2368,6 +2588,53 @@ export interface operations {
             };
             /** @description Name conflict or quota exceeded */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    streamSyncEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream of lightweight change hints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Database or sync hub unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
