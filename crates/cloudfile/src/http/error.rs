@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::{
     download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
-    preview::PreviewError, spaces::SpaceError, upload::UploadError,
+    preview::PreviewError, spaces::SpaceError, sync::SyncError, upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -259,6 +259,35 @@ impl From<PreviewError> for ApiError {
                 StatusCode::NOT_FOUND,
                 "preview_not_ready",
                 "preview is still being generated",
+            ),
+        }
+    }
+}
+
+impl From<SyncError> for ApiError {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Database(error) => {
+                tracing::error!(error = %error, "sync database operation failed");
+                Self::internal("internal server error")
+            }
+            SyncError::Metadata(error) => Self::from(error),
+            SyncError::Space(error) => Self::from(error),
+            SyncError::Validation(message) => Self::bad_request(message),
+            SyncError::InvalidCursor => Self::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_cursor",
+                "sync cursor is invalid",
+            ),
+            SyncError::InvalidPageToken => Self::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_page_token",
+                "snapshot page token is invalid",
+            ),
+            SyncError::ResetRequired => Self::new(
+                StatusCode::GONE,
+                "sync_reset_required",
+                "sync cursor expired or generation changed; restart from snapshot",
             ),
         }
     }

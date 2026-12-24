@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     quota,
+    sync::{self, SyncError, SyncMaintenanceSettings},
     task::{Task, TaskQueue, TaskStatus},
     upload::{self, UploadError},
 };
@@ -46,6 +47,7 @@ impl Default for WorkerConfig {
 pub enum WorkerError {
     Database(sqlx::Error),
     Upload(UploadError),
+    Sync(SyncError),
 }
 
 impl From<sqlx::Error> for WorkerError {
@@ -60,11 +62,18 @@ impl From<UploadError> for WorkerError {
     }
 }
 
+impl From<SyncError> for WorkerError {
+    fn from(error: SyncError) -> Self {
+        Self::Sync(error)
+    }
+}
+
 impl std::fmt::Display for WorkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(error) => write!(f, "worker database error: {error}"),
             Self::Upload(error) => write!(f, "worker lifecycle error: {error}"),
+            Self::Sync(error) => write!(f, "worker sync maintenance error: {error}"),
         }
     }
 }
@@ -90,6 +99,8 @@ pub enum TaskOutcome {
 pub struct SweepSummary {
     pub expired_uploads: usize,
     pub quota_drifts: usize,
+    pub sync_compacted_spaces: usize,
+    pub sync_pruned_changes: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,9 +155,20 @@ impl Worker {
                 "space quota counters were reconciled"
             );
         }
+        let sync_settings = SyncMaintenanceSettings::from_env();
+        let sync_summary = sync::run_maintenance(&self.pool, sync_settings).await?;
+        if sync_summary.compacted_spaces > 0 || sync_summary.pruned_changes > 0 {
+            tracing::info!(
+                compacted_spaces = sync_summary.compacted_spaces,
+                pruned_changes = sync_summary.pruned_changes,
+                "space sync change log maintenance completed"
+            );
+        }
         Ok(SweepSummary {
             expired_uploads,
             quota_drifts: drifts.len(),
+            sync_compacted_spaces: sync_summary.compacted_spaces,
+            sync_pruned_changes: sync_summary.pruned_changes,
         })
     }
 

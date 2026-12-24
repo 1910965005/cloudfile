@@ -10,7 +10,10 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::audit::{self, AuditEntry};
+use crate::{
+    audit::{self, AuditEntry},
+    sync::{self, SyncError},
+};
 
 #[derive(Debug)]
 pub enum SpaceError {
@@ -24,6 +27,26 @@ pub enum SpaceError {
 impl From<sqlx::Error> for SpaceError {
     fn from(error: sqlx::Error) -> Self {
         Self::Database(error)
+    }
+}
+
+impl From<SyncError> for SpaceError {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Database(error) => Self::Database(error),
+            SyncError::Metadata(error) => match error {
+                crate::metadata::MetadataError::Database(error) => Self::Database(error),
+                crate::metadata::MetadataError::Validation(message) => Self::Validation(message),
+                crate::metadata::MetadataError::NotFound => Self::NotFound,
+                crate::metadata::MetadataError::Forbidden => Self::Forbidden,
+                crate::metadata::MetadataError::Conflict(message) => Self::Conflict(message),
+            },
+            SyncError::Space(error) => error,
+            SyncError::Validation(message) => Self::Validation(message),
+            SyncError::InvalidCursor | SyncError::InvalidPageToken | SyncError::ResetRequired => {
+                Self::Validation("sync protocol error inside space transaction".to_owned())
+            }
+        }
     }
 }
 
@@ -517,6 +540,7 @@ pub async fn set_team_member_role(
     .execute(&mut *tx)
     .await?;
 
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("team.member_set")
@@ -580,6 +604,7 @@ pub async fn remove_team_member(
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("team.member_removed")
@@ -652,6 +677,7 @@ pub async fn create_team_space(
     .execute(&mut *tx)
     .await?;
 
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("space.created")
@@ -747,6 +773,7 @@ pub async fn set_space_member_role(
     .fetch_one(&mut *tx)
     .await?;
 
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("space.member_set")
@@ -825,6 +852,7 @@ pub async fn remove_space_member(
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("space.member_removed")

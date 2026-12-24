@@ -16,6 +16,10 @@ use crate::http::{
     ops::{DeadTaskDto, OpsSummaryResponse, TaskStatusCounts},
     preview::{PreviewStatusDto, PreviewStatusQuery},
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
+    sync::{
+        SyncChangeDto, SyncChangesQuery, SyncChangesResponse, SyncNodeStateDto,
+        SyncSnapshotEntryDto, SyncSnapshotQuery, SyncSnapshotResponse,
+    },
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
     upload::{
         CompleteUploadResponse, CreateUploadRequest, PresignContentRequest, PresignPartRequest,
@@ -86,6 +90,9 @@ use crate::http::{
         crate::http::ops::get_ops_summary,
         crate::http::preview::get_file_preview,
         crate::http::preview::get_file_preview_status,
+        crate::http::sync::get_sync_snapshot,
+        crate::http::sync::get_sync_changes,
+        crate::http::sync::stream_sync_events,
     ),
     components(schemas(
         HealthResponse,
@@ -132,6 +139,13 @@ use crate::http::{
         OpsSummaryResponse,
         PreviewStatusQuery,
         PreviewStatusDto,
+        SyncSnapshotQuery,
+        SyncChangesQuery,
+        SyncNodeStateDto,
+        SyncSnapshotEntryDto,
+        SyncSnapshotResponse,
+        SyncChangeDto,
+        SyncChangesResponse,
     ))
 )]
 pub struct ApiDoc;

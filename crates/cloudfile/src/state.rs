@@ -4,7 +4,9 @@ use cloudfile_storage::S3Storage;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{download::DownloadSettings, oidc::SharedOidcService, upload::UploadSettings};
+use crate::{
+    download::DownloadSettings, oidc::SharedOidcService, sync::SyncHub, upload::UploadSettings,
+};
 
 /// Shared, read-mostly application state.
 #[derive(Clone)]
@@ -15,6 +17,7 @@ pub struct AppState {
     oidc: Option<SharedOidcService>,
     upload: UploadSettings,
     download: DownloadSettings,
+    sync_hub: Option<SyncHub>,
 }
 
 impl fmt::Debug for AppState {
@@ -26,6 +29,7 @@ impl fmt::Debug for AppState {
             .field("oidc", &self.oidc.is_some())
             .field("upload", &self.upload)
             .field("download", &self.download)
+            .field("sync_hub", &self.sync_hub)
             .finish()
     }
 }
@@ -41,12 +45,14 @@ impl AppState {
             oidc: None,
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
+            sync_hub: None,
         }
     }
 
     /// Create a state backed by PostgreSQL and object storage. The instance
     /// identifier uses UUIDv7 as required by the architecture.
     pub fn with_dependencies(db: PgPool, storage: S3Storage) -> Self {
+        let sync_hub = Some(SyncHub::start(db.clone()));
         Self {
             instance_id: Uuid::now_v7(),
             db: Some(db),
@@ -54,12 +60,14 @@ impl AppState {
             oidc: None,
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
+            sync_hub,
         }
     }
 
     /// Create a state backed only by PostgreSQL. Readiness reports object
     /// storage as `not_configured`.
     pub fn with_db(db: PgPool) -> Self {
+        let sync_hub = Some(SyncHub::start(db.clone()));
         Self {
             instance_id: Uuid::now_v7(),
             db: Some(db),
@@ -67,6 +75,7 @@ impl AppState {
             oidc: None,
             upload: UploadSettings::from_env(),
             download: DownloadSettings::from_env(),
+            sync_hub,
         }
     }
 
@@ -110,6 +119,10 @@ impl AppState {
 
     pub fn storage(&self) -> Option<&S3Storage> {
         self.storage.as_ref()
+    }
+
+    pub fn sync_hub(&self) -> Option<&SyncHub> {
+        self.sync_hub.as_ref()
     }
 }
 

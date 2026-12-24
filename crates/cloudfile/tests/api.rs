@@ -149,4 +149,6 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["components"]["schemas"]["DownloadTicketDto"].is_object());
     assert!(spec["components"]["schemas"]["OpsSummaryResponse"].is_object());
     assert!(spec["components"]["schemas"]["PreviewStatusDto"].is_object());
+    assert!(spec["components"]["schemas"]["SyncSnapshotResponse"].is_object());
+    assert!(spec["components"]["schemas"]["SyncChangesResponse"].is_object());
 }

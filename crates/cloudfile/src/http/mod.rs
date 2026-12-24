@@ -6,6 +6,7 @@ pub mod ops;
 pub mod preview;
 pub mod session;
 pub mod spaces;
+pub mod sync;
 pub mod system;
 pub mod upload;
 
@@ -47,6 +48,15 @@ pub fn router(state: AppState) -> Router {
                 .delete(auth::deactivate_emergency),
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
+        .route(
+            "/api/v1/spaces/{space_id}/sync/snapshot",
+            get(sync::get_sync_snapshot),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/changes",
+            get(sync::get_sync_changes),
+        )
+        .route("/api/v1/sync/events", get(sync::stream_sync_events))
         .route("/api/v1/spaces", get(spaces::list_spaces))
         .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
         .route("/api/v1/teams", post(spaces::create_team))

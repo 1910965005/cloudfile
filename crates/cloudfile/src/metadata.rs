@@ -15,6 +15,7 @@ use crate::{
     preview::{self, PreviewError},
     quota,
     spaces::{self, SpaceRole},
+    sync::{self, SyncError},
     task::{self, NewTask},
 };
 
@@ -59,6 +60,26 @@ impl From<PreviewError> for MetadataError {
                 Self::Validation("preview is not supported for this file".to_owned())
             }
             PreviewError::NotReady => Self::Conflict("preview is not ready".to_owned()),
+        }
+    }
+}
+
+impl From<SyncError> for MetadataError {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Database(error) => Self::Database(error),
+            SyncError::Metadata(error) => error,
+            SyncError::Space(error) => match error {
+                spaces::SpaceError::Database(error) => Self::Database(error),
+                spaces::SpaceError::Validation(message) => Self::Validation(message),
+                spaces::SpaceError::NotFound => Self::NotFound,
+                spaces::SpaceError::Forbidden => Self::Forbidden,
+                spaces::SpaceError::Conflict(message) => Self::Conflict(message),
+            },
+            SyncError::Validation(message) => Self::Validation(message),
+            SyncError::InvalidCursor | SyncError::InvalidPageToken | SyncError::ResetRequired => {
+                Self::Validation("sync protocol error inside metadata transaction".to_owned())
+            }
         }
     }
 }
@@ -558,6 +579,7 @@ pub async fn create_folder(
     .await
     .map_err(map_write_error)?;
 
+    sync::append_folder_upsert(&mut tx, tenant_id, &folder).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("folder.created")
@@ -672,6 +694,7 @@ pub async fn rename_folder(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_write_error)?;
+    sync::append_folder_upsert(&mut tx, tenant_id, &folder).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("folder.renamed")
@@ -744,6 +767,7 @@ pub async fn move_folder(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_write_error)?;
+    sync::append_folder_upsert(&mut tx, tenant_id, &folder).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("folder.moved")
@@ -793,6 +817,7 @@ pub async fn delete_folder(
         .bind(folder_id)
         .execute(&mut *tx)
         .await?;
+    sync::append_folder_delete(&mut tx, tenant_id, space_id, folder_id).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("folder.deleted")
@@ -915,6 +940,7 @@ pub(crate) async fn create_file_in_transaction(
     .await
     .map_err(map_write_error)?;
 
+    sync::append_file_upsert(conn, tenant_id, &file).await?;
     audit::record(
         &mut *conn,
         &AuditEntry::new("file.created")
@@ -991,6 +1017,7 @@ pub async fn rename_file(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_write_error)?;
+    sync::append_file_upsert(&mut tx, tenant_id, &file).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("file.renamed")
@@ -1049,6 +1076,7 @@ pub async fn move_file(
     .fetch_one(&mut *tx)
     .await
     .map_err(map_write_error)?;
+    sync::append_file_upsert(&mut tx, tenant_id, &file).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("file.moved")
@@ -1080,6 +1108,7 @@ pub async fn delete_file(
         .bind(file_id)
         .execute(&mut *tx)
         .await?;
+    sync::append_file_delete(&mut tx, tenant_id, file.space_id, file_id).await?;
     quota::release_file_quota(&mut tx, tenant_id, file.space_id, file.size_bytes).await?;
     if let Some(blob_id) = file.blob_id {
         let still_referenced = sqlx::query_scalar::<_, bool>(
@@ -1212,6 +1241,7 @@ pub async fn set_grant(
     .execute(&mut *tx)
     .await?;
 
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("grant.set")
@@ -1261,6 +1291,7 @@ pub async fn remove_grant(
     if result.rows_affected() == 0 {
         return Err(MetadataError::NotFound);
     }
+    sync::notify_access_changed(&mut tx).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("grant.removed")

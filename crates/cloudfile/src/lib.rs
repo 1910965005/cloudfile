@@ -18,6 +18,7 @@ pub mod preview;
 pub mod quota;
 pub mod spaces;
 pub mod state;
+pub mod sync;
 pub mod task;
 pub mod upload;
 pub mod worker;
