@@ -1,12 +1,12 @@
-# cloudfile 决策记录（v0.6）
+# cloudfile 决策记录（v0.7）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.6 生效 |
+| 文档状态 | 随架构 v0.7 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.6](architecture.md) |
-| 规划文档 | [当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md) |
-| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7 与 v0.6 Web 界面/主题决策 W1-W8 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
+| 对应架构 | [架构设计 v0.7](architecture.md) |
+| 规划文档 | [当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md) |
+| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 v0.7 同步协议决策 S1-S6 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
 
 ## 决策总览
 
@@ -45,7 +45,7 @@
 | P4 | Worker 拆分 | 生命周期 Worker 保留 `cloudfile worker` 子命令；预览处理拆为独立 Worker 进程/镜像与受限子进程 |
 | P5 | 可观测性分步 | 阶段 7 前保持结构化日志与运维摘要，阶段 8 增加 Prometheus/OTel/限流/告警 |
 | P6 | 单存储实例 | 保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`，多后端/能力矩阵按需在后续阶段引入 |
-| P7 | 删除与回收站 | 当前逻辑删除后立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理并支持恢复 |
+| P7 | 删除与回收站 | 当前逻辑删除后立即清理无引用 blob；阶段 11 引入回收站时改为延迟清理并支持恢复 |
 | W1 | Web 路由方案 | 采用稳定 ID 目录路由 `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；视图/排序用查询参数 |
 | W2 | 应用壳与页面分区 | Nextcloud 式一站式应用壳；`/login`、`/files`、`/settings`、`/admin/*` 分离，角色驱动显示 |
 | W3 | 文件界面参考 | 视觉与空间感参考 Proton Drive，文件管理交互吸收 Microsoft OneDrive |
@@ -54,8 +54,14 @@
 | W6 | 权限与能力边界 | UI 按空间角色/平台管理员控制；未完成后端能力不展示假功能，预留导航与占位态 |
 | W7 | WebDAV 边界 | WebDAV 使用独立 `/dav/...` 协议入口与独立认证，路径在协议层解析到稳定 ID 并复用领域服务，不影响 SPA 路由 |
 | W8 | 预览实现收敛 | 阶段 7 首期使用独立预览 Worker + 纯 Rust `image` 库处理静态图片与单对象存储；pack/视频/PDF 与 libvips/ffmpeg/poppler 按后续指标引入 |
+| S1 | 持久化变更日志 | 空间级 `sync_change` + `space_sync_state`；业务变更同事务追加 upsert/delete 墓碑、行锁分配单调 seq、事务性 `pg_notify` |
+| S2 | 游标与快照协议 | 游标 opaque `v1:<generation>:<seq>`；快照+增量分页拉取；禁止 offset；过期/换代返回 `410 sync_reset_required` |
+| S3 | 通知只做唤醒 | PostgreSQL LISTEN/NOTIFY + SSE `/api/v1/sync/events` 仅推送 `spaceId/seq`/access 提示；通知丢失由重连/轮询补拉 |
+| S4 | Checkpoint/Compaction | 后台 `sync.compact_space` 将日志折叠为新一代快照、推进 generation/base_seq、清理旧代与过期日志；旧游标 410 重同步 |
+| S5 | 高性能策略 | 保留窗口、阈值触发、同节点折叠、分区/旧分区清理、快照分页/物化、紧凑 payload、通知合并与慢客户端背压按指标启用 |
+| S6 | 统一客户端同步 | snapshot → SSE hint → debounce pull → 本地事务应用+cursor；幂等、按需下载内容、权限变化刷新空间；Web 可只做 Query 失效 |
 
-> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8。
+> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8；v0.7 同步协议决策见 S1-S6。
 
 ---
 
@@ -804,7 +810,7 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 ### P7 删除语义与回收站
 
-- **结论**：当前 `delete_file` 为逻辑删除，立即释放配额并在无引用时清理 blob 对象；阶段 10 引入回收站时改为延迟清理（保留期后 purge）并支持恢复未过期文件。
+- **结论**：当前 `delete_file` 为逻辑删除，立即释放配额并在无引用时清理 blob 对象；阶段 11 引入回收站时改为延迟清理（保留期后 purge）并支持恢复未过期文件。
 - **理由**：先保证配额和对象不泄漏；恢复语义涉及任务取消/延迟、版本与配额占用策略，作为独立阶段设计。
 
 ---
@@ -852,6 +858,42 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 - **结论**：阶段 7 首期聚焦静态图片（JPEG/PNG/WebP/GIF）与单对象存储：独立 `cloudfile-preview` Worker 使用纯 Rust `image` 库（带大小/像素/分辨率限制、EXIF 方向处理与重编码剥离元数据），WebP lossless 优先/JPEG 回退；API 提供状态与内容端点并在上传/删除时联动任务。pack 后端、热缓存、视频首帧与 PDF 后续按指标引入 `ffmpeg`/`poppler`/`libvips`。
 - **理由**：纯 Rust 图像库可在现有容器与依赖条件下完成首期目标，无需额外系统媒体包；独立 Worker 隔离解码进程，后续可替换或扩展媒体后端而不影响 API。
+
+---
+
+## v0.7 变更流与增量同步决策（S1-S6）
+
+这些决策以阶段 0-7 首期交付为基线，定义所有客户端（Web/桌面/移动/CLI/未来 WebDAV）共用的增量同步基础设施。完整协议、数据模型、API、失败场景与阶段 10 实施拆分见 [sync-protocol.md](sync-protocol.md)。
+
+### S1 持久化变更日志与事务一致性
+
+- **结论**：新增 `space_sync_state` 与 `sync_change`。所有文件/文件夹写操作（创建、上传提交、重命名、移动、删除及未来恢复/复制/版本）必须在同一数据库事务中调用统一 `append_space_change`：通过 `space_sync_state` 行锁分配空间单调 `seq`、插入 `upsert`/`delete` 墓碑与紧凑 payload、执行事务性 `pg_notify`。事务回滚不产生事件/通知。
+- **理由**：持久化日志是同步真相，通知丢失可补拉；同事务保证不漏记、不记录幽灵事件；行锁分配序号保证同空间提交顺序与 seq 顺序一致，避免并发提交导致游标漏事件。payload 不存文件字节/预览，控制日志体积。
+
+### S2 游标与快照+增量协议
+
+- **结论**：游标对外不透明 `v1:<generation>:<seq>`，每空间独立；客户端先取一致快照（首期可 REPEATABLE READ 读取业务表与当前 seq；大规模用 `sync_snapshot_entry` 物化），再通过 `GET /spaces/{space_id}/changes?cursor=&limit=` 按 `(space_id, seq)` 无 offset 分页拉取。游标非法 400，权限失败 403/404，换代/过期/`seq < pruned_through_seq` 返回 `410 sync_reset_required`，客户端清空本地空间缓存并重新 snapshot。
+- **理由**：不透明游标允许未来升级格式；快照+增量让新设备快速初始化；禁止 offset 避免深分页性能退化；显式 410 比重置游标安全，避免本地缓存与 cursor 错位。
+
+### S3 通知只作唤醒：LISTEN/NOTIFY + SSE
+
+- **结论**：PostgreSQL `pg_notify`（事务提交后投递）广播到各 API 实例的 `LISTEN cloudfile_sync`，再通过 SSE `GET /api/v1/sync/events` 向经认证的客户端推送 `{spaceId, seq}` 或 `access_changed` 提示；不发送节点元数据/文件名/内容。支持心跳、断线重连、连接/队列限制与慢客户端断开；客户端重连/进入前台/定时轮询按 cursor 补拉兜底。首版优先 SSE，不引入 WebSocket。
+- **理由**：通知是可丢失、可重复的优化层，拉取才是正确性保证；SSE 基于 HTTP、代理友好、浏览器原生重连；多实例通过 PostgreSQL NOTIFY 天然广播，无需额外消息中间件。
+
+### S4 Checkpoint / Compaction 分代快照
+
+- **结论**：后台任务 `sync.compact_space` 在日志行数/最老时间超阈值时锁定空间状态，将当前状态折叠为新 generation 快照并推进 `base_seq`，原子切换 `generation/base_seq`，随后清理旧代日志/快照并推进 `pruned_through_seq`。首版旧 generation 游标统一返回 `410` 重新 snapshot，不长期维护双代；`sync.prune_changes` 按保留窗口清理旧日志。
+- **理由**：将“主视图 + 增量日志”定期合并进新快照可控制日志规模、保持增量查询延迟并简化客户端状态；旧游标显式 410 保证正确性。多代并存/宽限窗口复杂度高，待指标证明需要后再引入。
+
+### S5 高性能与容量治理
+
+- **结论**：保留窗口可配置（默认 30 天）；compaction 阈值可配置；payload 紧凑且排除文件字节/预览/配额/审计；拉取批量上限与索引范围扫描；后续按指标启用同节点变更折叠（允许 seq 不连续）、按空间/时间分区与 `DROP PARTITION` 清理、快照分页缓存/物化、客户端 debounce 拉取与通知合并、慢客户端背压与连接限制；监控日志量、最老时间、compaction 耗时、410 次数、SSE 连接/延迟与 pull 耗时。
+- **理由**：不同规模下瓶颈不同，先保证协议正确与简单保留策略，再以真实指标驱动复杂优化，避免过度设计。
+
+### S6 统一客户端同步状态机
+
+- **结论**：所有客户端遵循同一状态机：`/spaces` → 未初始化空间 snapshot + cursor → 建立 SSE → 通知/重连/前台/轮询触发按 cursor 拉取 → 本地事务应用 upsert/delete 并推进 cursor → 410 清空空间缓存并重新 snapshot；权限变化刷新 `/spaces` 并清理无权空间。客户端 `seq <= cursor` 幂等跳过；重命名/移动不重新下载内容，仅新增/内容变化按需下载。Web 可只消费通知做 TanStack Query 缓存失效；桌面/移动端复用同一协议与本地存储。
+- **理由**：统一协议避免各端重复实现与语义漂移；本地事务保证“变更+cursor”原子；JSON 元数据增量同步 + 内容按需下载实现高性能同步，而不是每次全量扫描或重传文件。
 
 ---
 

@@ -1,12 +1,12 @@
-# cloudfile 架构设计（v0.6）
+# cloudfile 架构设计（v0.7）
 
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 当前有效规划基线 |
-| 架构版本 | v0.6 |
+| 架构版本 | v0.7 |
 | 日期 | 2026-12-24 |
-| 上一版本 | v0.5 |
-| 关联文档 | [决策记录](decisions.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[项目说明](../README.md) |
+| 上一版本 | v0.6 |
+| 关联文档 | [决策记录](decisions.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](../README.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
 ## 版本记录
@@ -19,8 +19,9 @@
 | v0.4 | 2026-12-24 | 确定技术选型：Rust 后端（Axum/Tokio/SQLx/aws-sdk-s3）、自建 PostgreSQL 任务表、utoipa 生成 OpenAPI 契约、React + TypeScript SPA、Rust Worker/CLI、后续 Tauri 2 桌面端及配套工程规范 |
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
 | v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
+| v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
 
-历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
+历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 
 ## 1. 背景与目标
 
@@ -438,6 +439,7 @@
 - 缩略图任务：生成、重建、失效清理、pack 封口与孤儿 pack 回收。
 - 追加会话任务：后续能力启用时，清理超时未封口的 append session 并中止对应分片。
 - 配额对账：修复异常预占与结算记录。
+- 变更流压缩：`sync.compact_space` 将旧日志折叠进新一代快照并推进 generation/base_seq；`sync.prune_changes` 按保留窗口清理过期日志与旧代快照（阶段 10）。
 - 后续：内容扫描、版本清理等。
 
 ### 9.3 不一致处理
@@ -532,7 +534,7 @@
 - 指标覆盖上传成功率、失败原因、活跃会话数、分片失败率、过期会话数、孤儿对象数、任务积压和任务延迟、缩略图生成成功率、缩略图/pack 数量与容量、预览缓存命中率、存储用量。
 - 对配额异常、任务持续失败、对象校验失败、缩略图 pack 孤儿增长和对象存储错误设置告警。
 
-### 12.4 演进路线（v0.6 更新）
+### 12.4 演进路线（v0.7 更新）
 
 1. **阶段 0：架构与契约** — 已交付
    工程骨架、Compose 开发环境、OpenAPI 生成与漂移检查、任务表、RustFS 兼容性测试。
@@ -552,16 +554,18 @@
    独立预览 Worker、`PreviewStore` 抽象、单对象后端、预览权限 API、上传异步触发与派生资产清理；pack 后端与热缓存延后。
 9. **阶段 8：生产加固与可观测性**
    Prometheus/OTel、请求追踪、限流与并发保护、配额管理 API、备份恢复、`cargo nextest`/`cargo deny`/Playwright E2E/CI。
-10. **阶段 9：Web SPA 完善与 upload-core 包化**
+10. **阶段 9：Web 界面全面优化与 upload-core 包化**
     按 `docs/web-ui-guide.md` 实施 Nextcloud 式应用壳、稳定 ID 路由、Proton Drive 视觉 + OneDrive 文件交互、Windows Fluent 默认主题与模块化主题系统；抽离 upload-core 独立包与 IndexedDB 持久化，逐步补充设置/管理后台/团队/授权/Token/配额/审计界面。
-11. **阶段 10：协作与文件生命周期**
+11. **阶段 10：变更流与增量同步协议**
+    持久化 `sync_change` + `space_sync_state`、事务内序号与 `pg_notify`、快照+增量拉取 API、opaque 游标 `v1:<generation>:<seq>`、PostgreSQL LISTEN/NOTIFY + SSE 通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机。详细设计见 `docs/sync-protocol.md`。
+12. **阶段 11：协作与文件生命周期**
     回收站（延迟清理/恢复）、文件版本、复制、公开分享链接与协作 UI；跨租户共享按专项评估。
-12. **阶段 11：高级传输与内容服务**
+13. **阶段 12：高级传输与内容服务**
     未知大小流式上传上限、字节级断点续传/tus、持续追加会话、内容扫描、去重扩展位、Office 预览独立转换 Worker。
-13. **阶段 12：客户端与生态**
-    Rust CLI、OpenAPI SDK、Tauri 2 桌面端（复用 SPA 与 upload-core）、移动端 PWA 评估。
+14. **阶段 13：客户端与生态**
+    Rust CLI、OpenAPI SDK、Tauri 2 桌面端（复用 SPA 与 upload-core 及统一同步协议）、移动端 PWA 评估。
 
-第一版功能闭环（上传、下载、元数据、基础权限）已在阶段 1-4 完成；阶段 5-6 完成 Web 与生命周期基线；阶段 7 起按照 `docs/roadmap.md` 中的任务拆分和验收标准推进。
+第一版功能闭环（上传、下载、元数据、基础权限）已在阶段 1-4 完成；阶段 5-6 完成 Web 与生命周期基线；阶段 7 起按照 `docs/roadmap.md` 中的任务拆分和验收标准推进；阶段 10 为所有客户端增量同步的统一基础设施。
 
 ## 13. 已定决策与遗留事项
 
@@ -632,10 +636,11 @@
 ## 15. 文档维护
 
 - 每次架构策略形成新结论时提升架构版本号，并更新文首版本记录。
-- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`。
+- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7`。
 - 决策原因、方案对比和参考资料维护在 [决策记录](decisions.md)。
 - 当前实现基线、阶段任务拆分与验收标准维护在 [当前状态与任务规划](roadmap.md)。
 - Web 信息架构、路由、文件界面、主题系统与开发规范维护在 [Web 界面需求与开发指南](web-ui-guide.md)。
+- 变更流、游标、快照/compaction、SSE 通知与客户端同步协议维护在 [变更流与增量同步协议](sync-protocol.md)。
 - 接口细节、数据表结构、部署手册和运维手册分别归档，避免本文档膨胀为实现说明书。
 
 ## 16. v0.5 当前实现基线与规划摘要
@@ -689,4 +694,49 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 - 权限驱动 UI：viewer 只读；editor/admin/owner 具备相应写权限；管理后台仅平台管理员可见并可访问；浏览器不保存 OIDC token，继续使用 HttpOnly 会话 Cookie 与后端 PKCE。
 - 详细需求、组件约定、目录结构、测试门禁与 Web 分阶段实施清单见 [Web 界面需求与开发指南](web-ui-guide.md)。
 
-当前实现基线：阶段 0-7 首期已交付（标签 `stage7-preview`），阶段 8 与 Web 界面 Phase 1 为下一步候选，按项目负责人决定排序推进。
+当前实现基线：阶段 0-7 首期已交付（标签 `stage7-preview`），阶段 8、Web 界面 Phase 1 与阶段 10 变更流/同步协议为下一步候选，按项目负责人决定排序推进。
+
+## 18. 变更流与增量同步架构（v0.7）
+
+### 18.1 目标与定位
+
+为 Web、桌面端、移动端、CLI 及未来 WebDAV 等所有客户端提供统一增量同步能力：**持久化变更列表是真相，推送通知只是低延迟唤醒**。同步协议独立于传输客户端，所有客户端复用同一游标语义与 OpenAPI 类型。
+
+### 18.2 核心数据与事务
+
+- `space_sync_state(space_id, generation, base_seq, last_seq, pruned_through_seq, snapshot_ready_at, updated_at)` 维护空间级同步代数与进度。
+- `sync_change(space_id, seq, generation, tenant_id, node_type, node_id, operation, payload, created_at)` 为 append-only 变更日志；`operation` 为 `upsert` 或 `delete`（墓碑）；payload 为紧凑节点元数据，不包含文件字节/预览内容。
+- 文件/文件夹创建、重命名、移动、删除、上传提交等写操作必须在**同一事务**调用统一 `append_space_change`：更新 `space_sync_state.last_seq` 行锁分配序号、插入 `sync_change`、执行事务性 `pg_notify('cloudfile_sync', {spaceId, seq})`。行锁保证同空间提交顺序与 seq 顺序一致，避免游标漏事件；事务回滚不产生变更或通知。
+- 权限/空间成员变化通过独立 access 提示 + 刷新 `/spaces` 处理；未来共享给非成员的授权视图需独立用户/授权同步流，禁止向无权空间泄露元数据。
+
+### 18.3 游标、快照与拉取
+
+- 游标 opaque：`v1:<generation>:<seq>`，按空间独立保存。
+- 新客户端先取一致快照（首期可在 REPEATABLE READ 中读取业务表与 `last_seq`；大规模时使用 `sync_snapshot_entry` 物化投影），得到 snapshot cursor；之后通过 `GET /api/v1/spaces/{space_id}/changes?cursor=&limit=` 按 `(space_id, seq)` 无 offset 分页增量拉取。
+- 游标 generation 不匹配、`seq < pruned_through_seq` 或日志已过期时返回 `410 sync_reset_required`，客户端清空本地空间缓存并重新 snapshot。
+
+### 18.4 通知通道
+
+- 推荐 SSE `GET /api/v1/sync/events` 推送 `{spaceId, seq}` 或 access 变化提示，不携带节点内容/文件名。
+- 每个 API 实例通过 PostgreSQL `LISTEN cloudfile_sync` 接收 `NOTIFY` 并转发本机订阅者；多实例天然广播，监听断开自动重连。
+- 心跳、断线退避重连、连接/队列限制与慢客户端断开；通知丢失/断线由重连/前台恢复/定时轮询按 cursor 补拉兜底。
+
+### 18.5 Checkpoint / Compaction
+
+- 后台任务 `sync.compact_space` 在日志行数/最老时间超阈值时：锁定空间状态，将当前状态折叠生成 `generation + 1` 快照（`base_seq = S`），原子切换 `generation/base_seq`，清理旧代日志/快照并推进 `pruned_through_seq`。
+- 首版采用简化正确策略：旧 generation 游标统一返回 `410` 重同步；不长期维护双代（可按指标后续增加宽限窗口）。
+- 保留窗口（如默认 30 天）由 `sync.prune_changes` 清理；进一步优化包括同节点变更折叠、分区表/旧分区清理、快照分页缓存、通知合并、客户端 debounce 拉取与本地事务批量应用。
+
+### 18.6 客户端统一状态机
+
+```text
+/spaces → 未初始化空间 snapshot + cursor → 建立 SSE
+  → 通知/重连/前台/兜底轮询 → 按 cursor 拉取 changes
+  → 本地事务应用 upsert/delete + 更新 cursor → hasMore 继续
+  → 410 → 清空本地空间缓存 → 重新 snapshot
+  → access_changed → 刷新 /spaces 并清理失去权限空间
+```
+
+- 重命名/移动只更新元数据，不重新下载文件内容；文件内容只对新增/内容变化按需下载。
+- Web SPA 可复用通知做 TanStack Query 缓存失效；桌面/移动端使用同一协议与本地存储（SQLite/IndexedDB）实现增量镜像。
+- 完整协议、数据表、配置建议、失败场景与 10A-10E 实施验收见 [变更流与增量同步协议](sync-protocol.md)。

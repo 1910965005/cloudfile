@@ -1,14 +1,15 @@
-# cloudfile 当前状态与任务规划（v0.6）
+# cloudfile 当前状态与任务规划（v0.7）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.6 规划基线，随架构 v0.6 生效 |
+| 文档状态 | v0.7 规划基线，随架构 v0.7 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.6](architecture.md) |
-| 对应决策 | [决策记录 v0.6](decisions.md) |
+| 对应架构 | [架构设计 v0.7](architecture.md) |
+| 对应决策 | [决策记录 v0.7](decisions.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
+| 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
 | 已交付基线 | `main` / 标签 `stage7-preview`（阶段 7 预览首期已交付） |
-| 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-12 与 Web 界面优化的任务规划与验收标准 |
+| 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
 
 ## 1. 当前状态总览
 
@@ -49,6 +50,7 @@
 - 可观测性目前以结构化 `tracing` 日志与管理员摘要 API 为主，尚无 Prometheus 指标端点、OpenTelemetry 导出、限流与告警接入。
 - 删除文件当前会立即释放配额并在无引用时标记 blob 删除、排队清理对象；尚未引入回收站或延迟删除保留期。
 - 对象存储当前为单配置 bucket + 可选公开签名 endpoint；尚无数据库中的多后端/能力矩阵表。
+- 尚未实现变更流/游标同步/SSE 通知/日志 compaction；项目已决定将其作为阶段 10 的统一客户端同步基础设施，设计见 [sync-protocol.md](sync-protocol.md)。
 - 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
 - 自动化测试尚无 Playwright E2E、`cargo nextest`、`cargo deny` 与完整 CI 流水线。
 
@@ -62,7 +64,7 @@
 | P4 | Worker 拆分策略 | 生命周期 Worker 继续以 `cloudfile worker` 子命令提供；预览处理必须拆为独立预览 Worker 进程/镜像与受限子进程，不与 API/生命周期 Worker 共享解码进程 |
 | P5 | 可观测性分步落地 | 阶段 7 保持结构化日志与操作摘要；阶段 8 增加 Prometheus 指标、OTel 导出、request ID 贯穿与限流/告警 |
 | P6 | 存储后端保持单实例 | 当前保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`；多存储后端与能力矩阵在需要时引入 `storage_backend` 表和选择策略，不在阶段 7 提前泛化 |
-| P7 | 删除语义与回收站 | 当前删除为逻辑删除并立即清理无引用 blob；阶段 10 引入回收站时改为延迟清理（保留期后 purge），并允许恢复未过期文件 |
+| P7 | 删除语义与回收站 | 当前删除为逻辑删除并立即清理无引用 blob；阶段 11 引入回收站时改为延迟清理（保留期后 purge），并允许恢复未过期文件 |
 
 ### 2.1 v0.6 Web 界面与主题决策（W1-W8）
 
@@ -77,7 +79,18 @@
 | W7 | WebDAV | 独立 `/dav/...` 协议入口与认证；按路径解析到稳定 ID 并复用领域服务，不影响 SPA 路由 |
 | W8 | 预览收敛 | 首期独立 Worker + 纯 Rust `image` 库 + 单对象存储；pack、热缓存、视频/PDF 与 libvips/ffmpeg/poppler 按指标后续引入 |
 
-## 3. 目标架构调整（v0.6 更新）
+### 2.2 v0.7 变更流与增量同步决策（S1-S6）
+
+| 编号 | 决策 | 结论 |
+| --- | --- | --- |
+| S1 | 持久化变更日志 | `space_sync_state` + `sync_change`；所有节点写操作同事务追加 upsert/delete 墓碑、行锁分配空间单调 seq、事务性 `pg_notify`；payload 紧凑不含字节/预览 |
+| S2 | 游标与快照协议 | opaque 游标 `v1:<generation>:<seq>`；snapshot + changes 游标分页（无 offset）；非法 400，过期/换代 `410 sync_reset_required` |
+| S3 | 通知只作唤醒 | PostgreSQL LISTEN/NOTIFY + SSE `/api/v1/sync/events` 仅推 `spaceId/seq`/access 提示；心跳/重连/慢客户端背压；丢失由轮询/重连补拉 |
+| S4 | Checkpoint/Compaction | 后台 `sync.compact_space` 折叠日志为新一代快照，推进 generation/base_seq，清理旧代与过期日志；首版旧游标统一 410 重同步；`sync.prune_changes` 按窗口清理 |
+| S5 | 高性能治理 | 可配置保留窗口/阈值；后续按指标启用同节点折叠、分区/旧分区清理、快照物化/分页缓存、通知合并、客户端 debounce、监控指标 |
+| S6 | 统一客户端同步 | snapshot → SSE hint → debounce pull → 本地事务应用+cursor；幂等；重命名/移动不重新下载内容；权限变化刷新 `/spaces`；Web 可只做 Query 缓存失效 |
+
+## 3. 目标架构调整（v0.7 更新）
 
 ### 3.1 进程与部署形态
 
@@ -108,6 +121,31 @@ Web SPA / CLI / 后续客户端
 - 迁移前向兼容；新增预览能力使用独立迁移（预计 `0005_preview_assets.sql`），不破坏已有上传/下载/配额表。
 - 新任务类型遵循现有 `task` 表：`preview.generate`、`preview.cleanup`、后续 `preview.pack.seal`，均需幂等键、重试退避与死信日志。
 - 审计事件覆盖预览生成完成/失败/清理，以及阶段 8 后的配额管理、限流拒绝等关键动作。
+
+### 3.4 变更流与增量同步目标（v0.7）
+
+```text
+业务写操作事务
+  ├── 更新 file/folder/upload 等状态
+  ├── append_space_change（行锁 last_seq++、插入 sync_change）
+  └── pg_notify 提示（提交后投递）
+             │
+             ▼
+     API 实例 LISTEN cloudfile_sync
+             │
+     SSE /sync/events（仅 spaceId/seq 唤醒）
+             │
+             ▼
+客户端按 cursor 拉取 /spaces/{id}/changes
+  → 本地事务应用 upsert/delete + 保存 cursor
+  → 410 cursor_reset_required 时重新 snapshot
+
+后台 compaction:
+  日志过大/过久 → 生成 generation+1 快照 → 推进 base_seq → 清理旧日志/旧快照
+```
+
+- 数据表与协议细节见 [sync-protocol.md](sync-protocol.md)。
+- 通知只是优化提示，客户端最终一致依赖持久化变更列表与游标；checkpoint/compaction 控制日志规模与长期性能。
 
 ## 4. 分阶段任务规划
 
@@ -141,7 +179,7 @@ Web SPA / CLI / 后续客户端
 
 **阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。首期验收已通过；7E 仍待指标验证。
 
-### 阶段 8：生产加固与可观测性（当前下一阶段）
+### 阶段 8：生产加固与可观测性（候选下一阶段）
 
 - 增加 Prometheus 指标端点与关键指标：上传成功率/失败原因、活跃与过期会话、任务队列积压/死信、配额漂移、预览生成成功率与耗时、存储错误。
 - 接入 OpenTelemetry OTLP（按部署可选）与贯穿 API→任务→Worker→存储的 request/task ID。
@@ -159,22 +197,49 @@ Web SPA / CLI / 后续客户端
 - **Phase 4**：依赖后端 API 的配额管理、任务重放、用户/团队/审计 UI、共享/回收站、搜索、批量操作；Material 3 / Apple HIG 主题包；`upload-core` 抽离 workspace 包 + IndexedDB。
 - 验收：URL 刷新恢复、主题切换无闪烁、已有上传/下载/预览无回归、权限 UI 与 E2E 覆盖。
 
-### 阶段 10：协作与文件生命周期
+### 阶段 10：变更流与增量同步协议
+
+详细协议、数据表、API 示例与失败场景见 [sync-protocol.md](sync-protocol.md)。核心目标：以持久化变更列表作为同步真相，通知只做唤醒，支持所有客户端按游标高效增量同步并在日志增长时通过 checkpoint/compaction 保持性能。
+
+- **10A 数据模型与写路径接入**
+  - 迁移 `space_sync_state`、`sync_change`（以及大规模可选 `sync_snapshot_entry`）。
+  - 统一 `append_space_change`：同事务行锁分配空间单调 seq、插入 upsert/delete 墓碑与紧凑 payload、事务性 `pg_notify`。
+  - 接入文件/文件夹创建、上传提交、重命名、移动、删除等所有写操作；权限/空间成员变化独立 access 提示。
+  - 测试：事务回滚不产生事件、同空间并发提交顺序与 seq 一致、墓碑、payload 正确性。
+- **10B 快照与增量拉取 API**
+  - `GET /api/v1/spaces/{space_id}/sync/snapshot`（一致快照、分页、游标）。
+  - `GET /api/v1/spaces/{space_id}/changes?cursor=&limit=`（opaque `v1:<generation>:<seq>`、无 offset 分页、`hasMore`）。
+  - 错误语义：`400 invalid_cursor`、`410 sync_reset_required`、权限 403/404；OpenAPI 契约与生成类型。
+  - 测试：快照+增量无重复无遗漏、分页、过期游标、权限隔离。
+- **10C 通知通道**
+  - PostgreSQL `LISTEN cloudfile_sync` 多实例广播 + SSE `GET /api/v1/sync/events`（仅 `spaceId/seq` 或 `access_changed` 提示，不携带元数据）。
+  - 心跳、断线重连、连接/队列限制、慢客户端断开与重连补拉、权限过滤；无 SSE 客户端支持定时轮询兜底。
+- **10D Checkpoint / Compaction 与清理**
+  - 后台任务 `sync.compact_space`（触发阈值可配置）生成新一代快照/推进 `generation/base_seq`、清理旧代日志/快照并推进 `pruned_through_seq`；首版旧游标统一 410 重同步。
+  - `sync.prune_changes` 按保留窗口（默认 30 天）清理过期日志/旧代快照。
+  - 后续按指标启用同节点变更折叠、分区表/旧分区清理、快照物化/分页缓存、通知合并与客户端 debounce、慢客户端背压。
+- **10E 统一客户端同步与 Web 集成**
+  - 统一同步状态机与类型：snapshot → SSE hint → debounce pull → 本地事务应用 upsert/delete+cursor → 410 重同步；权限变化刷新 `/spaces`。
+  - Web 端接入通知做 TanStack Query 缓存失效/目录实时刷新；桌面/移动端同步库按同一协议实现（SQLite/IndexedDB）。
+  - 测试：漏通知补拉、断线重连、游标过期重同步、本地幂等、权限撤销清理；监控日志量/最老时间/compaction 耗时/410 次数/SSE 连接/延迟。
+- 验收：所有写路径原子记录变更；并发提交不漏事件；快照+增量正确；compaction 后旧游标 410 并可恢复；通知丢失仍最终收敛；性能与监控指标可观测。
+
+### 阶段 11：协作与文件生命周期
 
 - 回收站：将删除流程改为延迟清理（保留期后 `file.purge`），支持恢复未过期文件；配额与清理任务一致。
 - 文件版本、复制、公开分享链接与更完整协作权限 UI（跨租户共享按后续专项评估）。
 - 验收：删除/恢复/过期清理闭环，配额正确，审计完整。
 
-### 阶段 11：高级传输与内容服务
+### 阶段 12：高级传输与内容服务
 
 - 未知大小代理上传（带 `max_bytes` 上限与流式限额）、字节级断点续传/`tus` 评估、持续追加会话 O7。
 - 内容安全扫描钩子、可选内容指纹/去重（BLAKE3 扩展位）、Office 文档预览独立转换 Worker。
 - 验收：每项能力有明确上限、配额/TTL/清理策略与独立开关。
 
-### 阶段 12：客户端与生态
+### 阶段 13：客户端与生态
 
-- Rust CLI（基于 OpenAPI 契约与 API Token）、OpenAPI SDK 发布策略、Tauri 2 桌面端（复用 SPA 与 upload-core）、移动端 PWA 评估。
-- 验收：核心 API 契约兼容，CLI/桌面端完成上传、下载、续传与预览基础流程。
+- Rust CLI（基于 OpenAPI 契约与 API Token）、OpenAPI SDK 发布策略、Tauri 2 桌面端（复用 SPA、upload-core 与统一同步协议）、移动端 PWA 评估。
+- 验收：核心 API 契约兼容，CLI/桌面端完成上传、下载、续传、预览与增量同步基础流程。
 
 ## 5. 近期执行计划与下一步候选
 
@@ -195,8 +260,9 @@ Web SPA / CLI / 后续客户端
 | A. Web UI Phase 1 | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
 | B. 阶段 8 生产加固与可观测性 | 指标/追踪/限流/配额管理 API/CI/E2E | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
 | C. 阶段 7E pack 后端 | 预览 pack 与热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
+| D. 阶段 10 变更流与增量同步协议 | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、客户端同步状态机 | 现有元数据/上传写路径；建议越早接入业务事务越好 | Web 实时刷新、桌面/移动/WebDAV 等所有客户端增量同步与性能基础 |
 
-说明：Web UI Phase 1 与阶段 8 无强依赖，可按项目目标先后安排；建议避免同时进行大规模前端迁移与后端观测改造，以降低回归风险。
+说明：Web UI Phase 1 与阶段 8、阶段 10 无强依赖，可按项目目标先后安排；建议避免同时进行大规模前端迁移与后端同步/观测改造，以降低回归风险。同步协议越早接入写路径，后续改造成本越低。
 
 ### 阶段 8 近期迭代清单（下一阶段起点）
 
@@ -225,3 +291,5 @@ Web SPA / CLI / 后续客户端
 - **回收站与保留策略**：回收站需要在引入时调整删除清理时序，当前立即清理语义不能直接支持恢复。
 - **测试耗时**：全量 Rust 测试当前耗时较长，阶段 8 引入 nextest/CI 后需拆分快慢测试。
 - **观察指标**：限流与告警阈值需结合部署规模压测确定，不提前写死生产参数。
+- **同步日志膨胀与 compaction**：必须接入日志保留/阈值 compaction 与监控；客户端离线超窗口需通过 410 重新 snapshot，接受这一明确语义。
+- **通知多实例与背压**：SSE/PG LISTEN 连接断开、慢客户端或通知风暴不能影响 API 主路径；通知仅作提示，客户端必须实现重连/轮询补拉。
