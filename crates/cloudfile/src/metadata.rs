@@ -152,7 +152,7 @@ impl GranteeType {
     }
 }
 
-fn validate_name(value: &str) -> Result<String, MetadataError> {
+pub(crate) fn validate_name(value: &str) -> Result<String, MetadataError> {
     if value.is_empty() {
         return Err(MetadataError::Validation(
             "name must not be empty".to_owned(),
@@ -208,7 +208,7 @@ async fn active_actor_tenant(
 
 /// Lock the space row and authorize creating under the root (space
 /// membership) or inside a folder (membership or an inherited node grant).
-async fn lock_space_for_create(
+pub(crate) async fn lock_space_for_create(
     conn: &mut PgConnection,
     actor_id: Uuid,
     space_id: Uuid,
@@ -285,7 +285,7 @@ async fn parent_exists(
 }
 
 /// Check folder/file name collisions within the same parent.
-async fn name_taken(
+pub(crate) async fn name_taken(
     conn: &mut PgConnection,
     space_id: Uuid,
     parent_id: Option<Uuid>,
@@ -785,11 +785,41 @@ pub async fn delete_folder(
 }
 
 /// Register a logical file. A non-zero file must reference a committed blob
-/// from the same tenant with a matching size; the upload pipeline will use
-/// this entry point at commit time.
+/// from the same tenant with a matching size; the upload pipeline uses the
+/// transaction-friendly helper below at commit time.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_file(
     pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+    content_type: Option<&str>,
+    size_bytes: i64,
+    blob_id: Option<Uuid>,
+) -> Result<File, MetadataError> {
+    let mut tx = pool.begin().await?;
+    let file = create_file_in_transaction(
+        &mut tx,
+        actor_id,
+        space_id,
+        parent_id,
+        name,
+        content_type,
+        size_bytes,
+        blob_id,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(file)
+}
+
+/// Create logical file metadata using an existing connection/transaction.
+/// Authorization, blob ownership, name collisions and audit are all checked
+/// against the caller's transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create_file_in_transaction(
+    conn: &mut PgConnection,
     actor_id: Uuid,
     space_id: Uuid,
     parent_id: Option<Uuid>,
@@ -817,14 +847,13 @@ pub async fn create_file(
         ));
     }
 
-    let mut tx = pool.begin().await?;
-    let tenant_id = lock_space_for_create(&mut tx, actor_id, space_id, parent_id).await?;
+    let tenant_id = lock_space_for_create(conn, actor_id, space_id, parent_id).await?;
     if let Some(blob_id) = blob_id {
         let blob = sqlx::query_as::<_, (Uuid, i64, String, Option<Uuid>)>(
             "SELECT tenant_id, size_bytes, status, created_by FROM blob WHERE id = $1",
         )
         .bind(blob_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(MetadataError::NotFound)?;
         // A blob can only be attached by its uploading actor in the same
@@ -838,7 +867,7 @@ pub async fn create_file(
             ));
         }
     }
-    if name_taken(&mut tx, space_id, parent_id, &name, None, None).await? {
+    if name_taken(conn, space_id, parent_id, &name, None, None).await? {
         return Err(MetadataError::Conflict(
             "a folder or file with that name already exists here".to_owned(),
         ));
@@ -861,12 +890,12 @@ pub async fn create_file(
     .bind(content_type)
     .bind(blob_id)
     .bind(actor_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await
     .map_err(map_write_error)?;
 
     audit::record(
-        &mut tx,
+        &mut *conn,
         &AuditEntry::new("file.created")
             .tenant(tenant_id)
             .actor(actor_id)
@@ -879,7 +908,6 @@ pub async fn create_file(
             })),
     )
     .await?;
-    tx.commit().await?;
     Ok(file)
 }
 

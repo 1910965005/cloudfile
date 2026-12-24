@@ -4,7 +4,7 @@ use cloudfile_storage::S3Storage;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::oidc::SharedOidcService;
+use crate::{oidc::SharedOidcService, upload::UploadSettings};
 
 /// Shared, read-mostly application state.
 #[derive(Clone)]
@@ -13,6 +13,7 @@ pub struct AppState {
     db: Option<PgPool>,
     storage: Option<S3Storage>,
     oidc: Option<SharedOidcService>,
+    upload: UploadSettings,
 }
 
 impl fmt::Debug for AppState {
@@ -22,6 +23,7 @@ impl fmt::Debug for AppState {
             .field("db", &self.db.is_some())
             .field("storage", &self.storage.is_some())
             .field("oidc", &self.oidc.is_some())
+            .field("upload", &self.upload)
             .finish()
     }
 }
@@ -35,6 +37,7 @@ impl AppState {
             db: None,
             storage: None,
             oidc: None,
+            upload: UploadSettings::from_env(),
         }
     }
 
@@ -46,6 +49,7 @@ impl AppState {
             db: Some(db),
             storage: Some(storage),
             oidc: None,
+            upload: UploadSettings::from_env(),
         }
     }
 
@@ -57,6 +61,7 @@ impl AppState {
             db: Some(db),
             storage: None,
             oidc: None,
+            upload: UploadSettings::from_env(),
         }
     }
 
@@ -64,6 +69,16 @@ impl AppState {
     pub fn with_oidc(mut self, oidc: Option<SharedOidcService>) -> Self {
         self.oidc = oidc;
         self
+    }
+
+    /// Override upload policy values (used by integration tests).
+    pub fn with_upload_settings(mut self, upload: UploadSettings) -> Self {
+        self.upload = upload;
+        self
+    }
+
+    pub fn upload_settings(&self) -> UploadSettings {
+        self.upload
     }
 
     pub fn oidc(&self) -> Option<&SharedOidcService> {

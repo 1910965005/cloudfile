@@ -4,6 +4,7 @@ pub mod metadata;
 pub mod session;
 pub mod spaces;
 pub mod system;
+pub mod upload;
 
 use axum::{
     Router,
@@ -56,6 +57,30 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/members/{user_id}",
             put(spaces::set_space_member_role).delete(spaces::remove_space_member),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/uploads",
+            post(upload::create_upload),
+        )
+        .route(
+            "/api/v1/uploads/{upload_id}",
+            get(upload::get_upload).delete(upload::abort_upload),
+        )
+        .route(
+            "/api/v1/uploads/{upload_id}/content",
+            put(upload::upload_single_content),
+        )
+        .route(
+            "/api/v1/uploads/{upload_id}/parts",
+            get(upload::list_upload_parts),
+        )
+        .route(
+            "/api/v1/uploads/{upload_id}/parts/{part_number}",
+            put(upload::upload_part),
+        )
+        .route(
+            "/api/v1/uploads/{upload_id}/complete",
+            post(upload::complete_upload),
         )
         .route(
             "/api/v1/spaces/{space_id}/entries",

@@ -22,6 +22,7 @@ cloudfile-storage = { path = "../cloudfile-storage" }
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.2.17"
 http = "1.6.0"
+http-body = "1"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-rustls = "0.27.11"

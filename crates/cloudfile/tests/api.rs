@@ -121,6 +121,15 @@ fn openapi_contract_contains_system_endpoints() {
         spec["paths"]["/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}"]["put"]
             .is_object()
     );
+    assert!(spec["paths"]["/api/v1/spaces/{space_id}/uploads"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}"]["delete"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}/content"]["put"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}/parts"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}/parts/{part_number}"]["put"].is_object());
+    assert!(spec["paths"]["/api/v1/uploads/{upload_id}/complete"]["post"].is_object());
     assert!(spec["components"]["schemas"]["SpaceDto"].is_object());
     assert!(spec["components"]["schemas"]["EntryDto"].is_object());
+    assert!(spec["components"]["schemas"]["UploadSessionDto"].is_object());
+    assert!(spec["components"]["schemas"]["CompleteUploadResponse"].is_object());
 }

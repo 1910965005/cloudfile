@@ -19,7 +19,7 @@
 make COMPOSE="sudo docker compose" rust-compat
 ```
 
-对应测试：`crates/cloudfile-storage/tests/rustfs.rs`。
+对应测试：`crates/cloudfile-storage/tests/rustfs.rs`（存储适配层）与 `crates/cloudfile/tests/upload.rs`（中转上传 API 流式链路）。
 
 ## 已验证项目
 
@@ -37,6 +37,7 @@ make COMPOSE="sudo docker compose" rust-compat
 | CORS 预检 | `OPTIONS` 携带 `Origin: http://localhost:5173` 与 `Access-Control-Request-Method: PUT` | 通过：返回允许的 `Access-Control-Allow-Origin` |
 | `AbortMultipartUpload` | 中止后再次 `ListParts` | 通过：返回错误，upload 不可再列出 |
 | `DeleteObject` 与 404 | 删除后 `HeadObject` | 通过：映射为 `StorageError::NotFound` |
+| 中转流式 PutObject / UploadPart | 上传 API 集成测试：11 字节单次上传、17 MiB（16 MiB + 1 MiB）分片上传 | 通过：请求体经背压通道流式转发，无需整文件缓冲；完整对象 CRC64NVME、大小与 GET 内容一致 |
 
 ## 关键结论
 

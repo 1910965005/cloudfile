@@ -16,5 +16,6 @@ pub mod openapi;
 pub mod spaces;
 pub mod state;
 pub mod task;
+pub mod upload;
 
 pub use http::router;

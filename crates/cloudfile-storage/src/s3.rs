@@ -14,6 +14,7 @@ use aws_sdk_s3::{
     },
 };
 use bytes::Bytes;
+use http_body::Body as HttpBody;
 use thiserror::Error;
 
 /// Checksum algorithm negotiated with the object storage backend.
@@ -265,6 +266,41 @@ impl S3Storage {
         })
     }
 
+    /// Stream a PutObject request body to object storage without buffering
+    /// the whole object in memory. `content_length` must be the exact body
+    /// length when known so the backend can enforce request framing.
+    pub async fn put_object_stream<B>(
+        &self,
+        key: &str,
+        body: B,
+        content_length: Option<u64>,
+    ) -> Result<CompleteResult, StorageError>
+    where
+        B: HttpBody<Data = Bytes> + Send + Sync + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let mut request = self
+            .client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .body(ByteStream::from_body_1_x(body))
+            .checksum_algorithm(self.checksum_algorithm.sdk());
+        if let Some(content_length) = content_length {
+            request = request.content_length(
+                i64::try_from(content_length)
+                    .map_err(|_| StorageError::InvalidConfig("object is too large".to_owned()))?,
+            );
+        }
+        let output = request.send().await.map_err(StorageError::backend)?;
+        Ok(CompleteResult {
+            etag: output.e_tag().map(str::to_owned),
+            checksum_crc64_nvme: output.checksum_crc64_nvme().map(str::to_owned),
+            checksum_crc32_c: output.checksum_crc32_c().map(str::to_owned),
+            checksum_sha256: output.checksum_sha256().map(str::to_owned),
+        })
+    }
+
     pub async fn get_object(&self, key: &str) -> Result<Bytes, StorageError> {
         let output = self
             .client
@@ -398,6 +434,46 @@ impl S3Storage {
             etag,
             checksum_crc64_nvme: output.checksum_crc64_nvme().map(str::to_owned),
             size: None,
+        })
+    }
+
+    /// Stream one logical part to S3 UploadPart using an exact declared size.
+    pub async fn upload_part_stream<B>(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: i32,
+        body: B,
+        content_length: u64,
+    ) -> Result<UploadedPart, StorageError>
+    where
+        B: HttpBody<Data = Bytes> + Send + Sync + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        let content_length = i64::try_from(content_length)
+            .map_err(|_| StorageError::InvalidConfig("part is too large".to_owned()))?;
+        let output = self
+            .client
+            .upload_part()
+            .bucket(&self.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .part_number(part_number)
+            .content_length(content_length)
+            .body(ByteStream::from_body_1_x(body))
+            .checksum_algorithm(self.checksum_algorithm.sdk())
+            .send()
+            .await
+            .map_err(StorageError::backend)?;
+
+        let etag = output.e_tag().map(str::to_owned).ok_or_else(|| {
+            StorageError::InvalidResponse("UploadPart response is missing ETag".to_owned())
+        })?;
+        Ok(UploadedPart {
+            part_number,
+            etag,
+            checksum_crc64_nvme: output.checksum_crc64_nvme().map(str::to_owned),
+            size: Some(content_length.max(0) as u64),
         })
     }
 

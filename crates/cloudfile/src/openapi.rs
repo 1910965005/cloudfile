@@ -14,6 +14,10 @@ use crate::http::{
     },
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     system::{HealthResponse, ReadinessResponse, SystemInfoResponse},
+    upload::{
+        CompleteUploadResponse, CreateUploadRequest, UploadPartDto, UploadPartsResponse,
+        UploadSessionDto,
+    },
 };
 
 /// OpenAPI document generated from Rust DTOs and route annotations.
@@ -65,6 +69,13 @@ use crate::http::{
         crate::http::metadata::delete_file,
         crate::http::metadata::set_grant,
         crate::http::metadata::remove_grant,
+        crate::http::upload::create_upload,
+        crate::http::upload::get_upload,
+        crate::http::upload::upload_single_content,
+        crate::http::upload::upload_part,
+        crate::http::upload::list_upload_parts,
+        crate::http::upload::complete_upload,
+        crate::http::upload::abort_upload,
     ),
     components(schemas(
         HealthResponse,
@@ -96,6 +107,11 @@ use crate::http::{
         RenameRequest,
         MoveRequest,
         SetGrantRequest,
+        UploadSessionDto,
+        CreateUploadRequest,
+        UploadPartDto,
+        UploadPartsResponse,
+        CompleteUploadResponse,
     ))
 )]
 pub struct ApiDoc;

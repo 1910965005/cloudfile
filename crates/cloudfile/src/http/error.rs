@@ -8,6 +8,7 @@ use utoipa::ToSchema;
 
 use crate::{
     identity::IdentityError, metadata::MetadataError, oidc::OidcError, spaces::SpaceError,
+    upload::UploadError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -187,6 +188,38 @@ impl From<OidcError> for ApiError {
             OidcError::Session(message) => {
                 tracing::error!(error = %message, "OIDC session creation failed");
                 Self::internal("internal server error")
+            }
+        }
+    }
+}
+
+impl From<UploadError> for ApiError {
+    fn from(error: UploadError) -> Self {
+        match error {
+            UploadError::Database(error) => {
+                tracing::error!(error = %error, "upload database operation failed");
+                Self::internal("internal server error")
+            }
+            UploadError::Storage(error) => {
+                tracing::warn!(error = %error, "upload storage operation failed");
+                match error {
+                    cloudfile_storage::StorageError::NotFound(_) => {
+                        Self::not_found("object not found")
+                    }
+                    cloudfile_storage::StorageError::InvalidConfig(message) => {
+                        tracing::error!(error = %message, "storage configuration is invalid");
+                        Self::internal("storage is not configured correctly")
+                    }
+                    _ => Self::bad_gateway("object storage request failed"),
+                }
+            }
+            UploadError::Metadata(error) => Self::from(error),
+            UploadError::Validation(message) => Self::bad_request(message),
+            UploadError::NotFound => Self::not_found("resource not found"),
+            UploadError::Forbidden => Self::forbidden("permission denied"),
+            UploadError::Conflict(message) => Self::conflict(message),
+            UploadError::QuotaExceeded(message) => {
+                Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
             }
         }
     }
