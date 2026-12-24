@@ -1,0 +1,340 @@
+//! Background worker for durable lifecycle tasks (architecture D9/T4).
+//!
+//! The worker claims tasks through the lease-based task queue, executes
+//! idempotent cleanup handlers, records exponential backoff with jitter on
+//! failures, and logs a high-priority error when a task becomes dead.
+//! Periodically it also sweeps expired upload sessions and reconciles quota
+//! counters.
+
+use std::{future::Future, time::Duration};
+
+use cloudfile_storage::S3Storage;
+use serde::Deserialize;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    quota,
+    task::{Task, TaskQueue, TaskStatus},
+    upload::{self, UploadError},
+};
+
+#[derive(Debug, Clone)]
+pub struct WorkerConfig {
+    pub worker_id: String,
+    pub queues: Vec<String>,
+    pub lease: Duration,
+    pub retry_base_delay: Duration,
+    pub retry_max_delay: Duration,
+    pub sweep_batch: i64,
+}
+
+impl Default for WorkerConfig {
+    fn default() -> Self {
+        Self {
+            worker_id: format!("worker-{}", Uuid::now_v7()),
+            queues: vec!["cleanup".to_owned()],
+            lease: Duration::from_secs(60),
+            retry_base_delay: Duration::from_secs(5),
+            retry_max_delay: Duration::from_secs(300),
+            sweep_batch: 100,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum WorkerError {
+    Database(sqlx::Error),
+    Upload(UploadError),
+}
+
+impl From<sqlx::Error> for WorkerError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl From<UploadError> for WorkerError {
+    fn from(error: UploadError) -> Self {
+        Self::Upload(error)
+    }
+}
+
+impl std::fmt::Display for WorkerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(error) => write!(f, "worker database error: {error}"),
+            Self::Upload(error) => write!(f, "worker lifecycle error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for WorkerError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskOutcome {
+    Idle,
+    Completed {
+        task_id: Uuid,
+        kind: String,
+    },
+    Failed {
+        task_id: Uuid,
+        kind: String,
+        attempts: i32,
+        dead: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SweepSummary {
+    pub expired_uploads: usize,
+    pub quota_drifts: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CleanupPayload {
+    bucket: String,
+    object_key: String,
+    #[serde(default)]
+    multipart_upload_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Worker {
+    pool: PgPool,
+    storage: S3Storage,
+    queue: TaskQueue,
+    config: WorkerConfig,
+}
+
+impl Worker {
+    pub fn new(pool: PgPool, storage: S3Storage, config: WorkerConfig) -> Self {
+        let queue = TaskQueue::new(pool.clone());
+        Self {
+            pool,
+            storage,
+            queue,
+            config,
+        }
+    }
+
+    pub fn config(&self) -> &WorkerConfig {
+        &self.config
+    }
+
+    pub fn queue(&self) -> &TaskQueue {
+        &self.queue
+    }
+
+    /// Expire stale upload sessions and repair any quota counter drift.
+    pub async fn sweep(&self) -> Result<SweepSummary, WorkerError> {
+        let expired_uploads =
+            upload::expire_stale_uploads(&self.pool, self.config.sweep_batch).await?;
+        let drifts = quota::reconcile_quotas(&self.pool).await?;
+        for drift in &drifts {
+            tracing::warn!(
+                tenant_id = %drift.tenant_id,
+                space_id = %drift.space_id,
+                previous_used = drift.previous_used_bytes,
+                actual_used = drift.actual_used_bytes,
+                previous_reserved = drift.previous_reserved_bytes,
+                actual_reserved = drift.actual_reserved_bytes,
+                "space quota counters were reconciled"
+            );
+        }
+        Ok(SweepSummary {
+            expired_uploads,
+            quota_drifts: drifts.len(),
+        })
+    }
+
+    /// Claim and execute at most one available task.
+    pub async fn process_one(&self) -> Result<TaskOutcome, WorkerError> {
+        let queues = if self.config.queues.is_empty() {
+            None
+        } else {
+            Some(self.config.queues.as_slice())
+        };
+        let Some(task) = self
+            .queue
+            .claim_for_queues(&self.config.worker_id, self.config.lease, queues)
+            .await?
+        else {
+            return Ok(TaskOutcome::Idle);
+        };
+        match execute_task(&self.storage, &task).await {
+            Ok(()) => {
+                let completed = self.queue.complete(task.id, &self.config.worker_id).await?;
+                if !completed {
+                    tracing::warn!(
+                        task_id = %task.id,
+                        kind = %task.kind,
+                        "task lease was lost before completion was recorded"
+                    );
+                } else {
+                    tracing::info!(
+                        task_id = %task.id,
+                        kind = %task.kind,
+                        attempts = task.attempts,
+                        "task completed"
+                    );
+                }
+                Ok(TaskOutcome::Completed {
+                    task_id: task.id,
+                    kind: task.kind,
+                })
+            }
+            Err(message) => {
+                let delay = self.retry_delay(task.attempts);
+                let failed = self
+                    .queue
+                    .fail(task.id, &self.config.worker_id, &message, delay)
+                    .await?;
+                match failed {
+                    Some(failed) => {
+                        let dead = failed.status == TaskStatus::Dead;
+                        if dead {
+                            tracing::error!(
+                                task_id = %task.id,
+                                kind = %task.kind,
+                                attempts = failed.attempts,
+                                error = %message,
+                                "task dead-lettered"
+                            );
+                        } else {
+                            tracing::warn!(
+                                task_id = %task.id,
+                                kind = %task.kind,
+                                attempts = failed.attempts,
+                                retry_delay_ms = failed_delay_ms(delay),
+                                error = %message,
+                                "task failed; retry scheduled"
+                            );
+                        }
+                        Ok(TaskOutcome::Failed {
+                            task_id: task.id,
+                            kind: task.kind,
+                            attempts: failed.attempts,
+                            dead,
+                        })
+                    }
+                    None => {
+                        tracing::warn!(
+                            task_id = %task.id,
+                            kind = %task.kind,
+                            "task lease was lost before failure was recorded"
+                        );
+                        Ok(TaskOutcome::Failed {
+                            task_id: task.id,
+                            kind: task.kind,
+                            attempts: task.attempts,
+                            dead: false,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// Process tasks until the configured queues are empty.
+    pub async fn run_until_idle(&self) -> Result<usize, WorkerError> {
+        let mut processed = 0;
+        loop {
+            match self.process_one().await? {
+                TaskOutcome::Idle => break,
+                TaskOutcome::Completed { .. } | TaskOutcome::Failed { .. } => {
+                    processed += 1;
+                }
+            }
+        }
+        Ok(processed)
+    }
+
+    /// Long-running worker loop used by the `worker` subcommand.
+    pub async fn run_forever<F>(
+        &self,
+        poll_interval: Duration,
+        sweep_interval: Duration,
+        shutdown: F,
+    ) -> Result<(), WorkerError>
+    where
+        F: Future<Output = ()>,
+    {
+        tokio::pin!(shutdown);
+        let mut next_sweep = tokio::time::Instant::now();
+        loop {
+            if tokio::time::Instant::now() >= next_sweep {
+                match self.sweep().await {
+                    Ok(summary) => {
+                        tracing::info!(
+                            expired_uploads = summary.expired_uploads,
+                            quota_drifts = summary.quota_drifts,
+                            "lifecycle sweep completed"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::error!(error = %error, "lifecycle sweep failed");
+                    }
+                }
+                next_sweep = tokio::time::Instant::now() + sweep_interval;
+            }
+            tokio::select! {
+                _ = &mut shutdown => break,
+                outcome = self.process_one() => {
+                    let should_sleep = match outcome {
+                        Ok(TaskOutcome::Idle) => true,
+                        Ok(_) => false,
+                        Err(error) => {
+                            tracing::error!(error = %error, "worker task claim failed");
+                            true
+                        }
+                    };
+                    if should_sleep {
+                        tokio::select! {
+                            _ = &mut shutdown => break,
+                            _ = tokio::time::sleep(poll_interval) => {}
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_delay(&self, attempts: i32) -> Duration {
+        let base_ms = u64::try_from(self.config.retry_base_delay.as_millis()).unwrap_or(u64::MAX);
+        if base_ms == 0 {
+            return Duration::ZERO;
+        }
+        let max_ms = u64::try_from(self.config.retry_max_delay.as_millis()).unwrap_or(u64::MAX);
+        let exponent = (attempts.saturating_sub(1)).clamp(0, 20) as u32;
+        let exponential = base_ms.saturating_mul(1u64 << exponent).min(max_ms);
+        let jitter_window = (exponential / 4).max(1);
+        let jitter = (Uuid::now_v7().as_u128() as u64) % jitter_window;
+        Duration::from_millis(exponential.saturating_add(jitter).min(max_ms))
+    }
+}
+
+fn failed_delay_ms(delay: Duration) -> u64 {
+    u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
+}
+
+async fn execute_task(storage: &S3Storage, task: &Task) -> Result<(), String> {
+    match task.kind.as_str() {
+        "upload.cleanup" | "file.cleanup" => {
+            let payload: CleanupPayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid cleanup payload: {error}"))?;
+            upload::cleanup_storage_objects(
+                storage,
+                &payload.bucket,
+                &payload.object_key,
+                payload.multipart_upload_id.as_deref(),
+            )
+            .await
+            .map_err(|error| error.to_string())
+        }
+        other => Err(format!("unsupported task kind: {other}")),
+    }
+}

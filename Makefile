@@ -16,7 +16,7 @@ tools:
 	$(DC) build rust web
 
 api:
-	$(DC) --profile app up --build api web-dev
+	$(DC) --profile app up --build api worker web-dev
 
 rust-fmt:
 	$(DC) run --rm rust cargo fmt --all -- --check

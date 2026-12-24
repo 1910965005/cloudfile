@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    quota,
     spaces::{self, SpaceRole},
+    task::{self, NewTask},
 };
 
 #[derive(Debug)]
@@ -1054,11 +1056,58 @@ pub async fn delete_file(
     if role < SpaceRole::Editor {
         return Err(MetadataError::Forbidden);
     }
-    let _ = fetch_file_conn(&mut tx, file_id).await?;
+    let file = fetch_file_conn(&mut tx, file_id).await?;
     sqlx::query("UPDATE file SET deleted_at = now(), updated_at = now() WHERE id = $1")
         .bind(file_id)
         .execute(&mut *tx)
         .await?;
+    quota::release_file_quota(&mut tx, tenant_id, file.space_id, file.size_bytes).await?;
+    if let Some(blob_id) = file.blob_id {
+        let still_referenced = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS( \
+                 SELECT 1 FROM file \
+                 WHERE tenant_id = $1 AND blob_id = $2 AND deleted_at IS NULL \
+             )",
+        )
+        .bind(tenant_id)
+        .bind(blob_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !still_referenced {
+            let blob = sqlx::query_as::<_, (String, String, String)>(
+                "SELECT bucket, object_key, status FROM blob \
+                 WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+            )
+            .bind(blob_id)
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((bucket, object_key, status)) = blob
+                && status == "committed"
+            {
+                sqlx::query("UPDATE blob SET status = 'deleted', updated_at = now() WHERE id = $1")
+                    .bind(blob_id)
+                    .execute(&mut *tx)
+                    .await?;
+                task::enqueue(
+                    &mut *tx,
+                    NewTask::new(
+                        "file.cleanup",
+                        json!({
+                            "bucket": bucket,
+                            "objectKey": object_key,
+                            "blobId": blob_id,
+                            "fileId": file_id,
+                        }),
+                    )
+                    .queue("cleanup")
+                    .reference("blob", blob_id)
+                    .idempotency_key(format!("file.cleanup.{blob_id}")),
+                )
+                .await?;
+            }
+        }
+    }
     audit::record(
         &mut tx,
         &AuditEntry::new("file.deleted")

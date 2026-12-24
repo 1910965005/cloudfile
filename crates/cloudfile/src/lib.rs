@@ -14,9 +14,11 @@ pub mod identity;
 pub mod metadata;
 pub mod oidc;
 pub mod openapi;
+pub mod quota;
 pub mod spaces;
 pub mod state;
 pub mod task;
 pub mod upload;
+pub mod worker;
 
 pub use http::router;

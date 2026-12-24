@@ -660,15 +660,25 @@ impl S3Storage {
         key: &str,
         upload_id: &str,
     ) -> Result<(), StorageError> {
-        self.client
+        match self
+            .client
             .abort_multipart_upload()
             .bucket(&self.bucket)
             .key(key)
             .upload_id(upload_id)
             .send()
             .await
-            .map_err(StorageError::backend)?;
-        Ok(())
+        {
+            Ok(_) => Ok(()),
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(|service| service.is_no_such_upload()) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(StorageError::backend(error)),
+        }
     }
 
     pub async fn presign_put(

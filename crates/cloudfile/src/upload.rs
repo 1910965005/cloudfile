@@ -544,7 +544,7 @@ async fn transition_terminal(
     session: &mut UploadSession,
     status: &str,
     reason: &str,
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
 ) -> Result<(), UploadError> {
     sqlx::query(
         "UPDATE upload_session \
@@ -569,19 +569,18 @@ async fn transition_terminal(
     )
     .await?;
     enqueue_cleanup(&mut *conn, session, status).await?;
-    audit::record(
-        &mut *conn,
-        &AuditEntry::new(format!("upload.{status}"))
-            .tenant(session.tenant_id)
-            .actor(actor_id)
-            .target("upload_session", session.id)
-            .metadata(json!({
-                "reason": reason,
-                "spaceId": session.space_id,
-                "sizeBytes": session.size_bytes,
-            })),
-    )
-    .await?;
+    let mut entry = AuditEntry::new(format!("upload.{status}"))
+        .tenant(session.tenant_id)
+        .target("upload_session", session.id)
+        .metadata(json!({
+            "reason": reason,
+            "spaceId": session.space_id,
+            "sizeBytes": session.size_bytes,
+        }));
+    if let Some(actor_id) = actor_id {
+        entry = entry.actor(actor_id);
+    }
+    audit::record(&mut *conn, &entry).await?;
     session.status = status.to_owned();
     session.last_error = Some(reason.to_owned());
     session.updated_at = Utc::now();
@@ -608,7 +607,7 @@ async fn expire_if_due(
     .fetch_one(&mut *tx)
     .await?;
     if locked.is_active() && locked.is_expired_at(Utc::now()) {
-        let actor_id = locked.created_by.unwrap_or_else(Uuid::nil);
+        let actor_id = locked.created_by;
         transition_terminal(
             &mut tx,
             &mut locked,
@@ -631,10 +630,60 @@ async fn mark_failed(
     let mut tx = pool.begin().await?;
     let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
     if session.is_active() {
-        transition_terminal(&mut tx, &mut session, "failed", reason, actor_id).await?;
+        transition_terminal(&mut tx, &mut session, "failed", reason, Some(actor_id)).await?;
     }
     tx.commit().await?;
     Ok(session)
+}
+
+/// Expire active upload sessions past their absolute or idle deadline. Used
+/// by the background worker so quota is released and cleanup tasks are queued
+/// even when a client never touches the session again.
+pub async fn expire_stale_uploads(pool: &PgPool, limit: i64) -> Result<usize, UploadError> {
+    let limit = limit.clamp(1, 1000);
+    let candidates: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM upload_session \
+         WHERE status IN ('created', 'uploading', 'verifying') \
+           AND (expires_at <= now() OR idle_expires_at <= now()) \
+         ORDER BY expires_at ASC, id ASC \
+         LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    let mut expired = 0;
+    for upload_id in candidates {
+        let mut tx = pool.begin().await?;
+        let session = sqlx::query_as::<_, UploadSession>(
+            "SELECT id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
+                    mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
+                    object_key, multipart_upload_id, part_size_bytes, part_count, \
+                    checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
+                    updated_at, completed_at, last_error \
+             FROM upload_session WHERE id = $1 FOR UPDATE",
+        )
+        .bind(upload_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(mut session) = session else {
+            tx.rollback().await?;
+            continue;
+        };
+        if session.is_active() && session.is_expired_at(Utc::now()) {
+            let actor_id = session.created_by;
+            transition_terminal(
+                &mut tx,
+                &mut session,
+                "expired",
+                "upload session expired",
+                actor_id,
+            )
+            .await?;
+            expired += 1;
+        }
+        tx.commit().await?;
+    }
+    Ok(expired)
 }
 
 /// Create a proxy upload session, reserve quota and prepare object storage.
@@ -815,7 +864,7 @@ async fn mark_uploading(
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -878,7 +927,7 @@ where
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -1041,7 +1090,7 @@ pub async fn presign_single_upload(
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -1116,7 +1165,7 @@ pub async fn presign_upload_part(
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -1247,7 +1296,7 @@ pub async fn complete_upload(
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -1446,7 +1495,7 @@ pub async fn abort_upload(
             &mut session,
             "expired",
             "upload session expired",
-            actor_id,
+            Some(actor_id),
         )
         .await?;
         tx.commit().await?;
@@ -1463,31 +1512,55 @@ pub async fn abort_upload(
         &mut session,
         "aborted",
         "aborted by client",
-        actor_id,
+        Some(actor_id),
     )
     .await?;
     tx.commit().await?;
     Ok(session)
 }
 
+/// Idempotently abort any multipart upload and delete the object key. Shared
+/// by the immediate cleanup path and the durable worker task.
+pub async fn cleanup_storage_objects(
+    storage: &S3Storage,
+    bucket: &str,
+    object_key: &str,
+    multipart_upload_id: Option<&str>,
+) -> Result<(), StorageError> {
+    if bucket != storage.bucket() {
+        return Err(StorageError::InvalidConfig(format!(
+            "cleanup target bucket {bucket} does not match configured bucket {}",
+            storage.bucket()
+        )));
+    }
+    if let Some(upload_id) = multipart_upload_id {
+        match storage.abort_multipart_upload(object_key, upload_id).await {
+            Ok(()) | Err(StorageError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    match storage.delete_object(object_key).await {
+        Ok(()) | Err(StorageError::NotFound(_)) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Best-effort immediate storage cleanup after a terminal transition. The
 /// queued `upload.cleanup` task remains the durable retry path.
 pub async fn cleanup_terminated_storage(storage: &S3Storage, session: &UploadSession) {
-    if let Some(upload_id) = session.multipart_upload_id.as_deref() {
-        let _ = storage
-            .abort_multipart_upload(&session.object_key, upload_id)
-            .await;
-    }
-    match storage.delete_object(&session.object_key).await {
-        Ok(()) => {}
-        Err(StorageError::NotFound(_)) => {}
-        Err(error) => {
-            tracing::warn!(
-                upload_id = %session.id,
-                error = %error,
-                "immediate upload cleanup failed; cleanup task remains queued"
-            );
-        }
+    if let Err(error) = cleanup_storage_objects(
+        storage,
+        &session.bucket,
+        &session.object_key,
+        session.multipart_upload_id.as_deref(),
+    )
+    .await
+    {
+        tracing::warn!(
+            upload_id = %session.id,
+            error = %error,
+            "immediate upload cleanup failed; cleanup task remains queued"
+        );
     }
 }
 

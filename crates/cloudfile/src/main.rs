@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 use cloudfile::{
@@ -8,9 +8,11 @@ use cloudfile::{
     oidc::{OidcConfig, OidcService, configure_provider},
     openapi, router,
     state::AppState,
+    worker::{Worker, WorkerConfig},
 };
 use cloudfile_storage::{S3Config, S3Storage};
 use tracing_subscriber::EnvFilter;
+use uuid::Uuid;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -31,6 +33,8 @@ enum Command {
     Migrate,
     /// Print or write the generated OpenAPI contract.
     Openapi(OpenapiArgs),
+    /// Run the background lifecycle worker.
+    Worker(WorkerArgs),
 }
 
 #[derive(Debug, Args)]
@@ -47,12 +51,38 @@ struct OpenapiArgs {
     output: Option<PathBuf>,
 }
 
+#[derive(Debug, Args)]
+struct WorkerArgs {
+    /// Stable worker identifier shown on task leases.
+    #[arg(long, env = "CLOUDFILE_WORKER_ID")]
+    worker_id: Option<String>,
+    /// Comma-separated task queues to consume.
+    #[arg(long, env = "CLOUDFILE_WORKER_QUEUES", default_value = "cleanup")]
+    queues: String,
+    /// Poll interval when no task is available.
+    #[arg(long, env = "CLOUDFILE_WORKER_POLL_MS", default_value_t = 1000)]
+    poll_ms: u64,
+    /// Interval between expired-upload and quota reconciliation sweeps.
+    #[arg(long, env = "CLOUDFILE_WORKER_SWEEP_MS", default_value_t = 60_000)]
+    sweep_ms: u64,
+    #[arg(long, env = "CLOUDFILE_WORKER_LEASE_SECONDS", default_value_t = 60)]
+    lease_seconds: u64,
+    #[arg(long, env = "CLOUDFILE_WORKER_RETRY_BASE_MS", default_value_t = 5000)]
+    retry_base_ms: u64,
+    #[arg(long, env = "CLOUDFILE_WORKER_RETRY_MAX_MS", default_value_t = 300_000)]
+    retry_max_ms: u64,
+    /// Run one sweep and drain available tasks, then exit.
+    #[arg(long)]
+    once: bool,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cli::parse().command {
         Command::Api(args) => run_api(args).await?,
         Command::Migrate => run_migrate().await?,
         Command::Openapi(args) => write_openapi(args)?,
+        Command::Worker(args) => run_worker(args).await?,
     }
     Ok(())
 }
@@ -112,6 +142,64 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    Ok(())
+}
+
+async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> {
+    init_tracing();
+    let pool = db::connect_from_env().await?;
+    db::migrate(&pool).await?;
+    let storage = S3Storage::new(S3Config::from_env()?);
+    storage.ensure_bucket().await?;
+
+    let queues: Vec<String> = args
+        .queues
+        .split(',')
+        .map(str::trim)
+        .filter(|queue| !queue.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let queues = if queues.is_empty() {
+        vec!["cleanup".to_owned()]
+    } else {
+        queues
+    };
+    let worker_id = args
+        .worker_id
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| format!("worker-{}", Uuid::now_v7()));
+    let config = WorkerConfig {
+        worker_id,
+        queues,
+        lease: Duration::from_secs(args.lease_seconds.max(1)),
+        retry_base_delay: Duration::from_millis(args.retry_base_ms),
+        retry_max_delay: Duration::from_millis(args.retry_max_ms.max(args.retry_base_ms)),
+        sweep_batch: 100,
+    };
+    tracing::info!(
+        worker_id = %config.worker_id,
+        queues = ?config.queues,
+        "cloudfile worker starting"
+    );
+    let worker = Worker::new(pool, storage, config);
+    if args.once {
+        let summary = worker.sweep().await?;
+        let processed = worker.run_until_idle().await?;
+        tracing::info!(
+            expired_uploads = summary.expired_uploads,
+            quota_drifts = summary.quota_drifts,
+            processed_tasks = processed,
+            "worker one-shot pass finished"
+        );
+        return Ok(());
+    }
+    worker
+        .run_forever(
+            Duration::from_millis(args.poll_ms.max(10)),
+            Duration::from_millis(args.sweep_ms.max(10)),
+            shutdown_signal(),
+        )
+        .await?;
     Ok(())
 }
 

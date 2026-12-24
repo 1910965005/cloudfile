@@ -121,6 +121,16 @@ services:
       rustfs:
         condition: service_healthy
 
+  worker:
+    <<: *rust-service
+    profiles: ["app"]
+    command: ["cargo", "run", "-p", "cloudfile", "--", "worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
   web:
     <<: *web-service
     profiles: ["tools"]
