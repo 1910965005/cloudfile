@@ -1,11 +1,11 @@
-# cloudfile 架构设计（v0.3）
+# cloudfile 架构设计（v0.4）
 
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 当前有效草案 |
-| 架构版本 | v0.3 |
+| 架构版本 | v0.4 |
 | 日期 | 2026-12-24 |
-| 上一版本 | v0.2 |
+| 上一版本 | v0.3 |
 | 关联文档 | [决策记录](decisions.md)、[项目说明](../README.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
@@ -16,8 +16,9 @@
 | v0.1 | 2026-12-23 | 初始架构草案：总体架构、模块划分、上传双路径、数据模型方向 |
 | v0.2 | 2026-12-23 | 落实 D1-D10：多用户与个人/团队空间、PostgreSQL + RustFS/S3、默认策略与客户端覆盖、统一分片上传模型、唯一文件 ID 暂缓细化、第一版范围收敛、OIDC 优先、大小声明与流式上传、数据库任务表驱动生命周期、校验与哈希策略 |
 | v0.3 | 2026-12-24 | 落实 O1-O8：UUIDv7 标识与对象 key、内容指纹暂不启用、分片与并发默认值、CRC64NVME 校验策略、共享扩展接口、本地管理员与应急模式、追加写默认模型、API Token 方案；新增预览缩略图架构与打包存储策略 |
+| v0.4 | 2026-12-24 | 确定技术选型：Rust 后端（Axum/Tokio/SQLx/aws-sdk-s3）、自建 PostgreSQL 任务表、utoipa 生成 OpenAPI 契约、React + TypeScript SPA、Rust Worker/CLI、后续 Tauri 2 桌面端及配套工程规范 |
 
-历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
+历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 
 ## 1. 背景与目标
 
@@ -594,9 +595,33 @@
 | V6 | API Token 具体格式、scope 命名和最大有效期 | 按 O8 方向细化；需与 API 契约一起定稿 |
 | V7 | 本地应急模式的具体触发与自动退出策略 | 由本地管理员/运维入口显式激活，限时并告警；实现阶段细化 |
 
-## 14. 文档维护
+## 14. 技术选型（v0.4）
+
+技术选型遵循“后端和数据面优先 Rust，界面保持成熟 Web 生态”的原则，详细理由见 [决策记录 T1-T8](decisions.md#v04-技术选型决策t1-t8)。
+
+| 编号 | 领域 | 选型 |
+| --- | --- | --- |
+| T1 | 后端语言与运行时 | Rust stable（edition 2024）+ Cargo workspace；Axum + Tokio + tower/tower-http；模块化单体，按 API、Worker、CLI 子命令组织 |
+| T2 | API 契约 | `utoipa` 从 Rust DTO/路由生成 OpenAPI 3.1，提交 `openapi/openapi.json`；前端由 `openapi-typescript` + `openapi-fetch` 生成类型安全客户端；CI 做规范检查和破坏性变更检查 |
+| T3 | 元数据与迁移 | PostgreSQL + SQLx（编译期检查查询、离线元数据支持 CI）+ 内嵌 SQL 迁移；不使用 ORM |
+| T4 | 后台任务 | 按 D9 自建 `task` 表，使用 `FOR UPDATE SKIP LOCKED` 领取、租约心跳、幂等键、退避重试、终态失败告警；River Rust / `apalis-postgres` 作为备选 |
+| T5 | 对象存储适配 | 官方 `aws-sdk-s3`；显式配置 endpoint、path-style、CRC64NVME，不依赖 SDK 默认校验算法；适配层隔离 RustFS 与生产 S3 差异 |
+| T6 | Web 前端 | React + TypeScript strict + Vite + pnpm；TanStack Query / Router / Virtual；shadcn/ui + Tailwind；OpenAPI 生成客户端；`upload-core` 独立包负责分片、并发、重试、IndexedDB 进度；OIDC 使用 Authorization Code + PKCE |
+| T7 | Worker、CLI 与桌面端 | 预览 Worker 为独立 Rust 容器，调用 `libvips` / `ffmpeg` / `poppler`；pack 写入器用 Rust；CLI 用 Rust + `clap`；桌面端后续使用 Tauri 2 复用 React SPA |
+| T8 | 工程与观测 | 日志 `tracing` + JSON；OpenTelemetry OTLP；Prometheus 指标；`cargo nextest`、`sqlx::test`、`clippy`、`cargo-deny`、Vitest、Playwright；Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC |
+
+阶段 0 需优先验证以下技术点，并形成自动化兼容性测试或测试记录：
+
+- `aws-sdk-s3` 对接 RustFS：预签名 PUT/GET、超过 16 MiB 的单次 `PutObject`、分片上传、`ListParts`、中止、Range、HEAD 与 CORS。
+- 分片 CRC64NVME 在完成后的完整对象校验值，以及分片校验和与 `CompleteMultipartUpload` 的兼容性。
+- Axum 流式请求体到 S3 `UploadPart` 的背压、内存占用与校验和计算，不在服务端缓存完整文件。
+- 浏览器直传时 CRC64NVME 分片校验值的计算与预签名请求头要求；必要时提供 Rust/WASM 辅助模块。
+- 自建任务表在并发 Worker 下的领取、租约续期、幂等、重试和死信行为。
+- Tauri 2 桌面端的本地文件读取与流式上传能力（桌面端阶段再验证）。
+
+## 15. 文档维护
 
 - 每次架构策略形成新结论时提升架构版本号，并更新文首版本记录。
-- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`。
+- 历史版本通过 Git 标签保存，例如 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`。
 - 决策原因、方案对比和参考资料维护在 [决策记录](decisions.md)。
 - 接口细节、数据表结构、部署手册和运维手册分别归档，避免本文档膨胀为实现说明书。

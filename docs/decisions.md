@@ -1,11 +1,11 @@
-# cloudfile 决策记录（v0.3）
+# cloudfile 决策记录（v0.4）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.3 生效 |
+| 文档状态 | 随架构 v0.4 生效 |
 | 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.3](architecture.md) |
-| 说明 | 记录 D1-D10 与 O1-O8 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
+| 对应架构 | [架构设计 v0.4](architecture.md) |
+| 说明 | 记录 D1-D10、O1-O8 与 T1-T8 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
 
 ## 决策总览
 
@@ -30,7 +30,16 @@
 | O7 | 持续追加写 | 默认后续采用未封口分片追加会话；高频小追加再评估分段对象+清单 |
 | O8 | API Token | 高熵不透明令牌，服务端仅存哈希；支持范围、过期、撤销、轮换；默认 90 天 |
 
-> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”。
+| T1 | 后端语言与运行时 | Rust stable + Axum/Tokio/tower-http；模块化单体 |
+| T2 | API 契约 | utoipa 生成 OpenAPI 3.1 并提交契约；前端生成 TS 客户端 |
+| T3 | 元数据层 | PostgreSQL + SQLx + 内嵌迁移；不使用 ORM |
+| T4 | 后台任务 | 自建 D9 任务表 + SKIP LOCKED 租约；River Rust/apalis 备选 |
+| T5 | 对象存储 | 官方 aws-sdk-s3；显式 CRC64NVME 与 RustFS 兼容测试 |
+| T6 | Web 前端 | React + TypeScript strict + Vite + pnpm；TanStack、shadcn/ui、upload-core |
+| T7 | Worker/CLI/桌面 | Rust 预览 Worker、CLI；桌面端后续 Tauri 2 复用 SPA |
+| T8 | 工程与观测 | tracing + OTel + Prometheus；Rust/前端自动化测试与 Compose 开发环境 |
+
+> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8。
 
 ---
 
@@ -621,6 +630,128 @@ D5 原本只确定“第一版记录唯一文件 ID，具体方案待定”；O1
 
 ---
 
+# v0.4 技术选型决策（T1-T8）
+
+## T1 后端语言与运行时：Rust
+
+### 结论
+
+- 后端主语言选择 **Rust**（stable，edition 2024），通过 `rust-toolchain.toml` 固定工具链版本。
+- Web 框架采用 **Axum + Tokio + tower / tower-http**；模块化单体，通过 Cargo workspace 组织 API、Worker、CLI 和共享领域/适配库，最终形成可按子命令运行的单二进制集合。
+- HTTP 流式端点使用原生 `http` body stream 和背压，不使用会整体缓冲请求体的 extractor；流式传输不缓存完整文件。
+
+### 理由
+
+- AI 辅助显著降低了 Rust 的样板与学习成本，而借用检查、类型系统、单二进制、无 GC 和可预测内存占用对数据面、安全边界和长期维护仍然有实际价值。
+- Axum 基于 Tokio 与 tower 生态，中间件、追踪、请求体流和优雅停机成熟，适合 API 与流式代理并存。
+- 与 Go 相比，Rust 的编译时间更长、异步约束更复杂；通过 workspace 拆分、增量检查、固定 crate 版本、严格 CI 和“主服务禁止 unsafe”来控制风险。
+
+参考：
+
+- [Axum](https://github.com/tokio-rs/axum)
+- [Tokio](https://tokio.rs/)
+- [Rust 官方文档](https://doc.rust-lang.org/)
+
+---
+
+## T2 API 契约：utoipa 生成 OpenAPI
+
+### 结论
+
+- Rust 侧采用 **`utoipa`** 从 DTO 和路由生成 OpenAPI 3.1，并将生成的 **`openapi/openapi.json`** 提交到仓库，作为前端和外部客户端的正式契约。
+- 前端使用 `openapi-typescript` + `openapi-fetch` 生成类型安全客户端；生成物纳入版本控制并检查漂移。
+- CI 进行 OpenAPI 规范检查（Spectral）和破坏性变更检查（`oasdiff`）；运行时提供契约查看/下载入口（按环境决定是否公开）。
+
+### 取舍
+
+Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 与路由 → 生成契约 → 提交契约作为多客户端权威”。这与 API 优先原则一致，但契约文件由生成产生，而不是手写源头。若未来外部合作方需要严格的 spec-first 流程，可在契约稳定后增加 spec-first 评审环节。
+
+---
+
+## T3 元数据层：PostgreSQL + SQLx
+
+### 结论
+
+- 数据库使用 PostgreSQL。
+- 数据访问使用 **SQLx**：异步、编译期检查 SQL（CI 使用离线元数据）、显式 SQL 事务，不引入 ORM。
+- 迁移使用 SQLx 内嵌迁移脚本，随二进制发布，通过子命令/启动流程执行；迁移脚本纳入代码评审和 CI。
+- 所有主要实体 ID 使用 UUIDv7，在应用层生成（`uuid` crate）。
+
+---
+
+## T4 后台任务：自建 D9 任务表
+
+### 结论
+
+按架构 D9 自建 PostgreSQL `task` 表，不把任务队列作为外部服务或新依赖：
+
+- 任务包含类型、业务引用、payload、优先级、状态、可用时间、租约持有者/到期时间、尝试次数、最大重试、退避时间、幂等/去重键和错误信息。
+- 领取使用 `FOR UPDATE SKIP LOCKED`；长任务续租；业务状态变更与任务入队放在同一数据库事务中（或同事务 outbox）。
+- 失败按指数退避加抖动重试，超过最大次数进入终态失败（`dead`）并告警，可人工重放；任务执行必须幂等。
+- River Rust 客户端和 `apalis-postgres` 作为后续压测或复杂度上升时的备选；第一版不引入。
+
+### 为什么不在第一版用 River
+
+- River 的 Rust 客户端相对较新，且独立死信队列属于 Pro；我们的任务语义与上传会话、配额、blob 状态强耦合，需要业务字段与可控的终态失败处理。
+- 任务类型有限、规模可控，SQLx 下自建租约队列的实现和测试成本可接受，且与 D9 的接口最贴合。
+
+---
+
+## T5 对象存储：aws-sdk-s3
+
+### 结论
+
+- 使用官方 **`aws-sdk-s3`**，通过配置 endpoint、region、path-style、凭据访问 AWS S3 和 RustFS 等兼容服务。
+- 不依赖 SDK 默认校验算法：按 O4 显式指定 **CRC64NVME**，并在后端能力不支持时按配置回退 CRC32C/SHA-256；具体行为由兼容性测试确定。
+- 存储适配层隔离预签名、单次 PUT、Multipart、ListParts、Complete/Abort、HEAD/Range/Delete 以及校验能力；业务模块不直接调用 SDK。
+- 固定 RustFS 测试版本并纳入 CI/集成测试；RustFS 历史版本曾出现 CRC64NVME multipart 完整对象校验值不一致等兼容问题，必须实际验证。
+
+### 待验证
+
+- RustFS 对 >16 MiB `PutObject`、分片 CRC64NVME、预签名、Range、CORS 的实际行为；
+- Axum 流式请求体到 S3 `UploadPart` 的流式校验和、背压与内存上限；
+- 浏览器直传场景的 CRC64NVME 分片校验值计算（JS 或 Rust/WASM 辅助）及预签名请求头。
+
+---
+
+## T6 Web 前端：React + TypeScript
+
+### 结论
+
+- **React + TypeScript strict + Vite + pnpm**。
+- 数据请求与路由：TanStack Query、TanStack Router；大型文件列表使用 TanStack Virtual。
+- UI 基础：shadcn/ui + Tailwind CSS；表单使用 React Hook Form + Zod；图标使用 lucide。
+- API 客户端：OpenAPI 生成的类型 + `openapi-fetch`，上层用 TanStack Query 封装业务 hooks。
+- 认证：OIDC Authorization Code + PKCE（`oidc-client-ts`）；不把令牌放入 `localStorage`；具体会话存储与刷新策略在认证设计中细化。
+- 上传管理器作为独立包 `upload-core`：分片切分、并发池、单分片重试/退避、XHR 进度、IndexedDB 持久化、刷新后向服务端查询已传分片；可被 SPA 和后续 Tauri 复用。
+- 纯 Rust UI（Leptos/Dioxus/Yew）暂不采用：单语言收益不足以抵消组件生态、浏览器 API（File/IndexedDB/XHR）、可访问性与测试成熟度差距。
+
+---
+
+## T7 Worker、CLI 与桌面端
+
+### 结论
+
+- **预览 Worker**：独立 Rust 进程/容器，通过 `libvips`、`ffmpeg`、`poppler` 处理图片、视频首帧、PDF 首页；输出 `sm` / `md` WebP，剥离 EXIF，使用资源限制与子进程超时隔离不可信输入。pack 写入器使用 Rust。
+- **CLI**：Rust + `clap`，单二进制；通过同一 API 工作，不与服务端共享数据库访问。可复用仓库内的 API DTO crate，外部调用以 OpenAPI 契约和 token 为准。
+- **桌面端**：第一版不实现；后续使用 **Tauri 2** 复用 React SPA，Rust 只承担原生壳与本地文件能力，上传仍走统一 API 协议。移动端先评估 PWA。
+- Office 文档预览不属于首批 Worker 范围，未来使用独立 LibreOffice 转换容器。
+
+---
+
+## T8 工程、测试与观测
+
+### 结论
+
+- 日志：`tracing` + `tracing-subscriber` JSON 输出；请求追踪 ID 贯穿 API、任务和存储调用。
+- 指标与追踪：OpenTelemetry（OTLP）+ Prometheus 指标；健康检查 `/healthz`。
+- Rust 质量门禁：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo nextest`、`cargo deny`（依赖许可证/漏洞/重复版本）；主服务 crate 禁止 `unsafe`。
+- 测试：SQLx 数据库测试；PostgreSQL + RustFS 集成测试；任务并发/租约测试；前端 Vitest + Testing Library + Playwright E2E；OpenAPI 生成物漂移检查。
+- 开发环境：Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC（Dex 或 Keycloak）；版本固定并纳入兼容性矩阵。
+- 前端质量门禁：TypeScript `tsc --noEmit`、构建、Lint/格式化、单测与 E2E。
+
+---
+
 ## 参考链接汇总
 
 - OpenCloud 身份与认证：
@@ -647,3 +778,15 @@ D5 原本只确定“第一版记录唯一文件 ID，具体方案待定”；O1
 - 小对象与缩略图：
   - <https://www.min.io/blog/challenge-big-data-small-files>
   - <https://github.com/nextcloud/server/issues/63513>
+- 技术选型参考：
+  - [Axum](https://github.com/tokio-rs/axum)
+  - [Tokio](https://tokio.rs/)
+  - [SQLx](https://github.com/launchbadge/sqlx)
+  - [utoipa](https://github.com/juhaku/utoipa)
+  - [aws-sdk-rust / aws-sdk-s3](https://github.com/awslabs/aws-sdk-rust)
+  - [River](https://github.com/riverqueue/river)
+  - [apalis-postgres](https://crates.io/crates/apalis-postgres)
+  - [Tauri 2](https://v2.tauri.app/)
+  - [React](https://react.dev/)
+  - [TanStack Query](https://tanstack.com/query)
+  - [OpenTelemetry Rust](https://opentelemetry.io/docs/languages/rust/)

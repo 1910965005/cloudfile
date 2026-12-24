@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-架构设计草案阶段，尚未进入代码实现。当前架构版本：**v0.3**。
+架构设计已确定技术选型，进入阶段 0 工程骨架与兼容性验证。当前架构版本：**v0.4**。
 
 ## 核心方向
 
@@ -20,13 +20,20 @@
 - 模块化单体起步：模块边界清晰，后续按需要拆分服务。
 - API 优先：SPA、桌面端、移动端和 CLI 共用同一套 API。
 
+## 技术选型
+
+- 后端：Rust（Axum + Tokio + SQLx + aws-sdk-s3），自建 PostgreSQL 任务表。
+- 契约：utoipa 生成并提交 OpenAPI，前端生成 TypeScript 客户端。
+- 前端：React + TypeScript + Vite + pnpm，TanStack Query / Router，独立 `upload-core` 包。
+- Worker / CLI：Rust；桌面端后续用 Tauri 2 复用 SPA。
+
 ## 文档
 
-- [架构设计（当前 v0.3）](docs/architecture.md)：总体架构、身份与空间模型、上传下载体系、预览缩略图、数据模型、任务生命周期与演进路线。
-- [决策记录（v0.3）](docs/decisions.md)：D1-D10、O1-O8 决策、缩略图存储分析、方案对比与参考资料。
+- [架构设计（当前 v0.4）](docs/architecture.md)：总体架构、身份与空间模型、上传下载体系、预览缩略图、数据模型、任务生命周期、技术选型与演进路线。
+- [决策记录（v0.4）](docs/decisions.md)：D1-D10、O1-O8、T1-T8 决策、缩略图存储分析、方案对比与参考资料。
 
 ## 架构版本
 
 - 每个架构策略版本在 `docs/architecture.md` 文首标明版本号并记录变更摘要。
-- 历史版本通过 Git 标签保存：`arch-v0.1`、`arch-v0.2`、`arch-v0.3`。
+- 历史版本通过 Git 标签保存：`arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`。
 - 当前工作区文件始终代表最新有效版本。
