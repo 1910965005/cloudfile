@@ -18,7 +18,9 @@
 
 阶段 6 已完成：新增后台 Worker 与生命周期任务调度，处理 `upload.cleanup`/`file.cleanup` 幂等清理任务、过期上传会话扫描与配额释放、软删除文件配额返还与无引用 blob 清理、配额对账修复，以及平台管理员运维摘要 API（任务队列/死信/活跃与过期上传）和死信结构化错误日志。
 
-架构规划已升级至 **v0.5**：以已交付的阶段 0-6 为基线重新梳理后续阶段 7-12（预览缩略图、生产加固与可观测性、Web SPA 完善与 upload-core 包化、协作与回收站、高级传输与内容服务、客户端生态），当前下一阶段为阶段 7 预览与缩略图。详见 [当前状态与任务规划](docs/roadmap.md)。
+阶段 7 首期已完成：新增预览数据模型（`preview_asset`/`preview_pack`）、`PreviewStore` 单对象存储路径、独立 `cloudfile-preview` 预览 Worker（Rust `image` 解码、严格尺寸/像素/大小限制、EXIF 方向处理与元数据剥离、`sm` 256px/`md` 1024px、无损 WebP 优先/JPEG 回退）、预览状态与内容 API、上传完成异步触发、文件删除后 stale 标记与 `preview.cleanup` 清理任务，以及 Web 端图片缩略图与按需预览弹窗。pack 后端与热缓存按指标在后续迭代接入。
+
+架构规划当前为 **v0.5**：下一阶段为阶段 8 生产加固与可观测性。详见 [当前状态与任务规划](docs/roadmap.md)。
 
 开发环境 API 启动时会幂等创建本地管理员（Compose 默认用户名 `admin`，密码 `cloudfile-dev-admin-password`，仅用于本地开发）；OIDC 使用 Dex 测试账号 `admin@cloudfile.local` / `password`。
 
@@ -32,7 +34,7 @@ make tools
 make up
 
 # 运行完整开发栈（API + Web + 依赖）
-make api          # Web 在 http://127.0.0.1:5173 ，API 在 http://127.0.0.1:8080，同时启动后台 Worker
+make api          # Web 在 http://127.0.0.1:5173 ，API 在 http://127.0.0.1:8080，同时启动生命周期 Worker 与预览 Worker
 
 # 常用质量检查
 make rust-fmt
@@ -58,6 +60,7 @@ Compose 默认提供以下开发服务：
 | `dex` | `http://127.0.0.1:5556/dex` | 开发用 OIDC，测试账号 `admin@cloudfile.local` / `password` |
 | `api` | `http://127.0.0.1:8080` | `api`、`worker` 与 `web-dev` 位于 `app` profile，由 `make api` 启动 |
 | `worker` | — | 后台生命周期 Worker：过期会话、清理任务、配额对账；也可运行 `worker --once` |
+| `preview-worker` | — | 独立预览 Worker：图片缩略图异步生成与预览清理 |
 | `web-dev` | `http://127.0.0.1:5173` | Vite 开发服务器，`/api`、`/readyz` 代理到 `api` |
 
 所有数据、Cargo 缓存和 pnpm 缓存均保存在 Docker 命名卷中。`.env.example` 仅记录容器内使用的环境变量名，Compose 已内置开发默认值。API 的 `/readyz` 会同时检查 PostgreSQL 与 RustFS 对象存储的连通性。

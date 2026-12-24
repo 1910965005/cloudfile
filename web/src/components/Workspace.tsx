@@ -10,6 +10,9 @@ import {
   requestDownload,
 } from "../api/workspace";
 import { formatBytes, formatDate } from "../format";
+import { isPreviewableImage } from "../preview-utils";
+import { FileThumbnail } from "./FileThumbnail";
+import { PreviewDialog } from "./PreviewDialog";
 import { UploadManager } from "./UploadManager";
 
 interface Crumb {
@@ -33,6 +36,7 @@ export function Workspace() {
   const [folderName, setFolderName] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [previewEntry, setPreviewEntry] = useState<EntryDto | null>(null);
 
   const spacesQuery = useQuery({
     queryKey: ["spaces"],
@@ -228,9 +232,17 @@ export function Workspace() {
               <ul className="entry-list" aria-label="目录内容">
                 {sortedEntries.map((entry) => (
                   <li className="entry-row" key={entry.id} data-kind={entry.kind}>
-                    <span className={`entry-icon ${entry.kind}`} aria-hidden="true">
-                      {entry.kind === "folder" ? "DIR" : "FILE"}
-                    </span>
+                    {entry.kind === "folder" ? (
+                      <span className="entry-icon folder" aria-hidden="true">
+                        DIR
+                      </span>
+                    ) : (
+                      <FileThumbnail
+                        fileId={entry.id}
+                        name={entry.name}
+                        contentType={entry.contentType}
+                      />
+                    )}
                     <div className="entry-main">
                       {entry.kind === "folder" ? (
                         <button
@@ -261,14 +273,25 @@ export function Workspace() {
                         →
                       </span>
                     ) : (
-                      <button
-                        type="button"
-                        className="button secondary small"
-                        onClick={() => void handleDownload(entry)}
-                        disabled={downloadingId === entry.id}
-                      >
-                        {downloadingId === entry.id ? "下载中…" : "下载"}
-                      </button>
+                      <div className="entry-actions">
+                        {isPreviewableImage(entry.contentType, entry.name) ? (
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={() => setPreviewEntry(entry)}
+                          >
+                            预览
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          onClick={() => void handleDownload(entry)}
+                          disabled={downloadingId === entry.id}
+                        >
+                          {downloadingId === entry.id ? "下载中…" : "下载"}
+                        </button>
+                      </div>
                     )}
                   </li>
                 ))}
@@ -283,6 +306,9 @@ export function Workspace() {
           />
         </div>
       )}
+      {previewEntry ? (
+        <PreviewDialog entry={previewEntry} onClose={() => setPreviewEntry(null)} />
+      ) : null}
     </section>
   );
 }

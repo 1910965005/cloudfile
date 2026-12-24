@@ -1,0 +1,75 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { fetchPreviewStatus, previewContentUrl } from "../api/workspace";
+import { isPreviewableImage } from "../preview-utils";
+
+interface FileThumbnailProps {
+  fileId: string;
+  name: string;
+  contentType?: string | null;
+}
+
+export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps) {
+  const previewable = isPreviewableImage(contentType, name);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [fileId]);
+
+  const statusQuery = useQuery({
+    queryKey: ["preview", fileId, "sm"],
+    queryFn: () => fetchPreviewStatus(fileId, "sm"),
+    enabled: previewable,
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "pending" || status === "generating" ? 1500 : false;
+    },
+  });
+
+  if (!previewable) {
+    return (
+      <span className="entry-icon file" aria-hidden="true">
+        FILE
+      </span>
+    );
+  }
+
+  const status = statusQuery.data?.status;
+  const unavailable =
+    failed ||
+    statusQuery.isError ||
+    status === "failed" ||
+    status === "stale";
+
+  if (unavailable) {
+    return (
+      <span className="entry-icon image" aria-hidden="true">
+        IMG
+      </span>
+    );
+  }
+
+  if (status === "ready" && statusQuery.data) {
+    return (
+      <img
+        className="entry-thumb"
+        src={previewContentUrl(fileId, "sm", statusQuery.data.updatedAt)}
+        alt=""
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="entry-icon image entry-thumb-loading"
+      aria-label="正在生成缩略图"
+    >
+      …
+    </span>
+  );
+}

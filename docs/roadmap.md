@@ -22,6 +22,7 @@
 | 阶段 4 | 已完成 | 代理流式下载、单区间 Range/416、预签名下载、原始文件名 `Content-Disposition`、读取权限校验与下载审计 |
 | 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
+| 阶段 7（首期） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；pack 后端（7E）延后 |
 
 ### 1.2 代码与数据结构现状
 
@@ -32,13 +33,14 @@
   - `0002_identity_and_spaces.sql`：租户、用户、团队、空间、目录/文件、blob、grant、API Token、审计
   - `0003_oidc_login_flow.sql`：OIDC 登录流程
   - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
+  - `0005_preview_assets.sql`：`preview_pack`、`preview_asset`
 - 后台任务：`cargo run -p cloudfile -- worker`，Compose `app` profile 提供 `worker` 服务；支持 `--once` 执行一次扫描与队列排空。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
 - 当前验证基线：Rust 全量测试（含 38 个 SQLx 集成测试）、格式/`clippy -D warnings`、OpenAPI 契约漂移检查、Web 类型检查/构建/11 个 Vitest 测试均通过。
 
 ### 1.3 当前边界与已知缺口
 
-- 尚无预览与缩略图能力：没有 `preview_asset`/`preview_pack` 表、`PreviewStore` 抽象、预览 Worker 与缩略图 API。
+- 预览首期仅支持静态图片（JPEG/PNG/WebP/GIF）与单对象存储；pack 后端、热缓存、视频首帧与 PDF 首页尚未实现。
 - Web 尚未完全采用 v0.4 T6 中的目标 UI/前端工程：当前使用手写 CSS 与轻量组件，未引入 Tailwind/shadcn、TanStack Router/Virtual、Zod、lucide；`upload-core` 位于 `web/src/upload-core`，尚未抽成独立包；会话续传元数据保存在 `localStorage` 而非 IndexedDB。
 - 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
 - 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
@@ -94,11 +96,13 @@ Web SPA / CLI / 后续客户端
 
 ## 4. 分阶段任务规划
 
-### 阶段 7：预览与缩略图（下一阶段，最高优先级）
+### 阶段 7：预览与缩略图（首期 7A-7D 已交付，7E 延后）
 
 **目标**：在隔离预览 Worker 中异步生成图片缩略图，API 提供受权限保护的预览读取，不影响上传/下载主链路。
 
-建议拆分为四个小提交周期：
+交付状态：7A-7D 已完成并集成到 Web 缩略图/预览弹窗；7E（pack 后端与热缓存）按下述条件在后续迭代推进。
+
+已拆分的提交周期：
 
 1. **7A 预览数据模型与存储抽象**
    - 新增迁移 `0005_preview_assets.sql`：`preview_asset`（唯一键 `(source_blob_id, variant, spec_version, generator_version)`、状态 `pending/generating/ready/failed/stale`、定位字段、字节长度、校验值、时间戳）与 `preview_pack` 基础表。
@@ -120,9 +124,9 @@ Web SPA / CLI / 后续客户端
    - 评估单对象数量与延迟后实现 pack 封装、Range 读取、封口任务与 pack GC。
    - 可选加入内存/LRU 热缓存（仅缓存，不作为真相源）。
 
-**阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。
+**阶段验收标准**：图片缩略图端到端可用；API 进程不直接运行图片解码；权限与审计覆盖；失败可观测且不阻塞上传/下载；测试与契约检查通过；容器资源与磁盘占用可控。首期验收已通过；7E 仍待指标验证。
 
-### 阶段 8：生产加固与可观测性
+### 阶段 8：生产加固与可观测性（当前下一阶段）
 
 - 增加 Prometheus 指标端点与关键指标：上传成功率/失败原因、活跃与过期会话、任务队列积压/死信、配额漂移、预览生成成功率与耗时、存储错误。
 - 接入 OpenTelemetry OTLP（按部署可选）与贯穿 API→任务→Worker→存储的 request/task ID。
@@ -156,13 +160,25 @@ Web SPA / CLI / 后续客户端
 
 ## 5. 近期执行计划（阶段 7 迭代清单）
 
+### 阶段 7 已完成清单
+
+| 顺序 | 任务 | 状态 | 主要产出 |
+| --- | --- | --- | --- |
+| 1 | 预览格式/限制与单对象策略 | 已完成 | 图片 JPEG/PNG/WebP/GIF、源上限 32 MiB/64MP、`sm`/`md` 变体与版本号 |
+| 2 | 7A 预览迁移与单对象预览存储 | 已完成 | `0005_preview_assets.sql`、`preview.rs` 元数据与状态机 |
+| 3 | 7B 预览 Worker | 已完成 | `crates/cloudfile-preview`、Compose `preview-worker`、WebP lossless/JPEG、EXIF 处理 |
+| 4 | 7C 预览 API 与上传触发 | 已完成 | `/preview/{variant}`、`/preview/{variant}/status`、Web 缩略图与预览弹窗 |
+| 5 | 7D 清理与文档 | 已完成 | 删除后 stale、`preview.cleanup`、测试与契约更新 |
+
+### 阶段 8 近期迭代清单（下一阶段起点）
+
 | 顺序 | 任务 | 主要涉及模块 | 验收 |
 | --- | --- | --- | --- |
-| 1 | 确认阶段 7 细节策略（支持格式与大小上限、libvips 版本、是否先不做 pack） | `docs/architecture.md`/`docs/decisions.md`/新增预览决策 | 形成可执行规格并更新架构版本记录（如需要） |
-| 2 | 7A 预览迁移与 `PreviewStore` 单对象后端 | `crates/cloudfile/migrations/0005_*`、`src/preview.rs`、`cloudfile-storage` | 迁移测试、单对象读写/权限/幂等测试通过 |
-| 3 | 7B 预览 Worker 镜像与图片生成 | 新预览 Worker crate/镜像、Compose `preview-worker`、任务处理器 | 图片生成 sm/md、EXIF/尺寸/格式测试、Worker 隔离运行 |
-| 4 | 7C 预览 API 与上传触发 | `upload` 提交入队、`http/preview.rs`、OpenAPI、Web 类型生成 | 端到端 HTTP 测试、权限 404/403、202/ready 行为 |
-| 5 | 7D 清理与文档 | `metadata::delete_file`/预览清理任务、测试 | 删除后 stale/cleanup、Worker 幂等清理、契约与文档更新 |
+| 1 | Prometheus 指标与 `/metrics` | API/Worker/预览 Worker 指标模块 | 指标可抓取，覆盖任务/上传/预览/配额 |
+| 2 | 请求/任务追踪 ID 与 OTel 导出 | `tracing` span、任务 payload 关联 | 日志可按 request/task 检索 |
+| 3 | 限流与并发保护 | API 中间件、上传/下载/预览限流配置 | 超限返回稳定错误并记录审计 |
+| 4 | 管理员配额管理 API | 空间配额读写、审计 | 管理员可调整 quota 并校验 ledger |
+| 5 | 工程门禁与 E2E | nextest/cargo-deny/Playwright/CI | 流水线门禁全部通过 |
 
 ## 6. 质量门禁与协作约束
 

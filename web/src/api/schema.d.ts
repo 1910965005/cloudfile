@@ -253,6 +253,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/preview/{variant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return a ready preview/thumbnail image. Missing or not-yet-generated
+         *     previews return 404 with a stable error code while status polling or an
+         *     upload-triggered task completes.
+         */
+        get: operations["getFilePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/preview/{variant}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return preview generation status, enqueueing the requested variant on
+         *     demand when its metadata row does not exist yet.
+         */
+        get: operations["getFilePreviewStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders/{folder_id}": {
         parameters: {
             query?: never;
@@ -924,6 +965,26 @@ export interface components {
             };
             method: string;
             url: string;
+        };
+        PreviewStatusDto: {
+            /** Format: int64 */
+            byteLength?: number | null;
+            contentType?: string | null;
+            error?: string | null;
+            /** Format: uuid */
+            fileId: string;
+            /** Format: int32 */
+            height?: number | null;
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+            variant: string;
+            /** Format: int32 */
+            width?: number | null;
+        };
+        PreviewStatusQuery: {
+            /** @description Retry a failed or stale preview by resetting it to pending. */
+            retry?: boolean | null;
         };
         /** @description Readiness response including the PostgreSQL and object storage checks. */
         ReadinessResponse: {
@@ -1668,6 +1729,95 @@ export interface operations {
             };
             /** @description Name already exists */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFilePreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File ID */
+                file_id: string;
+                /** @description Preview variant: sm or md */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preview image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description Invalid variant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File not found, unsupported or preview not ready */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFilePreviewStatus: {
+        parameters: {
+            query?: {
+                /** @description Reset failed/stale preview to pending */
+                retry?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description File ID */
+                file_id: string;
+                /** @description Preview variant: sm or md */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preview status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewStatusDto"];
+                };
+            };
+            /** @description Invalid variant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File not found or preview unsupported */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

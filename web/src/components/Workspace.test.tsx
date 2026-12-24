@@ -307,4 +307,90 @@ describe("Workspace", () => {
     });
     await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
   });
+
+  it("renders ready image thumbnails and opens an on-demand preview dialog", async () => {
+    const space = {
+      id: "space-1",
+      tenantId: "tenant-1",
+      name: "Alice Space",
+      description: "",
+      kind: "personal",
+      ownerUserId: "user-1",
+      teamId: null,
+      role: "owner",
+      createdAt: "2026-12-24T00:00:00Z",
+      updatedAt: "2026-12-24T00:00:00Z",
+    };
+    const imageEntry = {
+      id: "img-1",
+      spaceId: "space-1",
+      parentId: null,
+      kind: "file",
+      name: "photo.png",
+      sizeBytes: 2048,
+      contentType: "image/png",
+      createdBy: "user-1",
+      createdAt: "2026-12-24T00:00:00Z",
+      updatedAt: "2026-12-24T00:00:00Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (url.pathname === "/api/v1/spaces") {
+        return jsonResponse([space]);
+      }
+      if (url.pathname === "/api/v1/spaces/space-1/entries") {
+        return jsonResponse([imageEntry]);
+      }
+      if (url.pathname === "/api/v1/files/img-1/preview/sm/status") {
+        return jsonResponse({
+          fileId: "img-1",
+          variant: "sm",
+          status: "ready",
+          contentType: "image/webp",
+          width: 256,
+          height: 128,
+          byteLength: 1234,
+          updatedAt: "2026-12-24T00:00:00Z",
+          error: null,
+        });
+      }
+      if (url.pathname === "/api/v1/files/img-1/preview/md/status") {
+        return jsonResponse({
+          fileId: "img-1",
+          variant: "md",
+          status: "ready",
+          contentType: "image/webp",
+          width: 1024,
+          height: 512,
+          byteLength: 4321,
+          updatedAt: "2026-12-24T00:00:00Z",
+          error: null,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderWorkspace();
+
+    expect(await screen.findByText("photo.png")).toBeInTheDocument();
+    await waitFor(() => {
+      const thumbnail = document.querySelector("img.entry-thumb");
+      expect(thumbnail).not.toBeNull();
+      expect(thumbnail?.getAttribute("src")).toContain("/api/v1/files/img-1/preview/sm");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+    expect(
+      await screen.findByRole("dialog", { name: "photo.png 预览" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      const preview = document.querySelector("img.preview-image");
+      expect(preview?.getAttribute("src")).toContain("/api/v1/files/img-1/preview/md");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

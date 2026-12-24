@@ -5,6 +5,7 @@ export type SpaceDto = components["schemas"]["SpaceDto"];
 export type EntryDto = components["schemas"]["EntryDto"];
 export type FolderDto = components["schemas"]["FolderDto"];
 export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
+export type PreviewStatusDto = components["schemas"]["PreviewStatusDto"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -110,4 +111,33 @@ function triggerAnchor(url: string, filename: string) {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+}
+
+export async function fetchPreviewStatus(
+  fileId: string,
+  variant: "sm" | "md",
+  retry = false,
+): Promise<PreviewStatusDto> {
+  const { data, error, response } = await api.GET(
+    "/api/v1/files/{file_id}/preview/{variant}/status",
+    {
+      params: {
+        path: { file_id: fileId, variant },
+        query: retry ? { retry: true } : {},
+      },
+    },
+  );
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "预览状态请求失败"));
+  }
+  return data;
+}
+
+export function previewContentUrl(
+  fileId: string,
+  variant: "sm" | "md",
+  version?: string | null,
+): string {
+  const base = `/api/v1/files/${encodeURIComponent(fileId)}/preview/${variant}`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
