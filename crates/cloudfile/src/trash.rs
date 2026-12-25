@@ -587,6 +587,280 @@ async fn cleanup_blob_if_unreferenced(
     Ok(())
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct PurgeReport {
+    pub released_bytes: i64,
+    pub files: usize,
+    pub folders: usize,
+    pub objects: Vec<(String, String)>,
+}
+
+async fn collect_blob_garbage(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    blob_id: Uuid,
+    objects: &mut Vec<(String, String)>,
+) -> Result<(), TrashError> {
+    let still_referenced: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM file WHERE tenant_id = $1 AND blob_id = $2) \
+             OR EXISTS(SELECT 1 FROM file_version WHERE tenant_id = $1 AND blob_id = $2)",
+    )
+    .bind(tenant_id)
+    .bind(blob_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if still_referenced {
+        return Ok(());
+    }
+    let blob = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT bucket, object_key, status FROM blob \
+         WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+    )
+    .bind(blob_id)
+    .bind(tenant_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some((bucket, object_key, status)) = blob
+        && status == "committed"
+    {
+        sqlx::query("UPDATE blob SET status = 'deleted', updated_at = now() WHERE id = $1")
+            .bind(blob_id)
+            .execute(&mut *conn)
+            .await?;
+        objects.push((bucket, object_key));
+        preview::mark_blob_previews_stale(&mut *conn, tenant_id, blob_id).await?;
+    }
+    Ok(())
+}
+
+async fn purge_file_worker_tx(
+    conn: &mut PgConnection,
+    file_id: Uuid,
+) -> Result<(i64, Vec<(String, String)>), TrashError> {
+    let (tenant_id, space_id, name, file_size_bytes, blob_id): (
+        Uuid,
+        Uuid,
+        String,
+        i64,
+        Option<Uuid>,
+    ) = sqlx::query_as(
+        "SELECT tenant_id, space_id, name, size_bytes, blob_id FROM file \
+         WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
+    )
+    .bind(file_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(TrashError::NotFound)?;
+    let version_total: Option<i64> =
+        sqlx::query_scalar("SELECT SUM(size_bytes)::bigint FROM file_version WHERE file_id = $1")
+            .bind(file_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let size_bytes = version_total.unwrap_or(file_size_bytes);
+    sqlx::query("DELETE FROM node_grant WHERE node_type = 'file' AND node_id = $1")
+        .bind(file_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM file WHERE id = $1")
+        .bind(file_id)
+        .execute(&mut *conn)
+        .await?;
+    quota::release_file_quota(conn, tenant_id, space_id, size_bytes).await?;
+    let mut objects = Vec::new();
+    if let Some(blob_id) = blob_id {
+        collect_blob_garbage(&mut *conn, tenant_id, blob_id, &mut objects).await?;
+    }
+    audit::record(
+        &mut *conn,
+        &AuditEntry::new("file.purged")
+            .tenant(tenant_id)
+            .target("file", file_id)
+            .metadata(json!({ "name": name, "sizeBytes": size_bytes, "worker": true })),
+    )
+    .await?;
+    Ok((size_bytes, objects))
+}
+
+async fn purge_folder_worker_tx(
+    conn: &mut PgConnection,
+    folder_id: Uuid,
+) -> Result<PurgeReport, TrashError> {
+    let (tenant_id, name): (Uuid, String) = sqlx::query_as(
+        "SELECT tenant_id, name FROM folder \
+         WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
+    )
+    .bind(folder_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(TrashError::NotFound)?;
+    let folder_ids: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE sub AS ( \
+             SELECT id FROM folder WHERE id = $1 AND tenant_id = $2 \
+             UNION ALL \
+             SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
+             WHERE f.tenant_id = $2 \
+         ) SELECT id FROM sub",
+    )
+    .bind(folder_id)
+    .bind(tenant_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let files: Vec<(Uuid, Uuid, i64, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, space_id, size_bytes, blob_id FROM file \
+         WHERE tenant_id = $1 AND parent_id = ANY($2) FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(&folder_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut report = PurgeReport {
+        folders: folder_ids.len(),
+        ..PurgeReport::default()
+    };
+    for (file_id, file_space_id, file_size_bytes, blob_id) in &files {
+        let version_total: Option<i64> = sqlx::query_scalar(
+            "SELECT SUM(size_bytes)::bigint FROM file_version WHERE file_id = $1",
+        )
+        .bind(file_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        let size_bytes = version_total.unwrap_or(*file_size_bytes);
+        sqlx::query("DELETE FROM node_grant WHERE node_type = 'file' AND node_id = $1")
+            .bind(file_id)
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query("DELETE FROM file WHERE id = $1")
+            .bind(file_id)
+            .execute(&mut *conn)
+            .await?;
+        quota::release_file_quota(conn, tenant_id, *file_space_id, size_bytes).await?;
+        report.files += 1;
+        report.released_bytes += size_bytes;
+        if let Some(blob_id) = blob_id {
+            collect_blob_garbage(&mut *conn, tenant_id, *blob_id, &mut report.objects).await?;
+        }
+    }
+    sqlx::query("DELETE FROM node_grant WHERE node_type = 'folder' AND node_id = ANY($1)")
+        .bind(&folder_ids)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE folder SET parent_id = NULL WHERE id = ANY($1)")
+        .bind(&folder_ids)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM folder WHERE id = ANY($1)")
+        .bind(&folder_ids)
+        .execute(&mut *conn)
+        .await?;
+    audit::record(
+        &mut *conn,
+        &AuditEntry::new("folder.purged")
+            .tenant(tenant_id)
+            .target("folder", folder_id)
+            .metadata(json!({
+                "name": name,
+                "folders": report.folders,
+                "files": report.files,
+                "worker": true,
+            })),
+    )
+    .await?;
+    Ok(report)
+}
+
+/// Worker-oriented purge: no actor permission check (batch creation already
+/// authorized the caller). Returns `None` when the root no longer exists so
+/// retries are idempotent. Object deletion is performed by the caller in
+/// batches outside the transaction.
+pub async fn purge_root_for_worker(
+    pool: &PgPool,
+    node_type: &str,
+    node_id: Uuid,
+) -> Result<Option<PurgeReport>, TrashError> {
+    let mut tx = pool.begin().await?;
+    let report = match node_type {
+        "file" => match purge_file_worker_tx(&mut tx, node_id).await {
+            Ok((size, objects)) => Some(PurgeReport {
+                released_bytes: size,
+                files: 1,
+                folders: 0,
+                objects,
+            }),
+            Err(TrashError::NotFound) => None,
+            Err(error) => return Err(error),
+        },
+        "folder" => match purge_folder_worker_tx(&mut tx, node_id).await {
+            Ok(report) => Some(report),
+            Err(TrashError::NotFound) => None,
+            Err(error) => return Err(error),
+        },
+        other => {
+            return Err(TrashError::Validation(format!(
+                "node type must be file or folder, got {other}"
+            )));
+        }
+    };
+    if report.is_some() {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    Ok(report)
+}
+
+/// Sweep helper: enqueue durable purge tasks for expired recycle-bin roots
+/// instead of purging inline in the sweep transaction loop.
+pub async fn schedule_expired_trash(
+    pool: &PgPool,
+    retention_days: i64,
+    limit: i64,
+) -> Result<usize, TrashError> {
+    let retention_days = i32::try_from(retention_days.clamp(1, 3650)).unwrap_or(30);
+    let roots: Vec<(String, Uuid)> = sqlx::query_as(
+        "WITH roots AS ( \
+             SELECT 'file'::text AS node_type, f.id AS node_id \
+             FROM file f \
+             WHERE f.deleted_at IS NOT NULL \
+               AND f.deleted_at <= now() - make_interval(days => $1::int) \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM folder pf \
+                   WHERE pf.tenant_id = f.tenant_id AND pf.id = f.parent_id \
+                     AND pf.deleted_at IS NOT NULL) \
+             UNION ALL \
+             SELECT 'folder'::text, fo.id \
+             FROM folder fo \
+             WHERE fo.deleted_at IS NOT NULL \
+               AND fo.deleted_at <= now() - make_interval(days => $1::int) \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM folder pf \
+                   WHERE pf.tenant_id = fo.tenant_id AND pf.id = fo.parent_id \
+                     AND pf.deleted_at IS NOT NULL) \
+         ) SELECT node_type, node_id FROM roots LIMIT $2",
+    )
+    .bind(retention_days)
+    .bind(limit.clamp(1, 1000))
+    .fetch_all(pool)
+    .await?;
+    let mut scheduled = 0usize;
+    for (node_type, node_id) in roots {
+        let task = task::enqueue(
+            pool,
+            NewTask::new(
+                "trash.purge",
+                json!({ "nodeType": node_type, "nodeId": node_id }),
+            )
+            .queue("cleanup")
+            .reference(&node_type, node_id)
+            .idempotency_key(format!("trash.purge.{node_type}.{node_id}")),
+        )
+        .await?;
+        if task.is_some() {
+            scheduled += 1;
+        }
+    }
+    Ok(scheduled)
+}
+
 async fn purge_file_tx(
     conn: &mut PgConnection,
     actor_id: Option<Uuid>,

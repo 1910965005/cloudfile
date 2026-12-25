@@ -13,12 +13,15 @@ import { RefreshCw } from "lucide-react";
 
 import { fetchAuthMe } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
+import { ActivityPage } from "../pages/ActivityPage";
 import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
+import { PublicFileRequestPage } from "../pages/PublicFileRequestPage";
 import { PublicSharePage } from "../pages/PublicSharePage";
+import { SearchPage } from "../pages/SearchPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SharesPage } from "../pages/SharesPage";
 import { TrashPage } from "../pages/TrashPage";
@@ -129,6 +132,17 @@ const publicShareRoute = createRoute({
   component: PublicShareRoutePage,
 });
 
+function PublicFileRequestRoutePage() {
+  const { token } = useParams({ from: "/r/$token" });
+  return <PublicFileRequestPage token={token} />;
+}
+
+const publicFileRequestRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "r/$token",
+  component: PublicFileRequestRoutePage,
+});
+
 const appLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
@@ -176,6 +190,18 @@ const webdavSettingsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "settings/webdav",
   component: WebdavSettingsPage,
+});
+
+const searchRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "search",
+  component: SearchPage,
+});
+
+const activityRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "activity",
+  component: ActivityPage,
 });
 
 const sharesRoute = createRoute({
@@ -226,12 +252,15 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
   publicShareRoute,
+  publicFileRequestRoute,
   appLayoutRoute.addChildren([
     filesIndexRoute,
     spaceRoute,
     folderRoute,
     settingsRoute,
     webdavSettingsRoute,
+    searchRoute,
+    activityRoute,
     sharesRoute,
     trashRoute,
     adminRoute,

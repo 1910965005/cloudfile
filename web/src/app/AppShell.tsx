@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  Activity,
   Files,
   FolderPlus,
   HardDrive,
   LogOut,
   Menu,
   Moon,
+  Search,
   Settings,
   Share2,
   Shield,
@@ -108,7 +110,11 @@ export function AppShell() {
         ? "回收站"
         : pathname.startsWith("/shares")
           ? "共享"
-          : "文件";
+          : pathname.startsWith("/search")
+            ? "搜索"
+            : pathname.startsWith("/activity")
+              ? "活动"
+              : "文件";
 
   const modeIcon = useMemo(() => {
     if (mode === "system") return <Monitor size={16} />;
@@ -177,6 +183,22 @@ export function AppShell() {
             >
               <Files size={18} />
               <span>文件</span>
+            </Link>
+            <Link
+              className={`side-link${pathname.startsWith("/search") ? " active" : ""}`}
+              to="/search"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Search size={18} />
+              <span>搜索</span>
+            </Link>
+            <Link
+              className={`side-link${pathname.startsWith("/activity") ? " active" : ""}`}
+              to="/activity"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Activity size={18} />
+              <span>活动</span>
             </Link>
             <Link
               className={`side-link${pathname.startsWith("/shares") ? " active" : ""}`}

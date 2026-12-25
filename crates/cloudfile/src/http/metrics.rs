@@ -62,6 +62,28 @@ async fn collect_db_metrics(pool: &PgPool) -> Result<DbMetrics, sqlx::Error> {
     let sync_changes: i64 = sqlx::query_scalar("SELECT count(*)::bigint FROM sync_change")
         .fetch_one(pool)
         .await?;
+    let copy_jobs: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT status, count(*)::bigint FROM copy_job GROUP BY status ORDER BY status",
+    )
+    .fetch_all(pool)
+    .await?;
+    let trash_batches: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT status, count(*)::bigint FROM trash_batch GROUP BY status ORDER BY status",
+    )
+    .fetch_all(pool)
+    .await?;
+    let trash_entries: i64 = sqlx::query_scalar(
+        "SELECT ((SELECT count(*) FROM file WHERE deleted_at IS NOT NULL) \
+                 + (SELECT count(*) FROM folder WHERE deleted_at IS NOT NULL))::bigint",
+    )
+    .fetch_one(pool)
+    .await?;
+    let trash_purged_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(released_bytes), 0)::bigint FROM trash_batch \
+         WHERE kind IN ('purge', 'clear') AND status IN ('succeeded', 'partial')",
+    )
+    .fetch_one(pool)
+    .await?;
     let (quota_bytes, quota_used_bytes, quota_reserved_bytes): (i64, i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(quota_bytes), 0)::bigint, \
                 COALESCE(SUM(used_bytes), 0)::bigint, \
@@ -80,5 +102,9 @@ async fn collect_db_metrics(pool: &PgPool) -> Result<DbMetrics, sqlx::Error> {
         quota_bytes,
         quota_used_bytes,
         quota_reserved_bytes,
+        copy_jobs,
+        trash_batches,
+        trash_entries,
+        trash_purged_bytes,
     })
 }

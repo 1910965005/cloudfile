@@ -9,8 +9,10 @@
 pub mod audit;
 pub mod cli;
 pub mod copy;
+pub mod copy_job;
 pub mod db;
 pub mod download;
+pub mod file_request;
 pub mod http;
 pub mod identity;
 pub mod metadata;
@@ -26,8 +28,10 @@ pub mod state;
 pub mod sync;
 pub mod task;
 pub mod trash;
+pub mod trash_batch;
 pub mod upload;
 pub mod version;
+pub mod webhook;
 pub mod worker;
 
 pub use http::router;

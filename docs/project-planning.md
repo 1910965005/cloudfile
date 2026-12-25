@@ -210,7 +210,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试（**首期已实现：迁移/上传/列表/恢复/下载/删除/配额/清理/Web 版本 UI；空间级策略覆盖/固定标签待后续**） | [文件版本架构](file-versions-architecture.md) |
 | 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI（**WebDAV 网关、capabilities、Web 引导、Compose/反代与 Rust CLI 首期已实现；PROPPATCH、跨空间 MOVE/COPY、>5 GiB 分片 PUT 与桌面客户端手工验收待后续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 7.3 | 文件请求/投递链接（`/r/{token}` 匿名受限上传到指定目录，token 哈希/过期/限额/配额/审计/防滥用） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 7.3 | 文件请求/投递链接（`/r/{token}` 匿名受限上传到指定目录，token 哈希/过期/限额/配额/审计/防滥用）（**首期已实现：管理 API、公开提交页、单文件代理上传、最大数量/总字节/单文件/类型限制、撤销、配额与审计；管理 UI、可选审核与更强匿名限流待续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 7.4 | 后端搜索（名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 OCR/内容索引按需） | 本规划 + 实现前补充搜索 API 设计 |
 | 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤） | 本规划 + 实现前补充事件/通知 API 设计 |
 | 5 | E2E（Playwright 等）**暂不纳入**当前路线，按用户决定后续恢复排期 | — |

@@ -260,6 +260,10 @@ function mockApi(options: ApiOptions = {}) {
         list.map((version) => ({ ...version })),
       ]),
     ) as NonNullable<ApiOptions["versions"]>,
+    copyJobs: {} as Record<string, Record<string, unknown>>,
+    copyJobSeq: 0,
+    trashBatches: {} as Record<string, Record<string, unknown>>,
+    fileRequests: [] as Array<Record<string, unknown>>,
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -391,6 +395,28 @@ function mockApi(options: ApiOptions = {}) {
           state.entries[index] = { ...state.entries[index], parentId: body.parentId };
           return jsonResponse(state.entries[index]);
         }
+      }
+      const resolveFolder = path.match(
+        /^\/api\/v1\/spaces\/([^/]+)\/folders\/resolve$/,
+      );
+      if (resolveFolder && state.loggedIn && request.method === "GET") {
+        const requestedPath = url.searchParams.get("path") ?? "";
+        if (requestedPath === "/项目资料") {
+          return jsonResponse({
+            id: "019b0000-0000-7000-8000-000000000201",
+            tenantId: adminUser.tenantId,
+            spaceId: resolveFolder[1],
+            parentId: null,
+            name: "项目资料",
+            createdBy: adminUser.id,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        return jsonResponse(
+          { error: { code: "not_found", message: "目录不存在或无权访问" } },
+          404,
+        );
       }
       const folderPathMatch = path.match(/^\/api\/v1\/folders\/([^/]+)\/path$/);
       if (folderPathMatch && state.loggedIn) {
@@ -614,6 +640,209 @@ function mockApi(options: ApiOptions = {}) {
         );
         return new Response(null, { status: 204 });
       }
+      const fileRequestCreate = path.match(/^\/api\/v1\/spaces\/([^/]+)\/file-requests$/);
+      if (fileRequestCreate && state.loggedIn) {
+        if (request.method === "GET") {
+          return jsonResponse(
+            state.fileRequests.filter(
+              (item) => item.spaceId === fileRequestCreate[1],
+            ),
+          );
+        }
+        if (request.method === "POST") {
+          const body = (await request.json()) as {
+            folderId: string;
+            title: string;
+            description?: string;
+            expiresAt?: string | null;
+            maxFiles?: number;
+            maxTotalBytes?: number;
+            maxFileBytes?: number;
+          };
+          const created = {
+            id: `fr-${state.fileRequests.length + 1}`,
+            spaceId: fileRequestCreate[1]!,
+            folderId: body.folderId,
+            tokenPrefix: "fr_test",
+            title: body.title,
+            description: body.description ?? "",
+            expiresAt: body.expiresAt ?? null,
+            revokedAt: null,
+            maxFiles: body.maxFiles ?? 100,
+            maxTotalBytes: body.maxTotalBytes ?? 1024,
+            maxFileBytes: body.maxFileBytes ?? 100,
+            allowedContentTypes: null,
+            uploadedFiles: 0,
+            uploadedBytes: 0,
+            createdBy: adminUser.id,
+            createdAt: now,
+            updatedAt: now,
+            lastUsedAt: null,
+          };
+          state.fileRequests.push(created);
+          return jsonResponse(
+            { request: created, token: "fr_test_secret", path: "/r/fr_test_secret" },
+            201,
+          );
+        }
+      }
+      const fileRequestRevoke = path.match(/^\/api\/v1\/file-requests\/([^/]+)$/);
+      if (fileRequestRevoke && state.loggedIn && request.method === "DELETE") {
+        const target = state.fileRequests.find((item) => item.id === fileRequestRevoke[1]);
+        if (!target) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        target.revokedAt = now;
+        return jsonResponse(target);
+      }
+      const folderCopy = path.match(/^\/api\/v1\/folders\/([^/]+)\/copy$/);
+      if (folderCopy && state.loggedIn && request.method === "POST") {
+        const body = (await request.json()) as {
+          targetParentId?: string | null;
+          name?: string | null;
+          conflictPolicy?: string | null;
+        };
+        const source = state.entries.find((entry) => entry.id === folderCopy[1]);
+        const id = `copy-job-${++state.copyJobSeq}`;
+        const job = {
+          id,
+          sourceSpaceId: "019b0000-0000-7000-8000-000000000101",
+          targetSpaceId: "019b0000-0000-7000-8000-000000000101",
+          sourceFolderId: folderCopy[1]!,
+          targetParentId: body.targetParentId ?? null,
+          targetName: body.name ?? source?.name ?? "复制文件夹",
+          conflictPolicy: body.conflictPolicy ?? "fail",
+          targetNodeId: null as string | null,
+          status: "running",
+          totalFiles: 2,
+          totalBytes: 128,
+          copiedFiles: 0,
+          copiedBytes: 0,
+          quotaReservedBytes: 128,
+          error: null as string | null,
+          createdAt: now,
+          updatedAt: now,
+          startedAt: now,
+          finishedAt: null as string | null,
+        };
+        state.copyJobs[id] = job;
+        return jsonResponse(job, 202);
+      }
+      const copyJobGet = path.match(/^\/api\/v1\/copy-jobs\/([^/]+)$/);
+      if (copyJobGet && state.loggedIn && request.method === "GET") {
+        const job = state.copyJobs[copyJobGet[1]!];
+        if (!job) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        if (job.status === "running") {
+          job.status = "succeeded";
+          job.copiedFiles = job.totalFiles;
+          job.copiedBytes = job.totalBytes;
+          job.quotaReservedBytes = 0;
+          job.finishedAt = now;
+          const targetId = `019b0000-0000-7000-8000-0000000009${state.copyJobSeq}`;
+          job.targetNodeId = targetId;
+          state.entries.push({
+            ...rootEntries[0],
+            id: targetId,
+            name: String(job.targetName),
+            parentId: (job.targetParentId as string | null) ?? null,
+          });
+        }
+        return jsonResponse(job);
+      }
+      const copyJobCancel = path.match(/^\/api\/v1\/copy-jobs\/([^/]+)\/cancel$/);
+      if (copyJobCancel && state.loggedIn && request.method === "POST") {
+        const job = state.copyJobs[copyJobCancel[1]!];
+        if (!job) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        job.status = "cancelled";
+        job.finishedAt = now;
+        job.quotaReservedBytes = 0;
+        return jsonResponse(job);
+      }
+      if (path === "/api/v1/trash" && state.loggedIn && request.method === "DELETE") {
+        const total = state.trash.length;
+        const released = state.trash.reduce((sum, entry) => sum + (entry.sizeBytes ?? 0), 0);
+        state.trash = [];
+        const batch = {
+          id: `batch-clear-${Object.keys(state.trashBatches).length + 1}`,
+          kind: "clear",
+          status: "succeeded",
+          total,
+          processed: total,
+          succeeded: total,
+          failed: 0,
+          releasedBytes: released,
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+          startedAt: total > 0 ? now : null,
+          finishedAt: now,
+          items: [],
+        };
+        state.trashBatches[batch.id] = batch;
+        return jsonResponse(batch, 202);
+      }
+      if (
+        (path === "/api/v1/trash/purge" || path === "/api/v1/trash/restore") &&
+        state.loggedIn &&
+        request.method === "POST"
+      ) {
+        const kind = path.endsWith("/purge") ? "purge" : "restore";
+        const body = (await request.json()) as {
+          entries: Array<{ nodeType: string; nodeId: string }>;
+        };
+        const items = body.entries.map((entry, position) => {
+          const index = state.trash.findIndex(
+            (item) => item.nodeType === entry.nodeType && item.nodeId === entry.nodeId,
+          );
+          let released = 0;
+          if (index >= 0) {
+            released = kind === "purge" ? (state.trash[index]!.sizeBytes ?? 0) : 0;
+            const [removed] = state.trash.splice(index, 1);
+            if (kind === "restore" && removed?.nodeType === "file") {
+              state.entries.push({
+                ...rootEntries[1],
+                id: removed.nodeId,
+                parentId: removed.parentId,
+                name: removed.name,
+                sizeBytes: removed.sizeBytes,
+                contentType: removed.contentType,
+              });
+            }
+          }
+          return {
+            position,
+            nodeType: entry.nodeType,
+            nodeId: entry.nodeId,
+            status: index >= 0 ? "succeeded" : "failed",
+            error: index >= 0 ? null : "not found",
+            releasedBytes: released,
+            updatedAt: now,
+          };
+        });
+        const succeeded = items.filter((item) => item.status === "succeeded").length;
+        const batch = {
+          id: `batch-${kind}-${Object.keys(state.trashBatches).length + 1}`,
+          kind,
+          status: succeeded === items.length ? "succeeded" : "partial",
+          total: items.length,
+          processed: items.length,
+          succeeded,
+          failed: items.length - succeeded,
+          releasedBytes: items.reduce((sum, item) => sum + item.releasedBytes, 0),
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+          startedAt: now,
+          finishedAt: now,
+          items,
+        };
+        state.trashBatches[batch.id] = batch;
+        return jsonResponse(batch, 202);
+      }
+      const trashBatchGet = path.match(/^\/api\/v1\/trash\/batches\/([^/]+)$/);
+      if (trashBatchGet && state.loggedIn && request.method === "GET") {
+        const batch = state.trashBatches[trashBatchGet[1]!];
+        if (!batch) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
+        return jsonResponse(batch);
+      }
       if (path === "/api/v1/trash" && state.loggedIn && request.method === "GET") {
         return jsonResponse(state.trash);
       }
@@ -673,6 +902,98 @@ function mockApi(options: ApiOptions = {}) {
         const publicLink = state.publicLinks.find((item) => item.id === revokeShare[1]);
         if (publicLink) publicLink.revokedAt = now;
         return new Response(null, { status: 204 });
+      }
+      if (path === "/api/v1/search" && state.loggedIn && request.method === "GET") {
+        const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+        const all = [
+          {
+            nodeType: "folder",
+            nodeId: "019b0000-0000-7000-8000-000000000201",
+            name: "项目资料",
+            spaceId: "019b0000-0000-7000-8000-000000000101",
+            spaceName: "个人空间",
+            parentId: null,
+            sizeBytes: null,
+            contentType: null,
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            nodeType: "file",
+            nodeId: "019b0000-0000-7000-8000-000000000202",
+            name: "说明.txt",
+            spaceId: "019b0000-0000-7000-8000-000000000101",
+            spaceName: "个人空间",
+            parentId: null,
+            sizeBytes: 2048,
+            contentType: "text/plain",
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ];
+        const items = all.filter((item) => item.name.toLowerCase().includes(q));
+        return jsonResponse({ items, total: items.length, limit: 50, offset: 0 });
+      }
+      if (path === "/api/v1/activity" && state.loggedIn && request.method === "GET") {
+        return jsonResponse([
+          {
+            id: "019b0000-0000-7000-8000-000000000901",
+            action: "file.created",
+            actorUserId: adminUser.id,
+            actorName: "Root Admin",
+            targetType: "file",
+            targetId: "019b0000-0000-7000-8000-000000000202",
+            metadata: { spaceId: "019b0000-0000-7000-8000-000000000101" },
+            createdAt: now,
+          },
+        ]);
+      }
+      if (
+        path === "/api/v1/public/file-requests/test-request" &&
+        request.method === "GET"
+      ) {
+        return jsonResponse({
+          title: "收集报告",
+          description: "请提交文本文件",
+          expiresAt: "2027-01-01T00:00:00Z",
+          maxFiles: 2,
+          maxTotalBytes: 1024,
+          maxFileBytes: 512,
+          allowedContentTypes: ["text/plain"],
+          uploadedFiles: 0,
+          uploadedBytes: 0,
+        });
+      }
+      if (
+        path === "/api/v1/public/file-requests/test-request/uploads" &&
+        request.method === "POST"
+      ) {
+        const body = (await request.json()) as { name: string; sizeBytes: number };
+        return jsonResponse(
+          {
+            uploadId: "upload-public-1",
+            name: body.name,
+            sizeBytes: body.sizeBytes,
+            expiresAt: "2026-12-26T00:00:00Z",
+          },
+          201,
+        );
+      }
+      if (
+        path === "/api/v1/public/file-requests/test-request/uploads/upload-public-1/content" &&
+        request.method === "PUT"
+      ) {
+        return jsonResponse({
+          fileId: "019b0000-0000-7000-8000-000000000902",
+          name: "hello.txt",
+          sizeBytes: 5,
+          uploadedFiles: 1,
+          uploadedBytes: 5,
+        });
       }
       if (path === "/api/v1/public/shares/test-token" && request.method === "GET") {
         if (!options.publicShare) {
@@ -1054,7 +1375,8 @@ describe("App shell and routes", () => {
     expect(await screen.findByText("测试空间")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "调整配额 测试空间" }));
 
-    const input = await screen.findByLabelText("新配额（字节）");
+    fireEvent.change(screen.getByLabelText("配额单位"), { target: { value: "B" } });
+    const input = await screen.findByLabelText("新配额");
     fireEvent.change(input, { target: { value: "2048" } });
     fireEvent.click(screen.getByRole("button", { name: "保存配额" }));
 
@@ -1482,6 +1804,192 @@ describe("App shell and routes", () => {
     expect(
       await screen.findByText(/认证失败（401）：Token 无效、已撤销或已过期/),
     ).toBeInTheDocument();
+  });
+
+
+  it("starts an async folder copy job and polls until completion", async () => {
+    const state = mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "更多操作 项目资料" }),
+      { button: 0, ctrlKey: false, pointerType: "mouse" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制到…" }));
+
+    expect(await screen.findByLabelText("新文件夹名称")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("新文件夹名称"), {
+      target: { value: "项目副本" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "开始复制" }));
+
+    expect(await screen.findByText(/文件夹“项目副本”复制完成/)).toBeInTheDocument();
+    expect(state.entries.some((entry) => entry.name === "项目副本")).toBe(true);
+  });
+
+  it("clears all recycle-bin entries asynchronously", async () => {
+    const state = mockApi({
+      trash: [
+        {
+          nodeType: "file",
+          nodeId: "019b0000-0000-7000-8000-000000000603",
+          name: "批量旧文件.txt",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          parentId: null,
+          sizeBytes: 2048,
+          contentType: "text/plain",
+          deletedAt: now,
+          purgeAfter: "2027-01-23T10:00:00Z",
+        },
+      ],
+    });
+
+    renderAppAt("/trash");
+    await screen.findByText("批量旧文件.txt");
+    fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+    expect(await screen.findByRole("heading", { name: "清空回收站" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认清空" }));
+
+    expect(await screen.findByText("回收站清空完成")).toBeInTheDocument();
+    expect(await screen.findByText("回收站为空")).toBeInTheDocument();
+    expect(state.trash).toHaveLength(0);
+  });
+
+  it("batch restores selected recycle-bin entries", async () => {
+    const state = mockApi({
+      trash: [
+        {
+          nodeType: "file",
+          nodeId: "019b0000-0000-7000-8000-000000000604",
+          name: "恢复A.txt",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          parentId: null,
+          sizeBytes: 12,
+          contentType: "text/plain",
+          deletedAt: now,
+          purgeAfter: "2027-01-23T10:00:00Z",
+        },
+      ],
+    });
+
+    renderAppAt("/trash");
+    await screen.findByText("恢复A.txt");
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择 恢复A.txt" }));
+    fireEvent.click(screen.getByRole("button", { name: "恢复所选" }));
+
+    expect(await screen.findByText("批量恢复完成")).toBeInTheDocument();
+    expect(state.trash).toHaveLength(0);
+  });
+
+
+  it("searches files globally from the search page", async () => {
+    mockApi();
+
+    renderAppAt("/search");
+    fireEvent.change(await screen.findByLabelText("搜索文件或文件夹"), {
+      target: { value: "说明" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+
+    expect(await screen.findByText("说明.txt")).toBeInTheDocument();
+    expect(screen.queryByText("项目资料")).not.toBeInTheDocument();
+  });
+
+  it("renders the activity timeline", async () => {
+    mockApi();
+
+    renderAppAt("/activity");
+
+    expect(await screen.findByText("创建文件")).toBeInTheDocument();
+    expect(screen.getByText("file.created")).toBeInTheDocument();
+    expect(screen.getByText("操作人：Root Admin")).toBeInTheDocument();
+  });
+
+  it("submits a file through a public file request page", async () => {
+    mockApi();
+
+    renderAppAt("/r/test-request");
+    expect(await screen.findByRole("heading", { name: "收集报告" })).toBeInTheDocument();
+    const input = screen.getByLabelText("选择要提交的文件");
+    // jsdom/Vitest cannot read bytes from a jsdom Blob when constructing a
+    // Request; a string-backed File-like object exercises the same UI flow.
+    const file = Object.assign("hello", {
+      name: "hello.txt",
+      size: 5,
+      type: "text/plain",
+    }) as unknown as File;
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "提交文件" }));
+
+    expect(await screen.findByText(/已提交 hello.txt/)).toBeInTheDocument();
+  });
+
+
+  it("creates a folder file request link from folder details", async () => {
+    const state = mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "更多操作 项目资料" }),
+      { button: 0, ctrlKey: false, pointerType: "mouse" },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "详情" }));
+    fireEvent.click(await screen.findByRole("button", { name: "文件请求" }));
+    fireEvent.click(await screen.findByRole("button", { name: "创建文件请求" }));
+
+    const created = await screen.findByTestId("file-request-created");
+    expect(created).toHaveTextContent("/r/fr_test_secret");
+    expect(state.fileRequests).toHaveLength(1);
+  });
+
+
+  it("shows the current location and jumps by manual path input", async () => {
+    mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    expect(await screen.findByText("当前位于")).toBeInTheDocument();
+    expect(screen.getByLabelText("输入目录路径")).toHaveValue("/");
+    fireEvent.change(screen.getByLabelText("输入目录路径"), {
+      target: { value: "/项目资料" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "跳转" }));
+
+    expect(await screen.findByText("方案.txt")).toBeInTheDocument();
+    expect(await screen.findByLabelText("输入目录路径")).toHaveValue("/项目资料");
+  });
+
+  it("shows friendly file type, parent path and file ID in details", async () => {
+    mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+
+    expect(await screen.findByText("文本")).toBeInTheDocument();
+    expect(screen.getByText("文件 ID")).toBeInTheDocument();
+    expect(screen.getAllByText("/").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows quota percentage above 100% when usage exceeds the limit", async () => {
+    mockApi({
+      adminSpaces: [
+        {
+          spaceId: "019b0000-0000-7000-8000-000000000502",
+          tenantId: adminUser.tenantId,
+          name: "超额空间",
+          kind: "personal",
+          ownerUserId: adminUser.id,
+          quotaBytes: 5 * 1024 * 1024,
+          usedBytes: 10 * 1024 * 1024,
+          reservedBytes: 0,
+          updatedAt: now,
+        },
+      ],
+    });
+
+    renderAppAt("/admin/quota");
+    expect(await screen.findByText(/200%/)).toBeInTheDocument();
   });
 
 });

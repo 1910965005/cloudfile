@@ -60,7 +60,7 @@
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/预留**
-- v0.8 首期已实现：内部共享 `/shares` 基础与统一公开下载、文件多版本、WebDAV 网关（只做 WebDAV，不做 S3/SFTP 等网关）与 `/settings/webdav` 引导、Rust CLI；规划/待实施：内部共享/公开分享增强（密码/次数/固定版本/manifest 等）、WebDAV `PROPPATCH`/跨空间 MOVE/COPY/客户端手工验收、文件夹异步复制/回收站批量清空/高性能异步清理、文件请求 `/r/{token}`、后端搜索、活动时间线/Webhook 通知
+- v0.8 首期已实现：内部共享 `/shares` 与统一公开下载、文件多版本、WebDAV 网关与 `/settings/webdav` 引导、Rust CLI、文件夹异步复制 job、回收站批量/清空与 S3 批量清理、文件请求 `/r/{token}`、搜索 `/search`、活动时间线 `/activity` 与 Webhook/签名投递；仍待后续：公开分享增强（密码/次数/固定版本/manifest/水印）、内部共享/文件请求/Webhook 管理 UI 增强、WebDAV `PROPPATCH`/跨空间 MOVE/COPY/客户端手工验收、搜索全文/trigram 索引、通知渠道与桌面端/SDK
 - 后续：视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、PWA、OTel、多实例共享限流；Playwright/E2E 按决定暂缓
 - 计费/套餐/支付模块（当前无内置商业化计费）
 

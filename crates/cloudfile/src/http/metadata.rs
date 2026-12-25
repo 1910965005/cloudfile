@@ -595,3 +595,38 @@ pub async fn remove_grant(
     metadata::remove_grant(db, context.user.id, node, grantee, grantee_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveFolderPathQuery {
+    pub path: String,
+}
+
+/// Resolve a slash-separated folder path in a space (quick location jump).
+#[utoipa::path(
+    get,
+    path = "/api/v1/spaces/{space_id}/folders/resolve",
+    tag = "metadata",
+    operation_id = "resolveFolderPath",
+    params(
+        ("space_id" = Uuid, Path, description = "Space ID"),
+        ("path" = String, Query, description = "Folder path such as /a/c/dd")
+    ),
+    responses(
+        (status = 200, description = "Resolved folder", body = FolderDto),
+        (status = 400, description = "Invalid path", body = ErrorResponse),
+        (status = 404, description = "Folder not found or inaccessible", body = ErrorResponse)
+    )
+)]
+pub async fn resolve_folder_path(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(space_id): Path<Uuid>,
+    Query(query): Query<ResolveFolderPathQuery>,
+) -> Result<Json<FolderDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let folder = metadata::resolve_folder_path(db, context.user.id, space_id, &query.path).await?;
+    Ok(Json(FolderDto::from(folder)))
+}

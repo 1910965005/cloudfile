@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/api/v1/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity timeline derived from the append-only audit log, filtered by
+         *     tenant and the caller's accessible spaces (platform admins see all tenant
+         *     events).
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/emergency-mode": {
         parameters: {
             query?: never;
@@ -213,6 +234,59 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Query a folder copy job's status, progress and final target node. */
+        get: operations["getCopyJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copy-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request cancellation of a pending/running copy job (best effort at batch
+         *     boundaries; copied staging data and quota are cleaned up by the worker).
+         */
+        post: operations["cancelCopyJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/file-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFileRequest"];
+        put?: never;
+        post?: never;
+        delete: operations["revokeFileRequest"];
         options?: never;
         head?: never;
         patch?: never;
@@ -437,6 +511,23 @@ export interface paths {
         patch: operations["renameFolder"];
         trace?: never;
     };
+    "/api/v1/folders/{folder_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an asynchronous copy of a folder and its active subtree. */
+        post: operations["copyFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders/{folder_id}/entries": {
         parameters: {
             query?: never;
@@ -544,6 +635,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/file-requests/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPublicFileRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/file-requests/{token}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPublicFileRequestUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/file-requests/{token}/uploads/{upload_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["uploadPublicFileRequestContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/shares/{token}": {
         parameters: {
             query?: never;
@@ -625,6 +764,23 @@ export interface paths {
         };
         /** Download a file within a shared folder. No authentication. */
         get: operations["getPublicSharedFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search active file/folder metadata in spaces the caller belongs to. */
+        get: operations["searchFiles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -769,6 +925,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{space_id}/file-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listFileRequests"];
+        put?: never;
+        post: operations["createFileRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{space_id}/files": {
         parameters: {
             query?: never;
@@ -797,6 +969,23 @@ export interface paths {
         put?: never;
         /** Create a folder in the space root or under an existing folder. */
         post: operations["createFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space_id}/folders/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a slash-separated folder path in a space (quick location jump). */
+        get: operations["resolveFolderPath"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -977,6 +1166,58 @@ export interface paths {
         get: operations["listTrash"];
         put?: never;
         post?: never;
+        /** Clear all recycle-bin roots visible to the current user asynchronously. */
+        delete: operations["clearTrash"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Query progress and per-item results for a trash batch. */
+        get: operations["getTrashBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permanently delete multiple recycle-bin roots asynchronously. */
+        post: operations["purgeTrashBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore multiple recycle-bin roots asynchronously with per-item results. */
+        post: operations["restoreTrashBatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1137,6 +1378,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant webhook endpoints (platform administrator only). */
+        get: operations["listWebhooks"];
+        put?: never;
+        /** Create a tenant webhook endpoint (platform administrator only). */
+        post: operations["createWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a webhook endpoint (platform administrator only). */
+        delete: operations["deleteWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{webhook_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent delivery attempts for a webhook (platform administrator only). */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -1175,6 +1468,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActivityEventDto: {
+            action: string;
+            actorName?: string | null;
+            /** Format: uuid */
+            actorUserId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            metadata: unknown;
+            /** Format: uuid */
+            targetId?: string | null;
+            targetType?: string | null;
+        };
         AdminSpaceListQuery: {
             /**
              * Format: int64
@@ -1268,6 +1575,42 @@ export interface components {
              */
             targetSpaceId?: string | null;
         };
+        CopyJobDto: {
+            conflictPolicy: string;
+            /** Format: int64 */
+            copiedBytes: number;
+            /** Format: int64 */
+            copiedFiles: number;
+            /** Format: date-time */
+            createdAt: string;
+            error?: string | null;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            quotaReservedBytes: number;
+            /** Format: uuid */
+            sourceFolderId: string;
+            /** Format: uuid */
+            sourceSpaceId: string;
+            /** Format: date-time */
+            startedAt?: string | null;
+            status: string;
+            targetName: string;
+            /** Format: uuid */
+            targetNodeId?: string | null;
+            /** Format: uuid */
+            targetParentId?: string | null;
+            /** Format: uuid */
+            targetSpaceId: string;
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            totalFiles: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         CreateFileRequest: {
             /** Format: uuid */
             blobId?: string | null;
@@ -1277,6 +1620,30 @@ export interface components {
             parentId?: string | null;
             /** Format: int64 */
             sizeBytes: number;
+        };
+        CreateFileRequestRequest: {
+            allowedContentTypes?: string[] | null;
+            description?: string | null;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            folderId: string;
+            /** Format: int64 */
+            maxFileBytes?: number | null;
+            /** Format: int32 */
+            maxFiles?: number | null;
+            /** Format: int64 */
+            maxTotalBytes?: number | null;
+            title: string;
+        };
+        CreateFolderCopyRequest: {
+            /** @description `fail` (default) or `rename`. */
+            conflictPolicy?: string | null;
+            name?: string | null;
+            /** Format: uuid */
+            targetParentId?: string | null;
+            /** Format: uuid */
+            targetSpaceId?: string | null;
         };
         CreateFolderRequest: {
             name: string;
@@ -1310,6 +1677,19 @@ export interface components {
              */
             targetFileId?: string | null;
         };
+        CreateWebhookRequest: {
+            events?: string[] | null;
+            name: string;
+            secret?: string | null;
+            url: string;
+        };
+        CreatedFileRequestResponse: {
+            /** @description Public page path (`/r/{token}`). */
+            path: string;
+            request: components["schemas"]["FileRequestDto"];
+            /** @description Plaintext token, returned once at creation. */
+            token: string;
+        };
         CreatedShareLinkResponse: {
             link: components["schemas"]["ShareLinkDto"];
             /** @description Plaintext share token; shown only once at creation. */
@@ -1330,6 +1710,10 @@ export interface components {
             /** Format: uuid */
             referenceId?: string | null;
             referenceType?: string | null;
+        };
+        DeliveryListQuery: {
+            /** Format: int64 */
+            limit?: number | null;
         };
         DownloadRequest: {
             /** @description Whether the server may fall back to its default mode. */
@@ -1428,6 +1812,40 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        FileRequestDto: {
+            allowedContentTypes?: string[] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy?: string | null;
+            description: string;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            folderId: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+            /** Format: int64 */
+            maxFileBytes: number;
+            /** Format: int32 */
+            maxFiles: number;
+            /** Format: int64 */
+            maxTotalBytes: number;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** Format: uuid */
+            spaceId: string;
+            title: string;
+            tokenPrefix: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            uploadedBytes: number;
+            /** Format: int32 */
+            uploadedFiles: number;
         };
         FolderDto: {
             /** Format: date-time */
@@ -1563,6 +1981,49 @@ export interface components {
             /** @description Path relative to the shared folder root (mutually exclusive with entry). */
             path?: string | null;
         };
+        PublicFileRequestDto: {
+            allowedContentTypes?: string[] | null;
+            description: string;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: int64 */
+            maxFileBytes: number;
+            /** Format: int32 */
+            maxFiles: number;
+            /** Format: int64 */
+            maxTotalBytes: number;
+            title: string;
+            /** Format: int64 */
+            uploadedBytes: number;
+            /** Format: int32 */
+            uploadedFiles: number;
+        };
+        PublicFileRequestUploadRequest: {
+            contentType?: string | null;
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
+        PublicFileRequestUploadResultDto: {
+            /** Format: uuid */
+            fileId: string;
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: int64 */
+            uploadedBytes: number;
+            /** Format: int32 */
+            uploadedFiles: number;
+        };
+        PublicFileRequestUploadSessionDto: {
+            /** Format: date-time */
+            expiresAt: string;
+            name: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** Format: uuid */
+            uploadId: string;
+        };
         PublicLinkItemDto: {
             /** Format: date-time */
             createdAt: string;
@@ -1637,6 +2098,60 @@ export interface components {
         };
         RenameRequest: {
             name: string;
+        };
+        ResolveFolderPathQuery: {
+            path: string;
+        };
+        SearchHitDto: {
+            contentType?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy?: string | null;
+            createdByName?: string | null;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: int64 */
+            sizeBytes?: number | null;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SearchQuery: {
+            /** @description `file` or `folder`. */
+            kind?: string | null;
+            /** Format: int64 */
+            limit?: number | null;
+            /** Format: int64 */
+            maxSize?: number | null;
+            /** Format: int64 */
+            minSize?: number | null;
+            /** Format: int64 */
+            offset?: number | null;
+            /** Format: uuid */
+            ownerId?: string | null;
+            q?: string | null;
+            /** Format: uuid */
+            spaceId?: string | null;
+            /** Format: date-time */
+            updatedAfter?: string | null;
+            /** Format: date-time */
+            updatedBefore?: string | null;
+        };
+        SearchResponse: {
+            items: components["schemas"]["SearchHitDto"][];
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
         };
         SetGrantRequest: {
             permission: string;
@@ -1797,6 +2312,48 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        TrashBatchDto: {
+            /** Format: date-time */
+            createdAt: string;
+            error?: string | null;
+            /** Format: int32 */
+            failed: number;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["TrashBatchItemDto"][];
+            kind: string;
+            /** Format: int32 */
+            processed: number;
+            /** Format: int64 */
+            releasedBytes: number;
+            /** Format: date-time */
+            startedAt?: string | null;
+            status: string;
+            /** Format: int32 */
+            succeeded: number;
+            /** Format: int32 */
+            total: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TrashBatchItemDto: {
+            error?: string | null;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: int64 */
+            releasedBytes: number;
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TrashBatchRequest: {
+            entries: components["schemas"]["TrashEntryRef"][];
+        };
         TrashEntryDto: {
             contentType?: string | null;
             /** Format: date-time */
@@ -1814,6 +2371,11 @@ export interface components {
             /** Format: uuid */
             spaceId: string;
             spaceName: string;
+        };
+        TrashEntryRef: {
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
         };
         UpdateSpaceQuotaRequest: {
             /** Format: int64 */
@@ -1941,6 +2503,47 @@ export interface components {
             /** @description WebDAV endpoint template for an explicit space ID. */
             spaces: string;
         };
+        WebhookCreatedResponse: {
+            /** @description Signing secret shown once at creation. */
+            secret: string;
+            webhook: components["schemas"]["WebhookDto"];
+        };
+        WebhookDeliveryDto: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            eventAction: string;
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            id: string;
+            lastError?: string | null;
+            /** Format: int32 */
+            lastStatusCode?: number | null;
+            payload: unknown;
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: uuid */
+            webhookId: string;
+        };
+        WebhookDto: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            createdBy?: string | null;
+            enabled: boolean;
+            events: string[];
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            updatedAt: string;
+            url: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1950,6 +2553,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description Limit (1-200, default 100) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+                /** @description Exact audit action filter */
+                action?: string;
+                /** @description Filter by metadata.spaceId */
+                spaceId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent activity events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityEventDto"][];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmergencyMode: {
         parameters: {
             query?: never;
@@ -2448,6 +3089,143 @@ export interface operations {
                 content?: never;
             };
             /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCopyJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Copy job ID */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Copy job status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyJobDto"];
+                };
+            };
+            /** @description Copy job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelCopyJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Copy job ID */
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyJobDto"];
+                };
+            };
+            /** @description Copy job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Job already completed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getFileRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRequestDto"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeFileRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File request ID */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File request revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRequestDto"];
+                };
+            };
+            /** @description Not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3136,6 +3914,69 @@ export interface operations {
             };
         };
     };
+    copyFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Source folder ID */
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFolderCopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Copy job accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyJobDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Insufficient permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Source or target not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Name conflict or quota exceeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listFolderEntries: {
         parameters: {
             query?: never;
@@ -3463,6 +4304,135 @@ export interface operations {
             };
         };
     };
+    getPublicFileRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File request token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public file request metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicFileRequestDto"];
+                };
+            };
+            /** @description Unavailable, expired or revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPublicFileRequestUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File request token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicFileRequestUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Upload session created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicFileRequestUploadSessionDto"];
+                };
+            };
+            /** @description Invalid request or content type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File request unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Limit exceeded */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadPublicFileRequestContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description File request token */
+                token: string;
+                /** @description Upload session ID */
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File submitted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicFileRequestUploadResultDto"];
+                };
+            };
+            /** @description File request or upload not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Name conflict or limits reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPublicShare: {
         parameters: {
             query?: never;
@@ -3643,6 +4613,65 @@ export interface operations {
                 };
             };
             /** @description Share or file not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    searchFiles: {
+        parameters: {
+            query?: {
+                /** @description Name keyword (required, 1-200 chars) */
+                q?: string;
+                /** @description Restrict to one space */
+                spaceId?: string;
+                /** @description file or folder */
+                kind?: string;
+                /** @description Creator user ID */
+                ownerId?: string;
+                /** @description ISO8601 lower bound */
+                updatedAfter?: string;
+                /** @description ISO8601 upper bound */
+                updatedBefore?: string;
+                /** @description Minimum file size */
+                minSize?: number;
+                /** @description Maximum file size */
+                maxSize?: number;
+                /** @description Page size (1-200, default 50) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching metadata entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Requested space not accessible */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3954,6 +4983,83 @@ export interface operations {
             };
         };
     };
+    listFileRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File requests in space */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRequestDto"][];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createFileRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFileRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description File request created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedFileRequestResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Editor permission required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     createFile: {
         parameters: {
             query?: never;
@@ -4017,6 +5123,50 @@ export interface operations {
             };
             /** @description Name already exists */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveFolderPath: {
+        parameters: {
+            query: {
+                /** @description Folder path such as /a/c/dd */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resolved folder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDto"];
+                };
+            };
+            /** @description Invalid path */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Folder not found or inaccessible */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4483,6 +5633,151 @@ export interface operations {
             };
         };
     };
+    clearTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Clear batch accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchDto"];
+                };
+            };
+            /** @description API token lacks spaces:write */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTrashBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trash batch ID */
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trash batch status and items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchDto"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    purgeTrashBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Purge batch accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Entry is not a visible recycle-bin root */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreTrashBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Restore batch accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Entry is not a visible recycle-bin root */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     purgeTrashEntry: {
         parameters: {
             query?: never;
@@ -4876,6 +6171,142 @@ export interface operations {
             };
             /** @description Upload session is not active */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook endpoints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDto"][];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description Webhook created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookCreatedResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Limit (1-500, default 100) */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Webhook ID */
+                webhook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryDto"][];
+                };
+            };
+            /** @description Webhook not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -5,7 +5,7 @@
 | 文档状态 | v0.8 设计基线（部分实现/部分规划，见各节状态标注） |
 | 日期 | 2026-12-25 |
 | 关联文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[Web 指南](web-ui-guide.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 当前实现 | 已实现：只读公开分享链接（`/s/{token}` 页面、文件/文件夹公开 API、撤销/过期/哈希存储/审计）、统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础、文件复制、**独立 WebDAV 网关 `cloudfile-dav`（首期协议/锁/认证/流式/版本/回收站/配额）与 Web `/settings/webdav` 配置引导**；公开分享增强、Rust CLI、文件夹异步复制等仍按本文件后续章节实施 |
+| 当前实现 | 已实现：只读公开分享链接与统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础与批量/异步复制、文件版本、**独立 WebDAV 网关 `cloudfile-dav` + Web `/settings/webdav` + Rust CLI**；7.3 文件请求 `/r/{token}`（公开提交页/受限上传/配额与审计）、7.4 元数据搜索 `/api/v1/search` + `/search`、7.6 活动时间线 `/api/v1/activity` + `/activity` 与 Webhook 订阅/签名/重试（`/api/v1/webhooks`）首期已实现；公开分享增强（密码/次数/水印/manifest）等后续按需推进 |
 
 ## 1. 共享模型总览
 
@@ -181,7 +181,9 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 - 页面响应：`Cache-Control: no-store`、`X-Robots-Tag: noindex, nofollow`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`、`frame-ancestors 'none'`；不加载第三方追踪。
 - 后续分享增强（7.1）：密码保护（存密码哈希/验证流程）、下载次数/访问次数限制、固定分享版本、分享访问分析（最近访问/次数）、水印（预览/下载可配置）、分享管理页与批量撤销、二维码/自定义别名（可选）。所有增强需在文档/契约中明确并默认安全。
 
-## 5. 文件请求 / 投递链接（7.3 规划）
+## 5. 文件请求 / 投递链接（7.3 首期已实现）
+
+> 实施状态：`file_request` / `file_request_upload` 表、`POST/GET/DELETE /api/v1/spaces/{space_id}/file-requests` 与 `/api/v1/file-requests/{id}`、公开 `GET /api/v1/public/file-requests/{token}`、`POST .../uploads`、`PUT .../uploads/{upload_id}/content`、Web `/r/{token}` 提交页已实现；Token 仅存哈希、有效期/撤销、maxFiles/maxTotalBytes/maxFileBytes/允许类型限制、目标空间 editor 校验、复用上传会话与配额、审计 `file_request.uploaded`。首期仅公开单文件代理上传（全局上限 `CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES` 默认 100 MiB），管理 UI 与可选审核/隔离目录留待后续。
 
 与公开只读分享对称的“请外部/内部提交文件到指定目录”能力：
 
@@ -292,10 +294,10 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 | --- | --- | --- |
 | 7.1 公开分享增强 | 密码保护（哈希+解锁会话/令牌）、访问/下载次数限制、固定版本分享、访问统计分析/管理页、水印（下载/预览可选）、二维码/自定义别名（可选）；全部基于现有 `share_link` 扩展并写审计 | 分享基础、版本（固定版本） |
 | 7.2 内部共享完善 | `/shares` received/outgoing、授权列表/成员管理 API、共享边界面包屑、权限 UI、通知 | 现有 grant/space role、用户搜索最小 API |
-| 7.3 文件请求/投递链接 | `file_request` 模型、`/r/{token}` 匿名提交页、受限上传会话/配额/审计/防滥用、可选审核 | 上传状态机、配额、限流 |
-| 7.4 搜索 | 后端名称/类型/大小/时间/所有者/空间过滤，PostgreSQL trigram/全文索引；后续 OCR/内容索引独立评估；Web 全局搜索框与 `/search` 页面或 `/files?scope=all&q=`（建议独立 `/search` 或复用 q 参数扩展，设计时确认） | 元数据、索引/迁移 |
+| 7.3 文件请求/投递链接 | `file_request` 模型、`/r/{token}` 匿名提交页、受限上传会话/配额/审计/防滥用、可选审核（**首期已实现公开单文件提交与限制/撤销/审计；管理 UI、可选审核与匿名并发限流增强待续**） | 上传状态机、配额、限流 |
+| 7.4 搜索 | 后端名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 trigram/全文/OCR 独立评估；Web 全局搜索框与 `/search` 页面（**首期已实现 `/api/v1/search` 元数据搜索 + `/search` 页面；trigram/全文索引待数据量证明后启用**） | 元数据、索引/迁移 |
 | 7.5 WebDAV + CLI | WebDAV 网关（本文件第 6 节）+ Web `/settings/webdav` 引导；Rust CLI 复用 API/Token/OpenAPI，支持上传/下载/续传/目录/回收站/版本/分享/同步基础 | 本文件、API 稳定、upload-core |
-| 7.6 活动与通知 | 活动时间线（文件/共享/配额/版本事件）、Webhook（签名/重试/死信/事件类型）、站内通知/邮件/IM（可插拔）；按权限过滤；`activity`/`webhook` 表与任务 | 审计/同步/任务系统 |
+| 7.6 活动与通知 | 活动时间线（文件/共享/配额/版本事件）、Webhook（签名/重试/死信/事件类型）、站内通知/邮件/IM（可插拔）；按权限过滤（**首期已实现 `/api/v1/activity` + `/activity` 基于审计日志按租户/空间过滤；Webhook 端点 CRUD/投递查询/HMAC-SHA256 签名/任务重试与死信/scan 队列；站内通知/邮件/IM 待续**） | 审计/同步/任务系统 |
 
 ## 8. 待确认/实现前检查
 

@@ -8,6 +8,9 @@ export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
 export type PreviewStatusDto = components["schemas"]["PreviewStatusDto"];
 export type OpsSummaryResponse = components["schemas"]["OpsSummaryResponse"];
 export type TrashEntryDto = components["schemas"]["TrashEntryDto"];
+export type CopyJobDto = components["schemas"]["CopyJobDto"];
+export type TrashBatchDto = components["schemas"]["TrashBatchDto"];
+export type TrashEntryRef = components["schemas"]["TrashEntryRef"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -278,4 +281,118 @@ export async function purgeTrashEntry(entry: TrashEntryDto): Promise<void> {
   if (!response.ok) {
     throw new Error(errorMessage(error, response.status, "永久删除失败"));
   }
+}
+
+
+export async function copyFolder(
+  folderId: string,
+  input: {
+    targetSpaceId?: string | null;
+    targetParentId?: string | null;
+    name?: string | null;
+    conflictPolicy?: "fail" | "rename" | null;
+  },
+): Promise<CopyJobDto> {
+  const { data, error, response } = await api.POST(
+    "/api/v1/folders/{folder_id}/copy",
+    {
+      params: { path: { folder_id: folderId } },
+      body: {
+        targetSpaceId: input.targetSpaceId ?? null,
+        targetParentId: input.targetParentId ?? null,
+        name: input.name ?? null,
+        conflictPolicy: input.conflictPolicy ?? "fail",
+      },
+    },
+  );
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `文件夹复制请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function fetchCopyJob(jobId: string): Promise<CopyJobDto> {
+  const { data, error, response } = await api.GET("/api/v1/copy-jobs/{job_id}", {
+    params: { path: { job_id: jobId } },
+  });
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `复制任务状态请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function cancelCopyJob(jobId: string): Promise<CopyJobDto> {
+  const { data, error, response } = await api.POST("/api/v1/copy-jobs/{job_id}/cancel", {
+    params: { path: { job_id: jobId } },
+  });
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `取消复制任务失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function purgeTrashBatch(entries: TrashEntryRef[]): Promise<TrashBatchDto> {
+  const { data, error, response } = await api.POST("/api/v1/trash/purge", {
+    body: { entries },
+  });
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `批量永久删除请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function restoreTrashBatch(entries: TrashEntryRef[]): Promise<TrashBatchDto> {
+  const { data, error, response } = await api.POST("/api/v1/trash/restore", {
+    body: { entries },
+  });
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `批量恢复请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function clearTrash(): Promise<TrashBatchDto> {
+  const { data, error, response } = await api.DELETE("/api/v1/trash");
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `清空回收站请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function fetchTrashBatch(batchId: string): Promise<TrashBatchDto> {
+  const { data, error, response } = await api.GET("/api/v1/trash/batches/{batch_id}", {
+    params: { path: { batch_id: batchId } },
+  });
+  if (!response.ok || !data) {
+    const message =
+      error && "error" in error
+        ? error.error.message
+        : `回收站批次状态请求失败（HTTP ${response.status}）`;
+    throw new Error(message);
+  }
+  return data;
 }

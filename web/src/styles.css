@@ -2958,3 +2958,266 @@ code {
   font-size: 0.84rem;
   line-height: 1.55;
 }
+
+
+/* Async copy job and trash batch UI */
+.copy-job-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.copy-job-head,
+.trash-batch-banner,
+.trash-header-actions,
+.trash-bulk-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.copy-job-head {
+  justify-content: flex-start;
+}
+
+.trash-batch-banner {
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.trash-batch-banner > div {
+  display: grid;
+  gap: 3px;
+}
+
+.trash-bulk-toolbar {
+  justify-content: flex-start;
+  padding: 8px 0;
+}
+
+.trash-bulk-toolbar .trash-actions {
+  margin-left: auto;
+}
+
+
+/* Search, activity and public file request pages */
+.search-page-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.search-page-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.search-page-input input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding-left: 0 !important;
+}
+
+.search-result-summary {
+  padding: 8px 4px;
+  font-size: 0.8rem;
+}
+
+.search-hit-row {
+  grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) minmax(90px, 0.8fr) minmax(140px, 1fr) !important;
+}
+
+.activity-filter-bar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.activity-filter-bar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.activity-item {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.activity-item-head,
+.activity-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.activity-item-meta {
+  justify-content: flex-start;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.file-request-uploaded {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.file-request-uploaded h2 {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+}
+
+.file-request-uploaded ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.webdav-check-success {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+
+/* File request dialog */
+.file-request-limits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.file-request-created,
+.file-request-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.file-request-list h3 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.file-request-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.file-request-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.file-request-list li > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+
+
+/* Directory location quick jump + quota units */
+.location-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 2px 0;
+}
+
+.location-current {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.location-current code {
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.location-jump-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.location-jump-form input {
+  min-width: 240px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+}
+
+.quota-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.quota-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.quota-input-row select {
+  width: 110px;
+}
+
+.progress-track.over-quota > span {
+  background: var(--danger);
+}

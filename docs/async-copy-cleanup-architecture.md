@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.8 设计基线（规划中，待实施） |
+| 文档状态 | v0.8 设计基线（首期已实现：文件夹异步复制、回收站批量/清空、S3 批量清理与任务治理） |
 | 日期 | 2026-12-25 |
 | 关联文档 | [设计与工程标准](design-standards.md)、[架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[文件版本架构](file-versions-architecture.md)、[运维手册](operations.md) |
-| 当前实现 | 已实现：文件同步复制、回收站单条/子树恢复与永久删除、Worker sweep 逐个处理过期回收站、单对象清理任务；本文件描述文件夹异步复制、回收站批量/清空、批次化/高性能异步清理与任务治理设计 |
+| 当前实现 | 首期已实现：文件复制改用 S3 CopyObject（失败回退 GET/PUT）、文件夹异步复制 job（202/进度/取消/staging 隐藏/配额预占结算/冲突 fail|rename/同步审计/失败批量清理）、回收站批量 restore/purge/clear 与逐项结果、过期回收站 sweep 只入队、S3 `delete_objects` 批量清理、`quota_ledger` 复用、任务归档与 copy 队列/worker-copy 隔离、Web 文件夹复制进度与回收站批量 UI；大目录分片/取消细粒度/对象存储 CopyObject 失败逐项重试等后续增强按需推进 |
 
 ## 1. 目标与原则
 

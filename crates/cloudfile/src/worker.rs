@@ -10,16 +10,20 @@ use std::{future::Future, time::Duration};
 
 use cloudfile_storage::S3Storage;
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    copy_job::{self, CopyJobError},
     quota,
     sync::{self, SyncError, SyncMaintenanceSettings},
-    task::{Task, TaskQueue, TaskStatus},
+    task::{self, NewTask, Task, TaskQueue, TaskStatus},
     trash::{self, TrashError, TrashSettings},
+    trash_batch::{self, TrashBatchError},
     upload::{self, UploadError},
     version::{self, VersionError, VersionSettings},
+    webhook,
 };
 
 #[derive(Debug, Clone)]
@@ -52,6 +56,8 @@ pub enum WorkerError {
     Sync(SyncError),
     Trash(TrashError),
     Version(VersionError),
+    CopyJob(CopyJobError),
+    TrashBatch(TrashBatchError),
 }
 
 impl From<sqlx::Error> for WorkerError {
@@ -84,6 +90,18 @@ impl From<VersionError> for WorkerError {
     }
 }
 
+impl From<CopyJobError> for WorkerError {
+    fn from(error: CopyJobError) -> Self {
+        Self::CopyJob(error)
+    }
+}
+
+impl From<TrashBatchError> for WorkerError {
+    fn from(error: TrashBatchError) -> Self {
+        Self::TrashBatch(error)
+    }
+}
+
 impl std::fmt::Display for WorkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -92,6 +110,8 @@ impl std::fmt::Display for WorkerError {
             Self::Sync(error) => write!(f, "worker sync maintenance error: {error}"),
             Self::Trash(error) => write!(f, "worker trash maintenance error: {error}"),
             Self::Version(error) => write!(f, "worker version maintenance error: {error}"),
+            Self::CopyJob(error) => write!(f, "worker copy job error: {error}"),
+            Self::TrashBatch(error) => write!(f, "worker trash batch error: {error}"),
         }
     }
 }
@@ -119,8 +139,9 @@ pub struct SweepSummary {
     pub quota_drifts: usize,
     pub sync_compacted_spaces: usize,
     pub sync_pruned_changes: usize,
-    pub trashed_purged: usize,
+    pub trash_purge_scheduled: usize,
     pub versions_pruned: usize,
+    pub tasks_archived: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -185,14 +206,17 @@ impl Worker {
             );
         }
         let trash_settings = TrashSettings::from_env();
-        let trashed_purged = trash::purge_expired_trash(
+        let trash_purge_scheduled = trash::schedule_expired_trash(
             &self.pool,
             trash_settings.retention_days,
             self.config.sweep_batch,
         )
         .await?;
-        if trashed_purged > 0 {
-            tracing::info!(trashed_purged, "expired recycle-bin entries purged");
+        if trash_purge_scheduled > 0 {
+            tracing::info!(
+                trash_purge_scheduled,
+                "expired recycle-bin purge tasks scheduled"
+            );
         }
         let versions_pruned = version::prune_versions(
             &self.pool,
@@ -210,13 +234,30 @@ impl Worker {
         if dav_locks_expired > 0 {
             tracing::info!(dav_locks_expired, "expired WebDAV locks removed");
         }
+        let task_retention_days = std::env::var("CLOUDFILE_TASK_RETENTION_DAYS")
+            .ok()
+            .and_then(|value| value.trim().parse::<i32>().ok())
+            .unwrap_or(7)
+            .clamp(1, 3650);
+        let tasks_archived = sqlx::query(
+            "DELETE FROM task WHERE id IN (                  SELECT id FROM task                  WHERE status IN ('completed', 'cancelled')                    AND COALESCE(completed_at, updated_at) < now() - make_interval(days => $1)                  ORDER BY COALESCE(completed_at, updated_at) LIMIT $2              )",
+        )
+        .bind(task_retention_days)
+        .bind(self.config.sweep_batch)
+        .execute(&self.pool)
+        .await?
+        .rows_affected() as usize;
+        if tasks_archived > 0 {
+            tracing::info!(tasks_archived, "completed/cancelled tasks archived");
+        }
         Ok(SweepSummary {
             expired_uploads,
             quota_drifts: drifts.len(),
             sync_compacted_spaces: sync_summary.compacted_spaces,
             sync_pruned_changes: sync_summary.pruned_changes,
-            trashed_purged,
+            trash_purge_scheduled,
             versions_pruned,
+            tasks_archived,
         })
     }
 
@@ -234,7 +275,7 @@ impl Worker {
         else {
             return Ok(TaskOutcome::Idle);
         };
-        match execute_task(&self.storage, &task).await {
+        match execute_task(&self.pool, &self.storage, &task).await {
             Ok(()) => {
                 let completed = self.queue.complete(task.id, &self.config.worker_id).await?;
                 if !completed {
@@ -341,8 +382,9 @@ impl Worker {
                         tracing::info!(
                             expired_uploads = summary.expired_uploads,
                             quota_drifts = summary.quota_drifts,
-                            trashed_purged = summary.trashed_purged,
+                            trash_purge_scheduled = summary.trash_purge_scheduled,
                             versions_pruned = summary.versions_pruned,
+                            tasks_archived = summary.tasks_archived,
                             "lifecycle sweep completed"
                         );
                     }
@@ -393,7 +435,32 @@ fn failed_delay_ms(delay: Duration) -> u64 {
     u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
 }
 
-async fn execute_task(storage: &S3Storage, task: &Task) -> Result<(), String> {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CopyTreePayload {
+    job_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrashPurgePayload {
+    node_type: String,
+    node_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrashBatchPayload {
+    batch_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WebhookDeliveryPayload {
+    delivery_id: Uuid,
+}
+
+async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result<(), String> {
     match task.kind.as_str() {
         "upload.cleanup" | "file.cleanup" => {
             let payload: CleanupPayload = serde_json::from_value(task.payload.clone())
@@ -407,6 +474,69 @@ async fn execute_task(storage: &S3Storage, task: &Task) -> Result<(), String> {
             .await
             .map_err(|error| error.to_string())
         }
+        "copy.tree" => {
+            let payload: CopyTreePayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid copy payload: {error}"))?;
+            copy_job::execute_copy_job(pool, storage, payload.job_id)
+                .await
+                .map_err(|error| error.to_string())
+        }
+        "trash.purge" => {
+            let payload: TrashPurgePayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid trash purge payload: {error}"))?;
+            execute_single_trash_purge(pool, storage, &payload.node_type, payload.node_id).await
+        }
+        "trash.purge_batch" | "trash.restore_batch" => {
+            let payload: TrashBatchPayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid trash batch payload: {error}"))?;
+            trash_batch::execute_batch(pool, storage, payload.batch_id)
+                .await
+                .map_err(|error| error.to_string())
+        }
+        "webhook.deliver" => {
+            let payload: WebhookDeliveryPayload = serde_json::from_value(task.payload.clone())
+                .map_err(|error| format!("invalid webhook payload: {error}"))?;
+            webhook::deliver(pool, payload.delivery_id)
+                .await
+                .map_err(|error| error.to_string())
+        }
         other => Err(format!("unsupported task kind: {other}")),
     }
+}
+
+async fn execute_single_trash_purge(
+    pool: &PgPool,
+    storage: &S3Storage,
+    node_type: &str,
+    node_id: Uuid,
+) -> Result<(), String> {
+    let report = trash::purge_root_for_worker(pool, node_type, node_id)
+        .await
+        .map_err(|error| error.to_string())?
+        .unwrap_or_default();
+    let keys: Vec<String> = report
+        .objects
+        .into_iter()
+        .filter(|(bucket, _)| bucket == storage.bucket())
+        .map(|(_, key)| key)
+        .collect();
+    if !keys.is_empty() {
+        let deleted = storage
+            .delete_objects(&keys)
+            .await
+            .map_err(|error| error.to_string())?;
+        for (key, _message) in deleted.failed {
+            let _ = task::enqueue(
+                pool,
+                NewTask::new(
+                    "file.cleanup",
+                    json!({ "bucket": storage.bucket(), "objectKey": key }),
+                )
+                .queue("cleanup")
+                .idempotency_key(format!("file.cleanup.obj.{key}")),
+            )
+            .await;
+        }
+    }
+    Ok(())
 }

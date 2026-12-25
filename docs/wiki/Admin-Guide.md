@@ -130,3 +130,9 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - [ ] 回收站保留期（`CLOUDFILE_TRASH_RETENTION_DAYS`）符合数据保留政策
 - [ ] 应急模式使用有记录、时长最小化、事后解除并复核审计
 - [ ] 定期检查 `/metrics` 告警与备份恢复演练结果
+
+
+### WebDAV、Webhook 与异步任务管理（首期）
+- 平台管理员可通过 API 管理租户 Webhook：`POST /api/v1/webhooks`（返回一次性签名 secret）、`GET /api/v1/webhooks`、`DELETE /api/v1/webhooks/{id}`、`GET /api/v1/webhooks/{id}/deliveries`；事件匹配支持 `*`、精确 action 或 `file.*` 类别前缀，投递使用 HMAC-SHA256 签名（`X-Cloudfile-Signature`）并由 `worker-scan` 消费 `scan` 队列重试至多 5 次。
+- `worker-copy` 消费 `copy` 队列（文件夹异步复制）；主 `worker` 消费 `cleanup` 队列（上传/文件清理、回收站单条与批量 purge/restore、版本清理、sweep 调度）；`preview-worker` 消费 `preview` 队列。
+- 文件请求 Token 仅存哈希，可随时通过 `DELETE /api/v1/file-requests/{id}` 撤销；公开上传复用标准上传会话与空间配额，默认单文件上限 100 MiB（`CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES`）。

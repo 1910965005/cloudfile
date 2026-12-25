@@ -149,6 +149,32 @@ services:
       rustfs:
         condition: service_healthy
 
+  worker-copy:
+    <<: *rust-service
+    profiles: ["app"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_WORKER_QUEUES: copy
+    command: ["cargo", "run", "-p", "cloudfile", "--", "worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  worker-scan:
+    <<: *rust-service
+    profiles: ["app"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_WORKER_QUEUES: scan
+    command: ["cargo", "run", "-p", "cloudfile", "--", "worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
   preview-worker:
     <<: *rust-service
     profiles: ["app"]

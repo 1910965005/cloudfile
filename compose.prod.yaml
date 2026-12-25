@@ -32,6 +32,8 @@ x-rust-env: &rust-env
   CLOUDFILE_DAV_INTERNAL_URL: http://dav:8081
   CLOUDFILE_DAV_MAX_UPLOAD_BYTES: ${CLOUDFILE_DAV_MAX_UPLOAD_BYTES:-5368709120}
   CLOUDFILE_DAV_LOCK_MAX_SECONDS: ${CLOUDFILE_DAV_LOCK_MAX_SECONDS:-86400}
+  CLOUDFILE_COPY_MAX_FILES: ${CLOUDFILE_COPY_MAX_FILES:-100000}
+  CLOUDFILE_TASK_RETENTION_DAYS: ${CLOUDFILE_TASK_RETENTION_DAYS:-7}
   CLOUDFILE_MAX_CONCURRENT_REQUESTS: ${CLOUDFILE_MAX_CONCURRENT_REQUESTS:-256}
   CLOUDFILE_UPLOAD_DIRECT_ENABLED: ${CLOUDFILE_UPLOAD_DIRECT_ENABLED:-true}
   CLOUDFILE_PREVIEW_PACK_MIN_ASSETS: ${CLOUDFILE_PREVIEW_PACK_MIN_ASSETS:-32}
@@ -107,6 +109,36 @@ services:
     command: ["cloudfile", "worker"]
     environment:
       <<: *rust-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  worker-copy:
+    build:
+      context: .
+      dockerfile: docker/prod/rust.Dockerfile
+    restart: unless-stopped
+    command: ["cloudfile", "worker"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_WORKER_QUEUES: copy
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  worker-scan:
+    build:
+      context: .
+      dockerfile: docker/prod/rust.Dockerfile
+    restart: unless-stopped
+    command: ["cloudfile", "worker"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_WORKER_QUEUES: scan
     depends_on:
       postgres:
         condition: service_healthy

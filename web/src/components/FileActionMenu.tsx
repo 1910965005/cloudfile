@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
+  Copy,
   Download,
   Eye,
   FolderInput,
@@ -21,6 +22,7 @@ interface FileActionMenuProps {
   onDownload: () => void;
   onRename: () => void;
   onMove: () => void;
+  onCopy: () => void;
   onDelete: () => void;
 }
 
@@ -34,6 +36,7 @@ export function FileActionMenu({
   onDownload,
   onRename,
   onMove,
+  onCopy,
   onDelete,
 }: FileActionMenuProps) {
   return (
@@ -76,6 +79,10 @@ export function FileActionMenu({
               <DropdownMenu.Item className="menu-item" onSelect={onMove}>
                 <FolderInput size={16} />
                 移动到…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="menu-item" onSelect={onCopy}>
+                <Copy size={16} />
+                复制到…
               </DropdownMenu.Item>
               <DropdownMenu.Item className="menu-item danger" onSelect={onDelete}>
                 <Trash2 size={16} />

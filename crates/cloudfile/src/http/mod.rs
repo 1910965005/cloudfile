@@ -1,13 +1,17 @@
+pub mod activity;
 pub mod auth;
 pub mod copy;
+pub mod copy_job;
 pub mod download;
 pub mod error;
+pub mod file_request;
 pub mod metadata;
 pub mod metrics;
 pub mod middleware;
 pub mod ops;
 pub mod preview;
 pub mod quota;
+pub mod search;
 pub mod session;
 pub mod share;
 pub mod spaces;
@@ -16,6 +20,7 @@ pub mod system;
 pub mod trash;
 pub mod upload;
 pub mod version;
+pub mod webhook;
 
 use axum::{
     Router,
@@ -33,6 +38,20 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(system::readiness))
         .route("/api/v1/system/info", get(system::system_info))
         .route("/api/v1/system/capabilities", get(system::capabilities))
+        .route("/api/v1/search", get(search::search_metadata))
+        .route("/api/v1/activity", get(activity::list_activity))
+        .route(
+            "/api/v1/webhooks",
+            get(webhook::list_webhooks).post(webhook::create_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/{webhook_id}",
+            delete(webhook::delete_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/{webhook_id}/deliveries",
+            get(webhook::list_webhook_deliveries),
+        )
         .route("/api/v1/auth/config", get(auth::auth_config))
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))
@@ -91,6 +110,26 @@ pub fn router(state: AppState) -> Router {
             delete(share::revoke_share_link),
         )
         .route(
+            "/api/v1/spaces/{space_id}/file-requests",
+            get(file_request::list_file_requests).post(file_request::create_file_request),
+        )
+        .route(
+            "/api/v1/file-requests/{request_id}",
+            get(file_request::get_file_request).delete(file_request::revoke_file_request),
+        )
+        .route(
+            "/api/v1/public/file-requests/{token}",
+            get(file_request::get_public_file_request),
+        )
+        .route(
+            "/api/v1/public/file-requests/{token}/uploads",
+            post(file_request::create_public_file_request_upload),
+        )
+        .route(
+            "/api/v1/public/file-requests/{token}/uploads/{upload_id}/content",
+            put(file_request::upload_public_file_request_content),
+        )
+        .route(
             "/api/v1/public/shares/{token}",
             get(share::get_public_share),
         )
@@ -110,7 +149,16 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/public/shares/{token}/entries/{file_id}/content",
             get(share::get_public_shared_file_content),
         )
-        .route("/api/v1/trash", get(trash::list_trash))
+        .route(
+            "/api/v1/trash",
+            get(trash::list_trash).delete(trash::clear_trash),
+        )
+        .route("/api/v1/trash/purge", post(trash::purge_trash_batch))
+        .route("/api/v1/trash/restore", post(trash::restore_trash_batch))
+        .route(
+            "/api/v1/trash/batches/{batch_id}",
+            get(trash::get_trash_batch),
+        )
         .route(
             "/api/v1/trash/{node_type}/{node_id}/restore",
             post(trash::restore_trash_entry),
@@ -175,6 +223,10 @@ pub fn router(state: AppState) -> Router {
             post(metadata::create_folder),
         )
         .route(
+            "/api/v1/spaces/{space_id}/folders/resolve",
+            get(metadata::resolve_folder_path),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/files",
             post(metadata::create_file),
         )
@@ -204,6 +256,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/files/{file_id}/move", post(metadata::move_file))
         .route("/api/v1/files/{file_id}/copy", post(copy::copy_file))
+        .route(
+            "/api/v1/folders/{folder_id}/copy",
+            post(copy_job::copy_folder),
+        )
+        .route("/api/v1/copy-jobs/{job_id}", get(copy_job::get_copy_job))
+        .route(
+            "/api/v1/copy-jobs/{job_id}/cancel",
+            post(copy_job::cancel_copy_job),
+        )
         .route(
             "/api/v1/files/{file_id}/versions",
             get(version::list_file_versions),

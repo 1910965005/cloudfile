@@ -317,7 +317,8 @@ async fn parent_exists(
 ) -> Result<bool, MetadataError> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND deleted_at IS NULL)",
+         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND deleted_at IS NULL \
+           AND staging_job_id IS NULL)",
     )
     .bind(parent_id)
     .bind(tenant_id)
@@ -370,10 +371,11 @@ async fn folder_ancestor_ids(
         "WITH RECURSIVE ancestors AS ( \
              SELECT id, parent_id FROM folder \
              WHERE id = $3 AND tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
+               AND staging_job_id IS NULL \
              UNION ALL \
              SELECT f.id, f.parent_id FROM folder f \
              JOIN ancestors a ON f.id = a.parent_id \
-             WHERE f.deleted_at IS NULL \
+             WHERE f.deleted_at IS NULL AND f.staging_job_id IS NULL \
          ) \
          SELECT id FROM ancestors",
     )
@@ -510,7 +512,7 @@ async fn list_children_conn(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
          FROM folder \
          WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
-           AND deleted_at IS NULL \
+           AND deleted_at IS NULL AND staging_job_id IS NULL \
          ORDER BY lower(name), id",
     )
     .bind(space_id)
@@ -646,7 +648,7 @@ async fn fetch_folder_conn(
 ) -> Result<Folder, MetadataError> {
     sqlx::query_as::<_, Folder>(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-         FROM folder WHERE id = $1 AND deleted_at IS NULL",
+         FROM folder WHERE id = $1 AND deleted_at IS NULL AND staging_job_id IS NULL",
     )
     .bind(folder_id)
     .fetch_optional(conn)
@@ -1390,4 +1392,62 @@ pub async fn folder_path(
     }
     chain.reverse();
     Ok(chain)
+}
+
+/// Resolve a slash-separated folder path under a space root for quick
+/// directory navigation. Empty segments and `.`/`..` are rejected; names are
+/// matched exactly against active, non-staging folders.
+pub async fn resolve_folder_path(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+    raw_path: &str,
+) -> Result<Folder, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let (tenant_id, _) =
+        require_space_role(&mut conn, actor_id, space_id, SpaceRole::Viewer).await?;
+    let segments: Vec<&str> = raw_path
+        .trim()
+        .trim_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    if segments.is_empty() {
+        return Err(MetadataError::Validation(
+            "path must reference a folder".to_owned(),
+        ));
+    }
+    if segments.len() > 128 {
+        return Err(MetadataError::Validation("path is too deep".to_owned()));
+    }
+    for segment in &segments {
+        if *segment == "." || *segment == ".." || segment.contains('\0') {
+            return Err(MetadataError::Validation("invalid path segment".to_owned()));
+        }
+    }
+    let mut parent_id: Option<Uuid> = None;
+    let mut current: Option<Folder> = None;
+    for segment in segments {
+        let folder = sqlx::query_as::<_, Folder>(
+            "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
+             FROM folder \
+             WHERE tenant_id = $1 AND space_id = $2 \
+               AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 \
+               AND deleted_at IS NULL AND staging_job_id IS NULL",
+        )
+        .bind(tenant_id)
+        .bind(space_id)
+        .bind(parent_id)
+        .bind(segment)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(MetadataError::NotFound)?;
+        let role = effective_role_conn(&mut conn, actor_id, NodeRef::Folder(folder.id)).await?;
+        if role < SpaceRole::Viewer {
+            return Err(MetadataError::NotFound);
+        }
+        parent_id = Some(folder.id);
+        current = Some(folder);
+    }
+    current.ok_or(MetadataError::NotFound)
 }

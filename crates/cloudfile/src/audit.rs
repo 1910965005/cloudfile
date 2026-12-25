@@ -52,14 +52,16 @@ impl AuditEntry {
     }
 }
 
-/// Append an audit record using an existing connection or transaction.
+/// Append an audit record using an existing connection or transaction and
+/// enqueue matching tenant webhook deliveries in the same transaction.
 pub async fn record(conn: &mut PgConnection, entry: &AuditEntry) -> Result<(), sqlx::Error> {
+    let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO audit_log \
          (id, tenant_id, actor_user_id, action, target_type, target_id, metadata, created_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
-    .bind(Uuid::now_v7())
+    .bind(id)
     .bind(entry.tenant_id)
     .bind(entry.actor_user_id)
     .bind(&entry.action)
@@ -67,7 +69,21 @@ pub async fn record(conn: &mut PgConnection, entry: &AuditEntry) -> Result<(), s
     .bind(entry.target_id)
     .bind(&entry.metadata)
     .bind(entry.created_at)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if let Some(tenant_id) = entry.tenant_id {
+        crate::webhook::dispatch_audit_event(
+            conn,
+            tenant_id,
+            id,
+            entry.actor_user_id,
+            &entry.action,
+            entry.target_type.as_deref(),
+            entry.target_id,
+            &entry.metadata,
+            entry.created_at,
+        )
+        .await?;
+    }
     Ok(())
 }

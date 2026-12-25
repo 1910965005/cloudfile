@@ -10,7 +10,7 @@ use aws_sdk_s3::{
     primitives::ByteStream,
     types::{
         ChecksumAlgorithm as SdkChecksumAlgorithm, ChecksumMode, ChecksumType,
-        CompletedMultipartUpload, CompletedPart,
+        CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier,
     },
 };
 use bytes::Bytes;
@@ -138,6 +138,12 @@ impl StorageError {
     fn backend(error: impl fmt::Display) -> Self {
         Self::Backend(error.to_string())
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeleteObjectsResult {
+    pub deleted: Vec<String>,
+    pub failed: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -461,6 +467,92 @@ impl S3Storage {
             .await
             .map_err(StorageError::backend)?;
         Ok(())
+    }
+
+    /// Copy an object within the configured bucket using server-side
+    /// CopyObject, avoiding a download/upload round trip.
+    pub async fn copy_object(
+        &self,
+        source_key: &str,
+        destination_key: &str,
+    ) -> Result<CompleteResult, StorageError> {
+        let copy_source = format!("{}/{}", self.bucket, source_key);
+        let output = self
+            .client
+            .copy_object()
+            .bucket(&self.bucket)
+            .key(destination_key)
+            .copy_source(copy_source)
+            .send()
+            .await
+            .map_err(StorageError::backend)?;
+        Ok(CompleteResult {
+            etag: output
+                .copy_object_result()
+                .and_then(|result| result.e_tag())
+                .map(str::to_owned),
+            checksum_crc64_nvme: None,
+            checksum_crc32_c: None,
+            checksum_sha256: None,
+        })
+    }
+
+    /// Delete objects in batches of at most 1000 keys using S3 DeleteObjects.
+    /// The result reports per-key failures; absent keys are idempotent.
+    pub async fn delete_objects(
+        &self,
+        keys: &[String],
+    ) -> Result<DeleteObjectsResult, StorageError> {
+        let mut result = DeleteObjectsResult::default();
+        for chunk in keys.chunks(1000) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let objects = chunk
+                .iter()
+                .map(|key| {
+                    ObjectIdentifier::builder()
+                        .key(key)
+                        .build()
+                        .map_err(|error| {
+                            StorageError::InvalidConfig(format!(
+                                "failed to build delete identifier: {error}"
+                            ))
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let delete = Delete::builder()
+                .set_objects(Some(objects))
+                .quiet(true)
+                .build()
+                .map_err(|error| {
+                    StorageError::InvalidConfig(format!("failed to build delete request: {error}"))
+                })?;
+            let output = self
+                .client
+                .delete_objects()
+                .bucket(&self.bucket)
+                .delete(delete)
+                .send()
+                .await
+                .map_err(StorageError::backend)?;
+            let mut failed_keys = std::collections::BTreeSet::new();
+            for item in output.errors() {
+                let key = item.key().unwrap_or_default().to_owned();
+                let message = item
+                    .message()
+                    .unwrap_or("object deletion failed")
+                    .to_owned();
+                failed_keys.insert(key.clone());
+                result.failed.push((key, message));
+            }
+            for key in chunk {
+                if !failed_keys.contains(key) {
+                    result.deleted.push(key.clone());
+                }
+            }
+        }
+        Ok(result)
     }
 
     pub async fn create_multipart_upload(&self, key: &str) -> Result<String, StorageError> {

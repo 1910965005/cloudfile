@@ -1,35 +1,95 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Folder, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { CheckSquare, Folder, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
+  clearTrash,
   fetchTrash,
+  fetchTrashBatch,
+  purgeTrashBatch,
   purgeTrashEntry,
+  restoreTrashBatch,
   restoreTrashEntry,
+  type TrashBatchDto,
   type TrashEntryDto,
+  type TrashEntryRef,
 } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { formatBytes, formatDate } from "../format";
 
+type PendingBatchConfirm =
+  | { kind: "purge"; entries: TrashEntryDto[] }
+  | { kind: "clear" }
+  | null;
+
+function entryKey(entry: TrashEntryDto) {
+  return `${entry.nodeType}:${entry.nodeId}`;
+}
+
+function batchStatusLabel(status: string) {
+  switch (status) {
+    case "pending":
+      return "排队中";
+    case "running":
+      return "处理中";
+    case "succeeded":
+      return "已完成";
+    case "partial":
+      return "部分完成";
+    case "failed":
+      return "失败";
+    case "cancelled":
+      return "已取消";
+    default:
+      return status;
+  }
+}
+
 export function TrashPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [purgeTarget, setPurgeTarget] = useState<TrashEntryDto | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmBatch, setConfirmBatch] = useState<PendingBatchConfirm>(null);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [activeBatch, setActiveBatch] = useState<TrashBatchDto | null>(null);
 
   const trashQuery = useQuery({
     queryKey: ["trash"],
     queryFn: fetchTrash,
     retry: false,
   });
+  const batchQuery = useQuery({
+    queryKey: ["trash-batch", batchId],
+    queryFn: () => fetchTrashBatch(batchId!),
+    enabled: batchId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status && ["succeeded", "partial", "failed", "cancelled"].includes(status)
+        ? false
+        : 1000;
+    },
+  });
+
+  async function invalidateTrash() {
+    await queryClient.invalidateQueries({ queryKey: ["trash"] });
+    await queryClient.invalidateQueries({ queryKey: ["entries"] });
+    await queryClient.invalidateQueries({ queryKey: ["folder-path"] });
+    await queryClient.invalidateQueries({ queryKey: ["spaces"] });
+    await queryClient.invalidateQueries({ queryKey: ["admin-spaces"] });
+  }
 
   const restoreMutation = useMutation({
     mutationFn: (entry: TrashEntryDto) => restoreTrashEntry(entry),
     onSuccess: async (_data, entry) => {
       toast.notify(`已恢复 ${entry.name}`, "success");
-      await queryClient.invalidateQueries({ queryKey: ["trash"] });
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-      await queryClient.invalidateQueries({ queryKey: ["folder-path"] });
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(entryKey(entry));
+        return next;
+      });
+      await invalidateTrash();
     },
     onError: (error) => {
       toast.notify(error.message, "error");
@@ -41,16 +101,113 @@ export function TrashPage() {
     onSuccess: async (_data, entry) => {
       toast.notify(`已永久删除 ${entry.name}`, "success");
       setPurgeTarget(null);
-      await queryClient.invalidateQueries({ queryKey: ["trash"] });
-      await queryClient.invalidateQueries({ queryKey: ["spaces"] });
-      await queryClient.invalidateQueries({ queryKey: ["admin-spaces"] });
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(entryKey(entry));
+        return next;
+      });
+      await invalidateTrash();
     },
     onError: (error) => {
       toast.notify(error.message, "error");
     },
   });
 
+  const batchMutation = useMutation({
+    mutationFn: async (action: NonNullable<PendingBatchConfirm>) => {
+      if (action.kind === "clear") {
+        return clearTrash();
+      }
+      const refs: TrashEntryRef[] = action.entries.map((entry) => ({
+        nodeType: entry.nodeType,
+        nodeId: entry.nodeId,
+      }));
+      return purgeTrashBatch(refs);
+    },
+    onSuccess: async (batch) => {
+      setConfirmBatch(null);
+      setSelected(new Set());
+      setActiveBatch(batch);
+      setBatchId(batch.id);
+      if (batch.status === "succeeded") {
+        toast.notify("回收站清空完成", "success");
+        await invalidateTrash();
+        setBatchId(null);
+      } else {
+        toast.notify("已开始批量永久删除", "success");
+      }
+    },
+    onError: (error) => {
+      toast.notify(error.message, "error");
+    },
+  });
+
+  const restoreBatchMutation = useMutation({
+    mutationFn: (entries: TrashEntryDto[]) =>
+      restoreTrashBatch(
+        entries.map((entry) => ({ nodeType: entry.nodeType, nodeId: entry.nodeId })),
+      ),
+    onSuccess: async (batch) => {
+      setSelected(new Set());
+      setActiveBatch(batch);
+      setBatchId(batch.id);
+      if (batch.status === "succeeded") {
+        toast.notify("批量恢复完成", "success");
+        await invalidateTrash();
+        setBatchId(null);
+      } else {
+        toast.notify("已开始批量恢复", "success");
+      }
+    },
+    onError: (error) => toast.notify(error.message, "error"),
+  });
+
+  useEffect(() => {
+    const batch = batchQuery.data;
+    if (!batch) return;
+    setActiveBatch(batch);
+    if (["succeeded", "partial", "failed", "cancelled"].includes(batch.status)) {
+      if (batch.status === "succeeded") {
+        toast.notify("回收站批量操作完成", "success");
+      } else if (batch.status === "partial") {
+        toast.notify(
+          `批量操作部分完成：成功 ${batch.succeeded}，失败 ${batch.failed}`,
+          "info",
+        );
+      } else {
+        toast.notify(batch.error ?? "回收站批量操作失败", "error");
+      }
+      void invalidateTrash();
+      setBatchId(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchQuery.data]);
+
   const entries = trashQuery.data ?? [];
+  const selectedEntries = useMemo(
+    () => entries.filter((entry) => selected.has(entryKey(entry))),
+    [entries, selected],
+  );
+  const allSelected = entries.length > 0 && selectedEntries.length === entries.length;
+  const batchRunning = batchId !== null;
+
+  function toggleSelected(entry: TrashEntryDto) {
+    const key = entryKey(entry);
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    if (allSelected) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(entries.map(entryKey)));
+    }
+  }
 
   return (
     <section className="page-stack" aria-labelledby="trash-title">
@@ -62,16 +219,46 @@ export function TrashPage() {
             移入回收站的条目在保留期内可恢复；保留期间仍占用空间配额，过期或永久删除后才会释放配额并清理内容。
           </p>
         </div>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => void trashQuery.refetch()}
-          disabled={trashQuery.isFetching}
-        >
-          <RefreshCw size={16} className={trashQuery.isFetching ? "spin" : ""} />
-          刷新
-        </button>
+        <div className="trash-header-actions">
+          {entries.length > 0 ? (
+            <button
+              className="button danger"
+              type="button"
+              disabled={batchRunning || batchMutation.isPending}
+              onClick={() => setConfirmBatch({ kind: "clear" })}
+            >
+              <Trash2 size={16} />
+              清空回收站
+            </button>
+          ) : null}
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => void trashQuery.refetch()}
+            disabled={trashQuery.isFetching}
+          >
+            <RefreshCw size={16} className={trashQuery.isFetching ? "spin" : ""} />
+            刷新
+          </button>
+        </div>
       </header>
+
+      {activeBatch && (batchRunning || activeBatch.total > 0) ? (
+        <div className="trash-batch-banner" role="status" data-testid="trash-batch-status">
+          <div>
+            <strong>
+              批量{batchStatusLabel(activeBatch.status)}：{activeBatch.kind === "restore" ? "恢复" : activeBatch.kind === "clear" ? "清空" : "永久删除"}
+            </strong>
+            <span className="cell-muted">
+              {activeBatch.processed}/{activeBatch.total} · 成功 {activeBatch.succeeded} · 失败{" "}
+              {activeBatch.failed} · 释放 {formatBytes(activeBatch.releasedBytes)}
+            </span>
+          </div>
+          {activeBatch.status === "partial" || activeBatch.status === "failed" ? (
+            <span className="form-error">{activeBatch.error ?? "部分条目处理失败"}</span>
+          ) : null}
+        </div>
+      ) : null}
 
       {trashQuery.isPending ? (
         <div className="route-loading">
@@ -96,10 +283,53 @@ export function TrashPage() {
         </div>
       ) : (
         <div className="file-table">
+          <div className="trash-bulk-toolbar">
+            <button
+              className="button secondary compact"
+              type="button"
+              onClick={toggleAll}
+              disabled={batchRunning}
+            >
+              <CheckSquare size={14} />
+              {allSelected ? "取消全选" : "全选"}
+            </button>
+            <span className="cell-muted">已选 {selectedEntries.length} 项</span>
+            <div className="trash-actions">
+              <button
+                className="button secondary compact"
+                type="button"
+                disabled={
+                  selectedEntries.length === 0 ||
+                  restoreBatchMutation.isPending ||
+                  batchRunning
+                }
+                onClick={() => restoreBatchMutation.mutate(selectedEntries)}
+              >
+                <RotateCcw size={14} />
+                恢复所选
+              </button>
+              <button
+                className="button danger compact"
+                type="button"
+                disabled={
+                  selectedEntries.length === 0 ||
+                  batchMutation.isPending ||
+                  batchRunning
+                }
+                onClick={() =>
+                  setConfirmBatch({ kind: "purge", entries: selectedEntries })
+                }
+              >
+                <Trash2 size={14} />
+                永久删除所选
+              </button>
+            </div>
+          </div>
           <div className="trash-table-wrap">
             <table className="simple-table trash-table">
               <thead>
                 <tr>
+                  <th aria-label="选择" />
                   <th>名称</th>
                   <th>类型</th>
                   <th>原空间</th>
@@ -111,7 +341,16 @@ export function TrashPage() {
               </thead>
               <tbody>
                 {entries.map((entry) => (
-                  <tr key={`${entry.nodeType}-${entry.nodeId}`}>
+                  <tr key={entryKey(entry)}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${entry.name}`}
+                        checked={selected.has(entryKey(entry))}
+                        disabled={batchRunning}
+                        onChange={() => toggleSelected(entry)}
+                      />
+                    </td>
                     <td>
                       <div className="file-name-cell">
                         <span
@@ -134,7 +373,7 @@ export function TrashPage() {
                           className="button secondary compact"
                           type="button"
                           aria-label={`恢复 ${entry.name}`}
-                          disabled={restoreMutation.isPending}
+                          disabled={restoreMutation.isPending || batchRunning}
                           onClick={() => restoreMutation.mutate(entry)}
                         >
                           <RotateCcw size={14} />
@@ -144,6 +383,7 @@ export function TrashPage() {
                           className="button danger compact"
                           type="button"
                           aria-label={`永久删除 ${entry.name}`}
+                          disabled={batchRunning}
                           onClick={() => {
                             purgeMutation.reset();
                             setPurgeTarget(entry);
@@ -186,6 +426,42 @@ export function TrashPage() {
         }}
         onClose={() => {
           if (!purgeMutation.isPending) setPurgeTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmBatch !== null}
+        title={confirmBatch?.kind === "clear" ? "清空回收站" : "批量永久删除"}
+        description={
+          confirmBatch?.kind === "clear" ? (
+            <>
+              <p>
+                确定清空当前可见的 <strong>{entries.length}</strong> 个回收站条目吗？此操作不可恢复。
+              </p>
+              <p className="dialog-hint">
+                将在后台分批清理元数据与对象存储内容，并释放对应空间配额；处理结果会显示在页面上。
+              </p>
+            </>
+          ) : confirmBatch?.kind === "purge" ? (
+            <>
+              <p>
+                确定永久删除所选 <strong>{confirmBatch.entries.length}</strong> 个条目吗？此操作不可恢复。
+              </p>
+              <p className="dialog-hint">
+                将按条目记录成功/失败结果；失败项不会静默忽略。
+              </p>
+            </>
+          ) : null
+        }
+        confirmLabel={confirmBatch?.kind === "clear" ? "确认清空" : "确认永久删除"}
+        tone="danger"
+        pending={batchMutation.isPending}
+        error={batchMutation.isError ? batchMutation.error.message : null}
+        onConfirm={() => {
+          if (confirmBatch) batchMutation.mutate(confirmBatch);
+        }}
+        onClose={() => {
+          if (!batchMutation.isPending) setConfirmBatch(null);
         }}
       />
     </section>

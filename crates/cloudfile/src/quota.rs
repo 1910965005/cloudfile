@@ -128,9 +128,13 @@ pub async fn reconcile_quotas(pool: &PgPool) -> Result<Vec<QuotaDrift>, sqlx::Er
         .fetch_one(&mut *tx)
         .await?;
         let actual_reserved_bytes = sqlx::query_scalar::<_, i64>(
-            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM upload_session \
-             WHERE tenant_id = $1 AND space_id = $2 \
-               AND status IN ('created', 'uploading', 'verifying')",
+            "SELECT ( \
+                 COALESCE((SELECT SUM(size_bytes) FROM upload_session \
+                     WHERE tenant_id = $1 AND space_id = $2 \
+                       AND status IN ('created', 'uploading', 'verifying')), 0) \
+                 + COALESCE((SELECT SUM(quota_reserved_bytes) FROM copy_job \
+                     WHERE tenant_id = $1 AND target_space_id = $2), 0) \
+             )::bigint",
         )
         .bind(tenant_id)
         .bind(space_id)

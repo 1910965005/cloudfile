@@ -136,6 +136,26 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 - **大文件/流式中断**：确认 Nginx `/dav/` 已关闭 `proxy_request_buffering`/`proxy_buffering`，超时足够（默认 300s），并检查对象存储健康；失败的 PUT 会话会被中止并清理，当前版本不被破坏。
 - 审计：WebDAV 写操作复用领域审计（`file.version_created`、`file.trashed`、`folder.trashed`、`file.moved` 等）与同步变更；PUT 会话记录 `upload.created`，下载记录 `file.downloaded`。
 
+## 8.2 异步文件夹复制与回收站批量
+
+- 文件夹复制默认进入 `copy` 队列，由 `worker-copy`（`CLOUDFILE_WORKER_QUEUES=copy`）消费；任务进度通过 `GET /api/v1/copy-jobs/{job_id}` 查看，失败/取消后会在 staging 根下清理并释放配额。
+- 复制创建时递归统计源树（活跃文件当前大小），校验并预占目标空间配额；`CLOUDFILE_COPY_MAX_FILES` 默认 100000；完成时原子改名并写同步/审计；`folder.staging_job_id` 非空的 folder 不会出现在普通目录列表中。
+- 常见问题：
+  - job 长时间 `pending`：确认 `worker-copy` 服务运行且 `CLOUDFILE_WORKER_QUEUES=copy`；也可临时让主 worker 消费 `copy` 队列。
+  - `conflict`：目标已有同名文件/文件夹时默认 `fail`，可用 `conflictPolicy: rename` 生成 `name (1)`。
+  - `quota_exceeded`：复制开始时即预占目标空间总字节，需要清理回收站/版本或调整配额。
+  - 取消后仍占用配额：取消请求由 worker 在批次边界执行清理；检查任务是否被消费及 `task` 是否出现死信。
+- 回收站批量：`POST /api/v1/trash/purge`、`POST /api/v1/trash/restore` 最多 200 项/批，`DELETE /api/v1/trash` 清空当前用户可见根；返回 batchId，通过 `GET /api/v1/trash/batches/{batch_id}` 看逐项结果；过期根由 sweep 入队 `trash.purge`（幂等 key 防止重复）。
+- 批量清理在短事务中删除元数据并收集无引用 blob，再通过 S3 `DeleteObjects` 每批 ≤1000 删除；若对象删除失败会自动入队 `file.cleanup` 重试。可用指标 `cloudfile_copy_jobs{status}`、`cloudfile_trash_batches{status}`、`cloudfile_trash_entries`、`cloudfile_trash_purged_bytes_total` 观察。
+- 任务归档：sweep 会删除超过 `CLOUDFILE_TASK_RETENTION_DAYS`（默认 7 天）的 completed/cancelled 任务，保留 `dead` 等待人工处理/重放。
+
+## 8.3 搜索、活动与 Webhook 运维
+
+- 搜索：`GET /api/v1/search?q=...` 基于文件/文件夹名称的 `lower(name) LIKE` 与成员空间过滤；当前未启用 trigram/全文索引，数据量增大后再评估迁移与索引策略。`/search` Web 页面使用同一 API。
+- 活动时间线：`GET /api/v1/activity` 直接读取 `audit_log` 并按租户/用户/可访问空间过滤；`webhook.created/deleted` 不出现在活动时间线。
+- Webhook：端点由平台管理员创建/删除，secret 仅创建时返回一次；`audit::record` 在同一事务写入 `webhook_delivery` 并入队 `webhook.deliver`（`scan` 队列，最大重试 5 次）。确认 `worker-scan` 运行（`CLOUDFILE_WORKER_QUEUES=scan`）；投递失败查看 `webhook_delivery.last_error/last_status_code/attempts/status`；`dead` 需修复目标或重建端点。接收方验签：取 `X-Cloudfile-Signature: sha256=<hex>` 与原始请求体用共享 secret 做 HMAC-SHA256 比对。
+- 文件请求：公开提交页 `/r/{token}`；token 哈希存 `file_request.token_hash`，撤销后公开 API 统一 404；`maxFiles/maxTotalBytes/maxFileBytes/allowed_content_types` 在创建会话与完成前都会校验；`file_request_upload` 关联上传会话，失败/超限会中止并清理会话；默认公开单文件上限 `CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES=104857600`。
+
 ## 9. 备份与恢复演练
 
 1. **备份**：见 [部署指南](Deployment-Guide.md#8-备份与恢复)；PostgreSQL 每日 `pg_dump -Fc`，对象存储卷/桶按策略复制；备份文件加密并异机保存。

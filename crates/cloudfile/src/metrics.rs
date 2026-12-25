@@ -39,6 +39,10 @@ pub struct DbMetrics {
     pub quota_bytes: i64,
     pub quota_used_bytes: i64,
     pub quota_reserved_bytes: i64,
+    pub copy_jobs: Vec<(String, i64)>,
+    pub trash_batches: Vec<(String, i64)>,
+    pub trash_entries: i64,
+    pub trash_purged_bytes: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -234,12 +238,51 @@ impl Metrics {
         ));
         line(
             &mut output,
-            "# HELP cloudfile_quota_reserved_bytes_total Total reserved upload quota bytes.",
+            "# HELP cloudfile_quota_reserved_bytes_total Total reserved upload/copy quota bytes.",
             "# TYPE cloudfile_quota_reserved_bytes_total gauge",
         );
         output.push_str(&format!(
             "cloudfile_quota_reserved_bytes_total {}\n",
             db.quota_reserved_bytes
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_copy_jobs Folder copy jobs by status.",
+            "# TYPE cloudfile_copy_jobs gauge",
+        );
+        for (status, count) in &db.copy_jobs {
+            output.push_str(&format!(
+                "cloudfile_copy_jobs{{status=\"{}\"}} {}\n",
+                escape_label(status),
+                count
+            ));
+        }
+        line(
+            &mut output,
+            "# HELP cloudfile_trash_batches Recycle-bin batches by status.",
+            "# TYPE cloudfile_trash_batches gauge",
+        );
+        for (status, count) in &db.trash_batches {
+            output.push_str(&format!(
+                "cloudfile_trash_batches{{status=\"{}\"}} {}\n",
+                escape_label(status),
+                count
+            ));
+        }
+        line(
+            &mut output,
+            "# HELP cloudfile_trash_entries Deleted file/folder rows in recycle bins.",
+            "# TYPE cloudfile_trash_entries gauge",
+        );
+        output.push_str(&format!("cloudfile_trash_entries {}\n", db.trash_entries));
+        line(
+            &mut output,
+            "# HELP cloudfile_trash_purged_bytes_total Bytes released by completed purge/clear batches.",
+            "# TYPE cloudfile_trash_purged_bytes_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_trash_purged_bytes_total {}\n",
+            db.trash_purged_bytes
         ));
         output
     }
@@ -280,6 +323,10 @@ mod tests {
             quota_bytes: 1000,
             quota_used_bytes: 400,
             quota_reserved_bytes: 50,
+            copy_jobs: vec![("succeeded".to_owned(), 2)],
+            trash_batches: vec![("succeeded".to_owned(), 1)],
+            trash_entries: 4,
+            trash_purged_bytes: 120,
         };
         let rendered = metrics.render(&db);
         assert!(rendered.contains(
@@ -293,5 +340,9 @@ mod tests {
         assert!(rendered.contains("cloudfile_preview_packs{status=\"sealed\"} 1"));
         assert!(rendered.contains("cloudfile_sync_changes 7"));
         assert!(rendered.contains("cloudfile_quota_used_bytes_total 400"));
+        assert!(rendered.contains("cloudfile_copy_jobs{status=\"succeeded\"} 2"));
+        assert!(rendered.contains("cloudfile_trash_batches{status=\"succeeded\"} 1"));
+        assert!(rendered.contains("cloudfile_trash_entries 4"));
+        assert!(rendered.contains("cloudfile_trash_purged_bytes_total 120"));
     }
 }

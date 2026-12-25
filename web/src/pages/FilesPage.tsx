@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowUpDown,
@@ -34,6 +34,7 @@ import {
   performDownload,
   requestDownload,
 } from "../api/workspace";
+import { resolveFolderPath } from "../api/extras";
 import { useAppShellActions } from "../app/AppShellContext";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -46,6 +47,7 @@ import { PreviewDialog } from "../components/PreviewDialog";
 import { RenameDialog } from "../components/RenameDialog";
 import { ShareDialog } from "../components/ShareDialog";
 import { UploadVersionDialog } from "../components/UploadVersionDialog";
+import { FileRequestDialog } from "../components/FileRequestDialog";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
@@ -88,6 +90,7 @@ function readInitialUrlState(): {
 export function FilesPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const navigate = useNavigate();
   const params = useParams({ strict: false }) as { spaceId?: string; folderId?: string };
   const spaceId = params.spaceId ?? "";
   const folderId = params.folderId ?? null;
@@ -107,8 +110,12 @@ export function FilesPage() {
   const [shareTarget, setShareTarget] = useState<EntryDto | null>(null);
   const [copyTarget, setCopyTarget] = useState<EntryDto | null>(null);
   const [versionTarget, setVersionTarget] = useState<EntryDto | null>(null);
+  const [fileRequestTarget, setFileRequestTarget] = useState<EntryDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EntryDto | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [locationDraft, setLocationDraft] = useState("/");
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [locationJumping, setLocationJumping] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
 
@@ -150,8 +157,42 @@ export function FilesPage() {
 
   const currentSpace = spacesQuery.data?.find((space) => space.id === spaceId) ?? null;
   const path = pathQuery.data ?? [];
+  const currentLocation = path.length > 0 ? `/${path.map((folder) => folder.name).join("/")}` : "/";
   const sharedBoundary = !currentSpace && path.length > 0;
   const canEdit = currentSpace ? canEditSpace(currentSpace.role) : false;
+
+  useEffect(() => {
+    setLocationDraft(currentLocation);
+    setLocationError(null);
+  }, [currentLocation, folderId, spaceId]);
+
+  async function handleLocationSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locationJumping) return;
+    const trimmed = locationDraft.trim();
+    const normalized = trimmed === "" ? "/" : trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    setLocationError(null);
+    if (normalized === "/") {
+      void navigate({ to: "/files/space/$spaceId", params: { spaceId } });
+      return;
+    }
+    if (normalized.split("/").some((segment) => segment === "." || segment === "..")) {
+      setLocationError("路径不能包含 . 或 ..");
+      return;
+    }
+    setLocationJumping(true);
+    try {
+      const folder = await resolveFolderPath(spaceId, normalized);
+      void navigate({
+        to: "/files/space/$spaceId/folder/$folderId",
+        params: { spaceId, folderId: folder.id },
+      });
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "目录路径不存在或无权访问");
+    } finally {
+      setLocationJumping(false);
+    }
+  }
 
   const createFolderMutation = useMutation({
     mutationFn: (name: string) => createFolder(spaceId, folderId, name),
@@ -257,6 +298,11 @@ export function FilesPage() {
   function openUploadVersion(entry: EntryDto) {
     setDetailsEntry(null);
     setVersionTarget(entry);
+  }
+
+  function openFileRequest(entry: EntryDto) {
+    setDetailsEntry(null);
+    setFileRequestTarget(entry);
   }
 
   function openShare(entry: EntryDto) {
@@ -380,6 +426,14 @@ export function FilesPage() {
                 共享
               </Link>
             )}
+            {currentSpace ? (
+              <span className="crumb-wrap">
+                <ChevronRight size={14} aria-hidden="true" />
+                <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                  /
+                </Link>
+              </span>
+            ) : null}
             {path.map((folder) => (
               <span className="crumb-wrap" key={folder.id}>
                 <ChevronRight size={14} aria-hidden="true" />
@@ -399,6 +453,36 @@ export function FilesPage() {
             <span className="role-pill">共享目录</span>
           )}
         </div>
+      </div>
+
+      <div className="location-bar">
+        <span className="location-current">
+          当前位于 <code>{currentLocation}</code>
+        </span>
+        <form className="location-jump-form" onSubmit={handleLocationSubmit}>
+          <input
+            aria-label="输入目录路径"
+            type="text"
+            value={locationDraft}
+            placeholder="/a/c/dd 或 /"
+            onChange={(event) => {
+              setLocationDraft(event.target.value);
+              setLocationError(null);
+            }}
+          />
+          <button
+            className="button secondary compact"
+            type="submit"
+            disabled={locationJumping}
+          >
+            {locationJumping ? "跳转中…" : "跳转"}
+          </button>
+        </form>
+        {locationError ? (
+          <span className="form-error" role="alert">
+            {locationError}
+          </span>
+        ) : null}
       </div>
 
       <div className="files-commandbar">
@@ -529,11 +613,11 @@ export function FilesPage() {
             <div className="skeleton-row" key={index} />
           ))}
         </div>
-      ) : entriesQuery.isError || pathQuery.isError ? (
+      ) : entriesQuery.isError ? (
         <div className="empty-state">
           <h2>无法读取目录</h2>
           <p className="form-error">
-            {(entriesQuery.error ?? pathQuery.error)?.message ?? "目录不存在或无权访问。"}
+            {entriesQuery.error?.message ?? "目录不存在或无权访问。"}
           </p>
           <button className="button secondary" type="button" onClick={() => entriesQuery.refetch()}>
             <RefreshCw size={16} />
@@ -636,6 +720,7 @@ export function FilesPage() {
                   onDownload={() => void handleDownload(entry)}
                   onRename={() => openRename(entry)}
                   onMove={() => openMove(entry)}
+                  onCopy={() => openCopy(entry)}
                   onDelete={() => openDelete(entry)}
                 />
               </div>
@@ -717,6 +802,7 @@ export function FilesPage() {
                   onDownload={() => void handleDownload(entry)}
                   onRename={() => openRename(entry)}
                   onMove={() => openMove(entry)}
+                  onCopy={() => openCopy(entry)}
                   onDelete={() => openDelete(entry)}
                 />
               </div>
@@ -745,6 +831,7 @@ export function FilesPage() {
           onShare={() => openShare(liveDetails)}
           onCopy={() => openCopy(liveDetails)}
           onUploadVersion={() => openUploadVersion(liveDetails)}
+          onFileRequest={() => openFileRequest(liveDetails)}
         />
       ) : null}
 
@@ -792,6 +879,15 @@ export function FilesPage() {
           spaceId={spaceId}
           onClose={() => setVersionTarget(null)}
           onDone={() => setVersionTarget(null)}
+        />
+      ) : null}
+
+      {fileRequestTarget ? (
+        <FileRequestDialog
+          key={fileRequestTarget.id}
+          entry={fileRequestTarget}
+          spaceId={spaceId}
+          onClose={() => setFileRequestTarget(null)}
         />
       ) : null}
 

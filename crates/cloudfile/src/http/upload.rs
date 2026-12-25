@@ -170,7 +170,7 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// Adapter from axum's non-`Sync` request body to the `Sync` streaming body
 /// required by the object storage client. A bounded channel preserves
 /// backpressure and never buffers the whole object in memory.
-struct StreamingBody {
+pub(crate) struct StreamingBody {
     rx: tokio::sync::mpsc::Receiver<Result<Bytes, BoxError>>,
 }
 
@@ -191,7 +191,7 @@ impl HttpBody for StreamingBody {
     }
 }
 
-fn streaming_body(mut body: Body) -> StreamingBody {
+pub(crate) fn streaming_body(mut body: Body) -> StreamingBody {
     use http_body_util::BodyExt;
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     tokio::spawn(async move {
@@ -220,7 +220,7 @@ fn storage(state: &AppState) -> Result<&cloudfile_storage::S3Storage, ApiError> 
         .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))
 }
 
-fn declared_content_length(headers: &HeaderMap) -> Result<u64, ApiError> {
+pub(crate) fn declared_content_length(headers: &HeaderMap) -> Result<u64, ApiError> {
     let raw = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())

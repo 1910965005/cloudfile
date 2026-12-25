@@ -20,9 +20,9 @@
 | [架构设计 v0.8](architecture.md) | 当前有效 | 总体架构、模块边界、各子系统与 v0.8 新增共享/版本/WebDAV/异步清理章节 |
 | [决策记录 v0.8](decisions.md) | 当前有效 | D/O/T/P/W/S 与 v0.8 SH/RV/GW/AJ/R 决策、理由与取舍 |
 | [设计与工程标准 v0.8](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
-| [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 设计确认（部分已实现/部分待实施） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关与 `/settings/webdav` 引导、7.1/7.2/7.3/7.5 衔接 |
-| [文件版本架构](file-versions-architecture.md) | 设计确认（待实施） | `file_version`、恢复语义、配额口径、策略与清理、API/Web/迁移/验收 |
-| [异步复制与清理架构](async-copy-cleanup-architecture.md) | 设计确认（待实施） | 文件夹异步复制 job、回收站批量/清空、高性能异步清理与任务治理 |
+| [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现（共享/版本/WebDAV/CLI/文件请求/搜索/活动/Webhook） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关与 `/settings/webdav` 引导、7.1/7.2/7.3/7.5 衔接 |
+| [文件版本架构](file-versions-architecture.md) | 首期已实现 | `file_version`、恢复语义、配额口径、策略与清理、API/Web/迁移/验收 |
+| [异步复制与清理架构](async-copy-cleanup-architecture.md) | 首期已实现（任务队列/回收站批量/Webhook 见运维） | 文件夹异步复制 job、回收站批量/清空、高性能异步清理与任务治理 |
 | [部署优化架构](deployment-optimization-architecture.md) | 实施中/部分完成 | 1-5 项早期完整部署优化设计（Web Phase 2/3、生产部署、阶段 11/12/13 概览） |
 | [变更流与增量同步协议](sync-protocol.md) | 已实现首期 | 快照/游标/SSE/compaction 协议与实现说明 |
 | [Web 界面需求与开发指南 v0.8](web-ui-guide.md) | 当前有效 | 路由、应用壳、文件页、管理后台、主题、v0.8 新界面要求（共享/下载/版本/WebDAV 引导/文件请求/搜索/活动） |

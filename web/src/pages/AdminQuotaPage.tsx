@@ -16,7 +16,28 @@ import { formatBytes, formatDate } from "../format";
 
 function quotaPercent(used: number, quota: number): number {
   if (quota <= 0) return 0;
-  return Math.min(100, Math.round((used / quota) * 1000) / 10);
+  return Math.round((used / quota) * 1000) / 10;
+}
+
+type QuotaUnit = "B" | "KB" | "MB" | "GB";
+
+const QUOTA_FACTORS: Record<QuotaUnit, number> = {
+  B: 1,
+  KB: 1024,
+  MB: 1024 * 1024,
+  GB: 1024 * 1024 * 1024,
+};
+
+function bestQuotaUnit(bytes: number): QuotaUnit {
+  if (bytes >= QUOTA_FACTORS.GB && bytes % QUOTA_FACTORS.GB === 0) return "GB";
+  if (bytes >= QUOTA_FACTORS.MB && bytes % QUOTA_FACTORS.MB === 0) return "MB";
+  if (bytes >= QUOTA_FACTORS.KB && bytes % QUOTA_FACTORS.KB === 0) return "KB";
+  return "B";
+}
+
+function formatQuotaInput(bytes: number, unit: QuotaUnit): string {
+  const value = bytes / QUOTA_FACTORS[unit];
+  return String(Number(value.toFixed(6)));
 }
 
 export function AdminQuotaPage() {
@@ -27,6 +48,7 @@ export function AdminQuotaPage() {
   const [search, setSearch] = useState("");
   const [editTarget, setEditTarget] = useState<AdminSpaceQuotaDto | null>(null);
   const [quotaInput, setQuotaInput] = useState("");
+  const [quotaUnit, setQuotaUnit] = useState<QuotaUnit>("MB");
   const [formError, setFormError] = useState<string | null>(null);
 
   const spacesQuery = useQuery({
@@ -68,22 +90,25 @@ export function AdminQuotaPage() {
   function openEdit(space: AdminSpaceQuotaDto) {
     updateMutation.reset();
     setFormError(null);
-    setQuotaInput(String(space.quotaBytes));
+    const unit = bestQuotaUnit(space.quotaBytes);
+    setQuotaUnit(unit);
+    setQuotaInput(formatQuotaInput(space.quotaBytes, unit));
     setEditTarget(space);
   }
 
   function submitEdit() {
     if (!editTarget || updateMutation.isPending) return;
     const parsed = Number(quotaInput);
-    if (!Number.isSafeInteger(parsed) || parsed < 0) {
-      setFormError("配额必须是非负安全整数（字节）");
+    const bytes = Math.round(parsed * QUOTA_FACTORS[quotaUnit]);
+    if (!quotaInput.trim() || !Number.isFinite(parsed) || parsed < 0 || !Number.isSafeInteger(bytes) || bytes < 0) {
+      setFormError("配额必须是非负数字，且换算为字节后为安全整数");
       return;
     }
     setFormError(null);
-    updateMutation.mutate({ spaceId: editTarget.spaceId, quotaBytes: parsed });
+    updateMutation.mutate({ spaceId: editTarget.spaceId, quotaBytes: bytes });
   }
 
-  const previewQuota = Number(quotaInput);
+  const previewQuota = Math.round(Number(quotaInput) * QUOTA_FACTORS[quotaUnit]);
 
   return (
     <section className="page-stack" aria-labelledby="admin-quota-title">
@@ -170,8 +195,11 @@ export function AdminQuotaPage() {
                             {formatBytes(space.usedBytes)} / {formatBytes(space.quotaBytes)}
                             <span className="cell-muted">（{percent}%）</span>
                           </span>
-                          <span className="progress-track">
-                            <span style={{ width: `${percent}%` }} />
+                          <span
+                            className={`progress-track${percent > 100 ? " over-quota" : ""}`}
+                            aria-label={`配额使用率 ${percent}%`}
+                          >
+                            <span style={{ width: `${Math.min(100, percent)}%` }} />
                           </span>
                         </div>
                       </td>
@@ -225,21 +253,40 @@ export function AdminQuotaPage() {
             </p>
             <div className="dialog-form">
               <label>
-                <span>新配额（字节）</span>
-                <input
-                  aria-label="新配额（字节）"
-                  type="number"
-                  min={0}
-                  step={1048576}
-                  value={quotaInput}
-                  onChange={(event) => setQuotaInput(event.target.value)}
-                  autoFocus
-                />
+                <span>新配额</span>
+                <div className="quota-input-row">
+                  <input
+                    aria-label="新配额"
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={quotaInput}
+                    onChange={(event) => setQuotaInput(event.target.value)}
+                    autoFocus
+                  />
+                  <select
+                    aria-label="配额单位"
+                    value={quotaUnit}
+                    onChange={(event) => {
+                      const nextUnit = event.target.value as QuotaUnit;
+                      const currentBytes = Number(quotaInput) * QUOTA_FACTORS[quotaUnit];
+                      setQuotaUnit(nextUnit);
+                      if (Number.isFinite(currentBytes)) {
+                        setQuotaInput(formatQuotaInput(currentBytes, nextUnit));
+                      }
+                    }}
+                  >
+                    <option value="B">字节 (B)</option>
+                    <option value="KB">KB</option>
+                    <option value="MB">MB</option>
+                    <option value="GB">GB</option>
+                  </select>
+                </div>
               </label>
               <p className="dialog-hint">
-                {Number.isFinite(previewQuota) && previewQuota >= 0
-                  ? `约 ${formatBytes(previewQuota)}；调低后不会中断在途上传结算，但会阻止后续新上传。`
-                  : "请输入非负整数配额（字节）。"}
+                {quotaInput.trim() && Number.isFinite(previewQuota) && previewQuota >= 0
+                  ? `等于 ${formatBytes(previewQuota)}（${previewQuota} 字节）；调低后不会中断在途上传结算，但会阻止后续新上传。`
+                  : "请输入非负配额，并选择字节 / KB / MB / GB 单位。"}
               </p>
               {formError ? (
                 <p className="form-error" role="alert">

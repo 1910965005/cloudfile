@@ -9,6 +9,6 @@
 pub mod s3;
 
 pub use s3::{
-    ChecksumAlgorithm, CompleteResult, ObjectMetadata, ObjectStream, PresignedRequest, S3Config,
-    S3Storage, StorageError, UploadedPart,
+    ChecksumAlgorithm, CompleteResult, DeleteObjectsResult, ObjectMetadata, ObjectStream,
+    PresignedRequest, S3Config, S3Storage, StorageError, UploadedPart,
 };

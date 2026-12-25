@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
-    preview::PreviewError, quota::QuotaError, share::ShareError, spaces::SpaceError,
-    sync::SyncError, trash::TrashError, upload::UploadError, version::VersionError,
+    copy_job::CopyJobError, download::DownloadError, file_request::FileRequestError,
+    identity::IdentityError, metadata::MetadataError, oidc::OidcError, preview::PreviewError,
+    quota::QuotaError, share::ShareError, spaces::SpaceError, sync::SyncError, trash::TrashError,
+    trash_batch::TrashBatchError, upload::UploadError, version::VersionError,
+    webhook::WebhookError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -390,6 +392,87 @@ impl From<VersionError> for ApiError {
             VersionError::QuotaExceeded(message) => {
                 Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
             }
+        }
+    }
+}
+
+impl From<CopyJobError> for ApiError {
+    fn from(error: CopyJobError) -> Self {
+        match error {
+            CopyJobError::Database(error) => {
+                tracing::error!(error = %error, "copy job database operation failed");
+                Self::internal("internal server error")
+            }
+            CopyJobError::Storage(error) => {
+                tracing::error!(error = %error, "copy job storage operation failed");
+                Self::bad_gateway("object storage request failed")
+            }
+            CopyJobError::Metadata(error) => Self::from(error),
+            CopyJobError::Space(error) => Self::from(error),
+            CopyJobError::Sync(error) => Self::from(error),
+            CopyJobError::Validation(message) => Self::bad_request(message),
+            CopyJobError::NotFound => Self::not_found("resource not found"),
+            CopyJobError::Forbidden => Self::forbidden("permission denied"),
+            CopyJobError::Conflict(message) => Self::conflict(message),
+            CopyJobError::QuotaExceeded(message) => {
+                Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
+            }
+            CopyJobError::Cancelled => Self::conflict("copy job was cancelled"),
+        }
+    }
+}
+
+impl From<TrashBatchError> for ApiError {
+    fn from(error: TrashBatchError) -> Self {
+        match error {
+            TrashBatchError::Database(error) => {
+                tracing::error!(error = %error, "trash batch database operation failed");
+                Self::internal("internal server error")
+            }
+            TrashBatchError::Validation(message) => Self::bad_request(message),
+            TrashBatchError::NotFound => Self::not_found("resource not found"),
+            TrashBatchError::Forbidden => Self::forbidden("permission denied"),
+            TrashBatchError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
+impl From<FileRequestError> for ApiError {
+    fn from(error: FileRequestError) -> Self {
+        match error {
+            FileRequestError::Database(error) => {
+                tracing::error!(error = %error, "file request database operation failed");
+                Self::internal("internal server error")
+            }
+            FileRequestError::Storage(error) => {
+                tracing::error!(error = %error, "file request storage operation failed");
+                Self::bad_gateway("object storage request failed")
+            }
+            FileRequestError::Upload(error) => Self::from(error),
+            FileRequestError::Validation(message) => Self::bad_request(message),
+            FileRequestError::NotFound => Self::not_found("resource not found"),
+            FileRequestError::Forbidden => Self::forbidden("permission denied"),
+            FileRequestError::Conflict(message) => Self::conflict(message),
+            FileRequestError::TooLarge(message) => {
+                Self::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", message)
+            }
+            FileRequestError::QuotaExceeded(message) => {
+                Self::new(StatusCode::INSUFFICIENT_STORAGE, "quota_exceeded", message)
+            }
+        }
+    }
+}
+
+impl From<WebhookError> for ApiError {
+    fn from(error: WebhookError) -> Self {
+        match error {
+            WebhookError::Database(error) => {
+                tracing::error!(error = %error, "webhook database operation failed");
+                Self::internal("internal server error")
+            }
+            WebhookError::Validation(message) => Self::bad_request(message),
+            WebhookError::NotFound => Self::not_found("resource not found"),
+            WebhookError::Conflict(message) => Self::conflict(message),
         }
     }
 }

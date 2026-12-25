@@ -178,3 +178,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 - 生成 OpenAPI：`cargo run -q -p cloudfile -- openapi --output openapi/openapi.json`
 - 生成 Web 类型：`cd web && pnpm generate:api`
 - 当前无正式发布的多语言 SDK；可使用 OpenAPI Generator 或基于契约自建客户端。Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)）；SDK 发布规划见 [项目详细规划](../project-planning.md)。
+
+
+## M9/M10 新增接口摘要（首期）
+- 异步复制：`POST /api/v1/folders/{folder_id}/copy`、`GET /api/v1/copy-jobs/{job_id}`、`POST /api/v1/copy-jobs/{job_id}/cancel`
+- 回收站批量：`DELETE /api/v1/trash`、`POST /api/v1/trash/purge`、`POST /api/v1/trash/restore`、`GET /api/v1/trash/batches/{batch_id}`
+- 文件请求：`POST/GET /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`；公开 `GET /api/v1/public/file-requests/{token}`、`POST .../uploads`、`PUT .../uploads/{upload_id}/content`；Web 页面 `/r/{token}`
+- 目录路径解析：`GET /api/v1/spaces/{space_id}/folders/resolve?path=/a/c/dd`（快速跳转目录，返回 FolderDto）
+- 搜索：`GET /api/v1/search?q=&spaceId=&kind=&ownerId=&updatedAfter=&updatedBefore=&minSize=&maxSize=&limit=&offset=`
+- 活动：`GET /api/v1/activity?limit=&offset=&action=&spaceId=`
+- Webhook（平台管理员）：`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{id}`、`GET /api/v1/webhooks/{id}/deliveries`

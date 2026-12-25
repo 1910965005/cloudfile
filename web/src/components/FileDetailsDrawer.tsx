@@ -11,7 +11,7 @@ import {
 import { useEffect } from "react";
 
 import type { EntryDto, FolderDto } from "../api/workspace";
-import { formatBytes, formatDate } from "../format";
+import { describeEntryType, formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
 import { FileVersionsList } from "./FileVersionsList";
 
@@ -30,6 +30,7 @@ interface FileDetailsDrawerProps {
   onShare: () => void;
   onCopy: () => void;
   onUploadVersion: () => void;
+  onFileRequest: () => void;
 }
 
 export function FileDetailsDrawer({
@@ -47,6 +48,7 @@ export function FileDetailsDrawer({
   onShare,
   onCopy,
   onUploadVersion,
+  onFileRequest,
 }: FileDetailsDrawerProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -60,7 +62,8 @@ export function FileDetailsDrawer({
 
   const isFolder = entry.kind === "folder";
   const previewable = !isFolder && isPreviewableImage(entry.contentType, entry.name);
-  const parentPath = path.length > 0 ? path.map((folder) => folder.name).join(" / ") : "根目录";
+  const entryTypeLabel = describeEntryType(entry);
+  const parentPath = path.length > 0 ? `/${path.map((folder) => folder.name).join("/")}` : "/";
 
   return (
     <>
@@ -87,14 +90,14 @@ export function FileDetailsDrawer({
           </div>
           <div className="details-title">
             <strong>{entry.name}</strong>
-            <span>{isFolder ? "文件夹" : entry.contentType ?? "文件"}</span>
+            <span>{entryTypeLabel}{entry.contentType ? ` · ${entry.contentType}` : ""}</span>
           </div>
         </div>
 
         <dl className="detail-list">
           <div>
             <dt>类型</dt>
-            <dd>{isFolder ? "文件夹" : "文件"}</dd>
+            <dd>{entryTypeLabel}</dd>
           </div>
           {!isFolder ? (
             <div>
@@ -108,7 +111,9 @@ export function FileDetailsDrawer({
           </div>
           <div>
             <dt>父目录</dt>
-            <dd>{parentPath}</dd>
+            <dd>
+              <code>{parentPath}</code>
+            </dd>
           </div>
           <div>
             <dt>创建时间</dt>
@@ -119,7 +124,7 @@ export function FileDetailsDrawer({
             <dd>{formatDate(entry.updatedAt)}</dd>
           </div>
           <div>
-            <dt>节点 ID</dt>
+            <dt>{isFolder ? "目录 ID" : "文件 ID"}</dt>
             <dd className="detail-id">{entry.id}</dd>
           </div>
         </dl>
@@ -158,12 +163,10 @@ export function FileDetailsDrawer({
                 <Pencil size={16} />
                 重命名
               </button>
-              {!isFolder ? (
-                <button className="button secondary" type="button" onClick={onCopy}>
-                  <Copy size={16} />
-                  复制到…
-                </button>
-              ) : null}
+              <button className="button secondary" type="button" onClick={onCopy}>
+                <Copy size={16} />
+                复制到…
+              </button>
               <button className="button secondary" type="button" onClick={onMove}>
                 <FolderInput size={16} />
                 移动到…
@@ -172,6 +175,12 @@ export function FileDetailsDrawer({
                 <Share2 size={16} />
                 分享链接
               </button>
+              {isFolder ? (
+                <button className="button secondary" type="button" onClick={onFileRequest}>
+                  <Share2 size={16} />
+                  文件请求
+                </button>
+              ) : null}
               <button className="button danger" type="button" onClick={onDelete}>
                 <Trash2 size={16} />
                 删除

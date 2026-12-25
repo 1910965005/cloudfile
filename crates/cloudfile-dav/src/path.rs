@@ -263,7 +263,8 @@ async fn lookup_child_node(
     let folder = sqlx::query_as::<_, Folder>(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
          FROM folder WHERE tenant_id = $1 AND space_id = $2 \
-           AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 AND deleted_at IS NULL",
+           AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 AND deleted_at IS NULL \
+           AND staging_job_id IS NULL",
     )
     .bind(tenant_id)
     .bind(space_id)
