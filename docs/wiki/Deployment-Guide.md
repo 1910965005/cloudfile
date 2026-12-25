@@ -159,6 +159,12 @@ sudo docker compose -f compose.prod.yaml --env-file .env exec -T postgres \
 - 恢复：停止写入服务（api/worker/preview-worker/web）→ 恢复 PostgreSQL 与对象存储 → 启动服务 → 检查 `/readyz`、死信任务、配额对账与缺失预览清理。
 - 恢复后建议执行一次配额对账/检查关键文件下载与预览；记录恢复演练结果。
 
+## 8.1 WebDAV 网关部署（v0.8 规划，待实施）
+
+- 规划以独立 `cloudfile-dav` 容器/服务部署，复用相同 PostgreSQL/对象存储配置，仅内网暴露；反向代理将 `/dav/` 代理到 DAV 服务，不能落 SPA fallback；不暴露公网端口。
+- 认证只接受 API Token/应用专用密码（Basic/Bearer，HTTPS），禁止浏览器 Cookie；独立限流/大小/锁配置。
+- 未启用 DAV 服务时 `/dav/` 返回 404，Web `/settings/webdav` 显示未启用。完整设计见 [共享与 WebDAV 网关架构](../sharing-webdav-architecture.md)。
+
 ## 9. 生产上线检查清单
 
 - [ ] 仅发布 443（TLS 代理）；数据库/对象存储/API/Worker 不暴露公网端口

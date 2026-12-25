@@ -3,6 +3,7 @@
 ## 1. 环境与原则
 
 - 所有开发/构建/测试在 Docker/Compose 容器内执行；不要求宿主机安装 Rust/Node/PostgreSQL/RustFS。
+- 设计与实现遵循 [设计与工程标准](../design-standards.md) 与专项架构设计（共享/WebDAV、文件版本、异步复制清理）；新功能先更新设计/决策/契约再实现。
 - 当前机器资源有限（约 2 核），避免并行运行多个 Cargo 编译/测试任务；大改动用定向测试预热，阶段末跑全量测试。
 - 代码保持模块化单体结构；API 优先，先改 Rust 领域/DTO/OpenAPI，再生成前端类型。
 
@@ -124,6 +125,9 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 - 资源不足时可把全量测试放后台执行，期间只做文档/非 Cargo 工作，避免同时启动多个 Cargo 任务。
 
 ## 9. 扩展方向指引
+
+> v0.8 已确认优先方向：共享/公开下载契约、文件版本、WebDAV 网关 + `/settings/webdav` 引导 + CLI、文件夹异步复制/回收站批量/清理高性能、文件请求、搜索、活动/Webhook；E2E 暂缓。详见 [项目详细规划](../project-planning.md) 与专项设计文档。
+
 
 - 文件版本：参考 [项目详细规划](../project-planning.md) 11-F1~F3；需新增 `file_version` 迁移、上传会话目标文件语义、配额/清理/同步/Web 版本 UI。
 - 媒体/Office 预览：放独立 Worker 或转换进程，严格输入/资源/超时限制，按部署开关启用，不阻塞上传下载。

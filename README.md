@@ -111,9 +111,14 @@ Compose 默认提供以下开发服务：
 - [生产部署指南](docs/deployment.md)：`compose.prod.yaml` 生产栈、生产 Web 静态镜像与 SPA fallback、反向代理 TLS 示例、上传/下载部署模式、备份恢复与验证清单。
 - [运维、可观测性与生产加固指南](docs/operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
 - [变更流与增量同步协议（v0.7）](docs/sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
-- [项目详细规划](docs/project-planning.md)：当前基线、系统结构、详细路线图与任务拆分、里程碑、质量门禁、风险与决策事项。
+- [文档中心](docs/README.md)：按角色/用途索引全部设计、标准、规划、部署、运维与 Wiki 文档。
+- [项目详细规划](docs/project-planning.md)：当前基线、v0.8 确认优先范围、系统结构、详细路线图与任务拆分、里程碑、质量门禁、风险与决策事项。
+- [设计与工程标准（v0.8）](docs/design-standards.md)：架构/API/数据库/任务/安全/前端/测试/文档统一标准与评审检查清单。
+- [共享与 WebDAV 架构](docs/sharing-webdav-architecture.md)：内部/公开共享、`/shares`/`/s/{token}`/下载契约、WebDAV 网关与 `/settings/webdav` 引导。
+- [文件版本架构](docs/file-versions-architecture.md)：`file_version`、恢复语义、配额口径、策略与清理、Web 版本历史。
+- [异步复制与清理架构](docs/async-copy-cleanup-architecture.md)：文件夹异步复制、回收站批量清空、高性能异步清理与任务治理。
 - [价格、成本与资源预算](docs/pricing-and-cost.md)：部署成本公式、档位资源预算、假设参数下的成本示例、可选商业化定价模型与采购检查清单。
-- [Wiki 操作手册](docs/wiki/Home.md)：快速开始、用户/管理员手册、部署指南、运维 Runbook、开发指南、API 指南、故障排查 FAQ、发布说明。
+- [Wiki 操作手册](docs/wiki/Home.md)：快速开始、用户/管理员手册、共享与 WebDAV 指南、部署指南、运维 Runbook、开发指南、API 指南、故障排查 FAQ、发布说明。
 - [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
 
 ## 架构版本

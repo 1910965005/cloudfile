@@ -1,12 +1,12 @@
-# cloudfile 架构设计（v0.7）
+# cloudfile 架构设计（v0.8）
 
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 当前有效规划基线 |
-| 架构版本 | v0.7 |
-| 日期 | 2026-12-24 |
-| 上一版本 | v0.6 |
-| 关联文档 | [决策记录](decisions.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](../README.md) |
+| 架构版本 | v0.8 |
+| 日期 | 2026-12-25 |
+| 上一版本 | v0.7 |
+| 关联文档 | [决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](../README.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
 ## 版本记录
@@ -694,7 +694,7 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 - 权限驱动 UI：viewer 只读；editor/admin/owner 具备相应写权限；管理后台仅平台管理员可见并可访问；浏览器不保存 OIDC token，继续使用 HttpOnly 会话 Cookie 与后端 PKCE。
 - 详细需求、组件约定、目录结构、测试门禁与 Web 分阶段实施清单见 [Web 界面需求与开发指南](web-ui-guide.md)。
 
-当前实现基线：阶段 0-7 首期已交付（标签 `stage7-preview`），阶段 8、Web 界面 Phase 1 与阶段 10 变更流/同步协议为下一步候选，按项目负责人决定排序推进。
+当前实现基线（v0.8 文档更新时）：阶段 0-7（含 7E）、阶段 8 首期、阶段 9 Web Phase 1-3、阶段 10 首期、阶段 11 首期（回收站、公开分享、文件复制）与 `@cloudfile/upload-core` 包化已交付；v0.8 设计确认的共享增强/下载契约、文件版本、WebDAV 网关、异步复制/批量清理等按后续路线实施。
 
 ## 18. 变更流与增量同步架构（v0.7）
 
@@ -740,3 +740,63 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 - 重命名/移动只更新元数据，不重新下载文件内容；文件内容只对新增/内容变化按需下载。
 - Web SPA 可复用通知做 TanStack Query 缓存失效；桌面/移动端使用同一协议与本地存储（SQLite/IndexedDB）实现增量镜像。
 - 完整协议、数据表、配置建议、失败场景与 10A-10E 实施验收见 [变更流与增量同步协议](sync-protocol.md)。
+
+## 19. 共享体系与公开下载架构（v0.8）
+
+### 19.1 内部共享与公开分享分层
+
+- **内部共享**是租户内权限模型：复用空间成员角色（`space_member`）、团队角色与节点授权（`node_grant` user/team viewer/editor/admin），被授权节点作为共享边界；浏览继续复用 `/files/space/{spaceId}[/folder/{folderId}]` canonical 路径，面包屑在授权边界截断，不暴露无权祖先目录。共享管理总览页面为 `/shares`（`?tab=received|outgoing|public`），需补充 received/outgoing 列表、节点授权查询与用户查找等 API。
+- **公开分享**是匿名只读能力链接：`share_link` 仅保存高熵 token 的 SHA-256 哈希，支持过期/撤销/审计；页面 `/s/{token}` 为独立只读视图（无应用壳、不读取 Cookie 身份、noindex/no-referrer/no-store），API 命名空间 `/api/v1/public/shares/{token}/...`。
+- 不采用 `/share`（单数）或 `/public/share` 页面路径；未来文件请求/投递链接（7.3）使用独立能力路径 `/r/{token}`，与 `/s/{token}` 只读分享区分。
+
+### 19.2 公开分享的 Web/CLI 双入口
+
+- 默认 `GET /s/{token}` 进入 Web 只读界面（文件元数据/下载；文件夹浏览/下载）。
+- 统一公开下载路径 `GET /s/{token}/download`（边缘代理到 API `/api/v1/public/shares/{token}/download`）：文件分享返回原始字节（HEAD/Range/ETag/Content-Disposition）；文件夹分享默认流式 ZIP（支持 `tar.gz`）；通过 `entry`（稳定节点 ID）或 `path`（共享根相对路径，严格防越界）选择内部文件/子目录，二者互斥；可叠加 `format=zip|tar.gz`。
+- 兼容参数 `GET /s/{token}?download=1` 由 Web/边缘层 `302` 重定向到 `/s/{token}/download` 并保留允许参数，方便 CLI/aria2/curl 在原链接追加参数；`/s/{token}/download*` 永不落入 SPA fallback。
+- 公开下载纳入下载类限流，审计记录分享下载；归档/清单生成设置条目/字节/时间/并发上限；后续提供递归 manifest/json/aria2 输入清单与密码保护/次数限制/固定版本/水印等增强（7.1）。
+
+详细设计见 [共享与 WebDAV 网关架构](sharing-webdav-architecture.md)。
+
+## 20. 文件多版本架构（v0.8）
+
+- 新增 `file_version`（所有版本含当前版本，`file` 保留当前 `blob_id` 快速指针并增加当前版本定位），版本号文件内单调递增；现有文件迁移回填 v1（大表分批/兼容可空）。
+- 上传新版本复用现有上传会话（增加 `targetFileId`/新版本语义，支持单次/分片/中转/直传/续传），提交事务原子写入版本、切换当前指针、结算配额、同步 upsert、触发新版本预览、审计；失败/取消不破坏当前版本。
+- 恢复旧版本通过创建新版本（`source=restore`、`restored_from_version_id`）保留线性历史，不删除/改写历史版本；当前版本不可删除，只能删历史版本。
+- **配额口径（已确认）**：首期所有保留版本均按逻辑大小计入空间配额；删除历史版本/永久删除文件释放配额并清理无引用 blob/预览；配额对账覆盖版本与回收站保留文件；后续去重再评估唯一 blob 计费。
+- 策略默认：`CLOUDFILE_VERSIONING_ENABLED=true`、`CLOUDFILE_VERSION_MAX_PER_FILE=10`、`CLOUDFILE_VERSION_RETENTION_DAYS=90`；超数量或超期历史版本由 `version.cleanup` 分批清理；后续支持空间级策略覆盖与版本固定/标签。
+- Web：文件详情抽屉版本历史时间线（当前/历史、大小/时间/来源、下载/预览旧图/恢复确认/删除历史），上传新版本入口/任务标识，文件列表可显示小版本徽标；回收站恢复保留版本、永久删除清理全部版本；分享默认访问当前版本（固定版本为 7.1 增强）。
+
+详细设计见 [文件版本架构](file-versions-architecture.md)。
+
+## 21. WebDAV 网关与协议策略（v0.8）
+
+### 21.1 网关技术选型
+
+- **只实现 WebDAV 网关**：新增独立 Rust 服务 `cloudfile-dav`（同一 workspace，复用 `cloudfile` 领域库/数据库/对象存储/任务/审计），独立容器/进程部署，反向代理挂载 `/dav/`；不把 WebDAV 塞入 API 进程，不采用简单 REST 二次代理，不直接访问对象存储绕过领域语义。
+- **暂不做通用 S3 网关，也不做 SFTP/FTP/SMB/NFS 网关**；如未来有明确需求单独立项评估（S3 接口需求优先考虑独立底层对象存储/独立实验网关，不与 cloudfile 主元数据混用）。
+- 路径规范：`/dav/spaces/{spaceId}/...` 与 `/dav/me/...`（当前 Token 所属用户个人空间别名）；`/dav/*` 不经 SPA fallback。
+- 认证：独立于浏览器 Cookie，使用 API Token/应用专用密码（Basic 或 Bearer，TLS 必须）；Token 复用现有哈希/过期/撤销/最后使用时间/scope 机制；WebDAV 写操作/认证失败/限流写审计或结构化日志，路径解析到稳定 ID 并复用权限/配额/同步/回收站/版本/审计逻辑。
+- 协议能力：OPTIONS/PROPFIND(Depth 0/1，限制 Infinity)/PROPPATCH/GET/HEAD(含 Range/条件请求)/PUT(新建/覆盖按版本策略)/MKCOL/DELETE(回收站)/MOVE/COPY(文件；文件夹复制依赖异步复制 job 或明确限制)/LOCK/UNLOCK(排他写锁跨实例持久化 `dav_lock`、超时/423)；配额不足 507、冲突 409、越界/无权 404/403、限流 429/503。
+- 可观测：独立 `/healthz`/`/readyz`/`/metrics`（内网），WebDAV 请求/错误/锁/吞吐指标与日志；独立限流/并发/大小上限。
+
+### 21.2 Web 界面配置引导
+
+- 新增设置路由 `/settings/webdav`（并由 `/settings` 卡片/入口引导）：通过 `GET /api/v1/system/capabilities` 读取 `{ webdav: { enabled, mountPath } }`。
+- 启用时展示实际连接端点（当前 origin + `/dav/me`、`/dav/spaces/{spaceId}`，可复制）、认证说明（用户名 + API Token/应用密码，不得使用登录密码）、快捷创建/管理 API Token（一次性明文）、Windows Explorer/macOS Finder/rclone/Cyberduck/Office/curl 配置示例、可选连接检查（真实调用能力探测，不伪造成功）与 HTTPS/撤销/回收站/共享边界安全提示；未启用时明确提示联系管理员启用 `cloudfile-dav`，不显示假表单/假成功。
+- 公开只读共享继续使用 `/s/{token}`，WebDAV 用于已认证用户挂载/访问自有或被授权空间，不提供匿名分享 WebDAV 入口。
+
+详细设计见 [共享与 WebDAV 网关架构](sharing-webdav-architecture.md)。
+
+## 22. 异步复制、回收站批量与高性能清理（v0.8）
+
+- **文件夹复制异步化**：`POST /api/v1/folders/{folder_id}/copy` 返回 202 + `copyJobId`；`copy_job` 记录源/目标/进度/配额预留；队列 `copy` 独立 Worker 分批执行；目标使用临时/隐藏根，完成后原子改名为目标名（失败/取消清理节点/新 blob/配额）；复制前统计大小/节点上限并预占目标空间配额（台账扩展支持 copy_reserve/settle/release 或等价预留并对账覆盖）；对象复制优先使用 S3 服务端 CopyObject，回退流式；同步/审计/指标/进度 API 完整。
+- **回收站批量/清空异步化**：`DELETE /api/v1/trash`、`POST /api/v1/trash/purge|restore` 支持批量/清空，返回 batch/job id 与逐项/进度查询；权限按条目空间 editor+；过期回收站 sweep 只发现并按批入队，不在 sweep 事务内删除大量数据；批量恢复逐项报告失败（父目录缺失/同名冲突），不静默部分成功。
+- **高性能清理**：任务拆批（节点/字节/时间预算）、短事务、不在事务/行锁内做对象存储网络 I/O；增加 S3 批量 `delete_objects`（≤1000/批）与 `copy_object`；批量 SQL/引用查询（`ANY`/keyset）；队列隔离（cleanup/preview/copy/scan 等）与 Worker 并发/租约/优雅停机；任务表归档清理 completed/cancelled 旧行、保留死信；批处理/清理指标（队列积压/最老任务年龄/耗时/死信/释放字节等）；按指标评估分区或外部队列，不提前引入复杂中间件。
+- 详细数据表、API、任务拆分、迁移与验收见 [异步复制与清理架构](async-copy-cleanup-architecture.md)。
+
+## 23. v0.8 后续实施优先级与标准文档
+
+- 已确认优先完善 **7.1-7.6**：7.1 公开分享增强（密码保护/次数限制/固定版本/分析/管理页/可选水印）、7.2 内部共享完善（`/shares`/授权管理 API/边缘面包屑/通知）、7.3 文件请求/投递链接（`/r/{token}`）、7.4 后端搜索、7.5 WebDAV 网关 + Web 配置引导 + Rust CLI、7.6 活动时间线与 Webhook/通知；与 1-6 已确认事项（共享路由与下载契约、文件版本、WebDAV-only、文件夹复制/回收站批量异步清理）合并排期实施。
+- **E2E（Playwright 等）暂不纳入当前路线**，按用户决定后续再恢复排期；质量门禁继续由 Rust 测试/契约/Web Vitest/容器冒烟承担。
+- 所有新功能设计、实现与评审遵循 [设计与工程标准](design-standards.md)（API/路由/数据库/迁移/任务/安全/前端/可观测性/测试/文档标准与检查清单）。

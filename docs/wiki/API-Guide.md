@@ -163,6 +163,16 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 - 系统路径 `/healthz`、`/readyz`、`/metrics` 不受限流/并发槽限制。
 - 客户端应尊重 `Retry-After` 并实现指数退避；大量上传/下载请使用直传/分片并控制并发。
 
+## 4.1 规划中的 v0.8 API（尚未实现，设计见专项文档）
+
+- 共享/公开下载：`GET /api/v1/public/shares/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path`/`format`）；`GET /api/v1/shares/received|outgoing|public-links`；节点授权列表；分享增强字段（密码/次数/固定版本）。
+- 文件版本：`GET /api/v1/files/{file_id}/versions`、版本上传（上传会话 `targetFileId`）、`POST .../versions/{version_id}/restore`、版本下载/删除。
+- WebDAV：独立服务 `/dav/spaces/{spaceId}/...`、`/dav/me/...`（非 `/api/v1`）；`GET /api/v1/system/capabilities` 返回启用状态。
+- 异步复制/回收站：`POST /api/v1/folders/{folder_id}/copy`（202 + copyJobId）、`GET /api/v1/copy-jobs/{id}`；`DELETE /api/v1/trash` 与批量 purge/restore batch/job。
+- 文件请求：`/api/v1/public/file-requests/{token}` 等与 `/r/{token}` 页面。
+
+详见 [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md)。
+
 ## 5. 契约与 SDK
 
 - 生成 OpenAPI：`cargo run -q -p cloudfile -- openapi --output openapi/openapi.json`

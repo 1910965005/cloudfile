@@ -116,6 +116,12 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - API Token 管理 UI 中管理员查看他人 Token（当前仅本人管理自己的 Token）
 - 计费/套餐/账单管理
 
+## 7.1 v0.8 规划中的管理能力（待实施）
+
+- **版本策略**：全局默认保留最近 10 个版本/90 天（环境变量配置）；后续空间级策略覆盖/版本固定；管理员关注版本占用配额与清理任务（见 [文件版本架构](../file-versions-architecture.md)）。
+- **WebDAV 管理**：启用独立 `cloudfile-dav` 服务、反代 `/dav/`、Token scope 与限流；Web `/settings/webdav` 显示真实启用状态与客户端引导（见 [共享与 WebDAV 架构](../sharing-webdav-architecture.md)）；当前只做 WebDAV，不做 S3/SFTP/FTP/SMB/NFS 网关。
+- **共享/文件请求/搜索/活动**：`/shares` 管理、分享增强（密码/次数/固定版本）、`/r/{token}` 文件请求审核/限额、搜索索引、活动/Webhook 通知；需配套审计/权限/限流。
+
 ## 8. 管理操作检查清单
 
 - [ ] 生产默认管理员密码/存储密钥已更换，bootstrap 密码变量按需移除

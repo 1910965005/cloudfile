@@ -135,6 +135,11 @@ sudo docker compose -f compose.prod.yaml --env-file .env ps
 
 数据库迁移由 API 启动时幂等执行；先等待 `api` 健康检查通过，再验证 Web 深链、登录、上传/下载/预览与 `/readyz`。
 
+## 7.1 规划中的 WebDAV 网关部署（v0.8）
+
+- 后续将新增独立 `cloudfile-dav` 服务容器，复用相同 PostgreSQL/对象存储配置，仅内网暴露；反向代理将 `/dav/` 转发到 DAV 服务（绝不回退 SPA）。Web 静态配置对 `/dav/` 当前返回 404，启用后由边缘代理优先转发。
+- 认证仅 API Token/应用专用密码（Basic/Bearer，HTTPS），不使用 Cookie；Web `/settings/webdav` 根据 `CLOUDFILE_DAV` 启用能力展示引导。**当前只规划 WebDAV 网关，不做 S3/SFTP/FTP/SMB/NFS 网关**；详见 [共享与 WebDAV 网关架构](sharing-webdav-architecture.md)。
+
 ## 8. 验证清单
 
 - [ ] 仅 TLS 入口暴露公网；postgres/rustfs/api/worker/preview-worker 未发布公网端口

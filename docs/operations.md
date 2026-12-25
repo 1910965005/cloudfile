@@ -104,6 +104,13 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
   3. `/api/v1/admin/ops/summary` 查看死信任务、活跃与过期上传会话。
   4. 核对 `cloudfile_tasks{status="dead"}` 与 `cloudfile_preview_assets{status="failed"}`，修复依赖后重试对应任务。
 
+## 5.1 v0.8 规划中的运维关注项（待实施）
+
+- **文件版本**：`file_version` 清理任务/保留策略（默认最近 10 个/90 天）、版本配额与对账统计；需要监控历史版本占用、清理任务死信与存储增长（见 [文件版本架构](file-versions-architecture.md)）。
+- **WebDAV 网关**：独立 `cloudfile-dav` 容器，独立 `/healthz`/`/readyz`/`/metrics`、令牌认证（无 Cookie）、锁表 `dav_lock` 过期清理、独立限流与反向代理 `/dav/` 路由（不落 SPA）；未启用时 Web `/settings/webdav` 显示未启用（见 [共享与 WebDAV 架构](sharing-webdav-architecture.md)）。
+- **异步复制/回收站批量/清理**：`copy_job`/batch 进度、`copy` 队列 Worker 并发、S3 批量 `delete_objects`/`copy_object`、任务表归档清理、清理失败/死信与最老任务年龄指标（见 [异步复制与清理架构](async-copy-cleanup-architecture.md)）。
+- **公开下载/文件请求**：下载类限流、归档 ZIP 条目/字节/时间上限、token 撤销/过期审计、`/r/{token}` 匿名上传限额与滥用控制。
+
 ## 6. 已知边界
 
 - 限流为单进程内存实现，多实例部署需要边缘/网关统一限流。

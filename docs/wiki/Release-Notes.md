@@ -1,6 +1,16 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.1.0`（架构基线 v0.7）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态。
+当前版本：`0.1.0`（文档架构基线 v0.8）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 设计/标准/规划文档已落地，相关新功能待实施（见 [项目详细规划](../project-planning.md)）。
+
+## 0. v0.8 设计与文档基线（2026-12-25）
+
+已确认并文档化（**尚未实现**）：
+- 共享分层与路由：内部共享 `/shares`（received/outgoing/public、授权边界）、公开只读 `/s/{token}` 与 `/s/{token}/download`（文件/zip/tar.gz、`entry`/`path`/`?download=1`、manifest 规划）。
+- 文件多版本：`file_version`、恢复生成新版本、保留版本计配额、默认保留 10 个/90 天、版本清理与 Web 版本历史。
+- WebDAV 网关：独立 `cloudfile-dav`（只做 WebDAV；不做 S3/SFTP/FTP/SMB/NFS 网关），`/dav/spaces/{spaceId}`、`/dav/me`，Token/应用密码，协议/锁/流式，Web `/settings/webdav` 配置引导。
+- 异步复制与清理：文件夹复制 job、回收站批量/清空、高性能异步清理（拆批/短事务、S3 批量/复制、队列隔离、任务归档/指标）。
+- 优先完善 7.1-7.6（公开分享增强、内部共享完善、文件请求 `/r/{token}`、后端搜索、WebDAV+CLI、活动/Webhook 通知）；E2E 暂不纳入。
+- 新增/更新文档：[设计与工程标准](../design-standards.md)、[共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md)、[共享操作指南](Sharing-Guide.md)、[WebDAV 连接指南](WebDAV-Guide.md)，以及架构/决策/路线/Web 指南 v0.8 更新。
 
 ## 1. 当前主干与标签
 

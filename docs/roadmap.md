@@ -1,4 +1,4 @@
-# cloudfile 当前状态与任务规划（v0.7）
+# cloudfile 当前状态与任务规划（v0.8）
 
 | 项目 | 内容 |
 | --- | --- |
@@ -8,8 +8,9 @@
 | 对应决策 | [决策记录 v0.7](decisions.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
-| 实施与操作文档 | [项目详细规划](project-planning.md)、[成本与价格](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md)、[生产部署](deployment.md)、[运维手册](operations.md) |
-| 已交付基线 | `main` / 标签 `stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`（阶段 10 首期、Web UI Phase 1、预览 pack 后端与阶段 8 首期生产加固已交付） |
+| 实施与操作文档 | [项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[成本与价格](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md)、[生产部署](deployment.md)、[运维手册](operations.md) |
+| v0.8 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 已交付基线 | `main`（含 `stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`、`stage11-collab`；2026-12-25 全量 74 Rust + 30 Web 测试通过） |
 | 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
 
 ## 1. 当前状态总览
@@ -248,6 +249,21 @@ Web SPA / CLI / 后续客户端
 - Rust CLI（基于 OpenAPI 契约与 API Token）、OpenAPI SDK 发布策略、Tauri 2 桌面端（复用 SPA、upload-core 与统一同步协议）、移动端 PWA 评估。
 - 验收：核心 API 契约兼容，CLI/桌面端完成上传、下载、续传、预览与增量同步基础流程。
 
+### 阶段 11 后续 / v0.8 已确认近期范围（优先完善 7.1-7.6 与 1-6 已确认事项）
+
+| 优先项 | 内容 | 专项设计 | 状态 |
+| --- | --- | --- | --- |
+| 共享与下载契约（1-2/7.1/7.2） | 内部共享 `/shares` received/outgoing/public + 授权边界面包屑/授权列表 API/成员 UI；公开 `/s/{token}` 默认 Web、`/s/{token}/download` 文件/归档（zip/tar.gz、`entry`/`path`）、`?download=1` 兼容 302、manifest/aria2、安全限流；7.1 密码保护/次数限制/固定版本/管理页/水印增强 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 待实施 |
+| 文件版本（3） | `file_version` 表（含当前版本）、新版本上传复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额、默认保留 10 个/90 天、`version.cleanup` 分批清理、Web 版本历史 UI | [文件版本架构](file-versions-architecture.md) | 待实施 |
+| WebDAV 网关（4/7.5） | 只做 WebDAV：独立 Rust `cloudfile-dav` 服务复用领域库，`/dav/spaces/{spaceId}`、`/dav/me`，API Token/应用密码认证，锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导；Rust CLI；暂不做 S3/SFTP/FTP/SMB/NFS 网关 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 待实施 |
+| 异步复制与清理（6） | 文件夹异步复制 job（202+进度/临时根原子改名/配额预占/S3 CopyObject/失败清理）；回收站清空/批量 purge/restore（batch/job、逐项结果、sweep 只入队）；高性能清理（拆批短事务、S3 批量删除、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) | 待实施 |
+| 文件请求/投递链接（7.3） | `/r/{token}` 匿名受限上传到指定目录（token 哈希、过期/撤销、限额/配额/审计/防滥用/可选审核） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 待实施 |
+| 后端搜索（7.4） | 名称/类型/大小/时间/所有者/空间过滤 + PostgreSQL 索引；OCR/内容索引后续按需 | 实现前补充搜索 API 设计 | 待实施 |
+| 活动与通知（7.6） | 文件/共享/配额/版本活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 可插拔通知、权限过滤 | 实现前补充事件/通知 API 设计 | 待实施 |
+| E2E（5） | Playwright 等 E2E 暂不纳入当前路线，按用户决定后续恢复排期 | — | 暂缓 |
+
+> 实施顺序建议：共享与下载契约 → 文件版本 → WebDAV 网关/Web 引导/CLI → 文件夹复制/回收站批量/高性能清理 → 文件请求 → 搜索 → 活动/通知；所有实现遵循 [设计与工程标准](design-standards.md)。
+
 ## 5. 近期执行计划与下一步候选
 
 ### 阶段 7 已完成清单
@@ -279,7 +295,7 @@ Web SPA / CLI / 后续客户端
 | 2 | 请求/任务追踪 ID（已完成首期，OTel 后续） | `tracing` span、`x-request-id`、任务 payload 关联 | 日志可按 request/task 检索 |
 | 3 | 限流与并发保护（已完成） | API 中间件、上传/下载/预览分类限流配置 | 超限返回稳定 429/503 并记录指标 |
 | 4 | 管理员配额管理 API（已完成） | 空间配额读写、审计 | 管理员可调整 quota 并记录审计 |
-| 5 | 工程门禁与 E2E（CI 已有，Playwright/nextest/deny 后续） | nextest/cargo-deny/Playwright | 流水线门禁全部通过 |
+| 5 | 工程门禁与 E2E（CI 已有；Playwright E2E 按用户决定暂缓，nextest/deny 后续） | nextest/cargo-deny | 流水线门禁通过（E2E 另行排期） |
 
 ## 6. 质量门禁与协作约束
 

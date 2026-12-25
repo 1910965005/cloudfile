@@ -1,12 +1,12 @@
-# cloudfile 决策记录（v0.7）
+# cloudfile 决策记录（v0.8）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.7 生效 |
-| 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.7](architecture.md) |
-| 规划文档 | [当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md) |
-| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 v0.7 同步协议决策 S1-S6 的结论、理由、方案对比和参考资料；具体接口与表结构不在本文展开 |
+| 文档状态 | 随架构 v0.8 生效 |
+| 日期 | 2026-12-25 |
+| 对应架构 | [架构设计 v0.8](architecture.md) |
+| 规划与标准 | [项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md) |
+| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7、W1-W8、v0.7 S1-S6 及 v0.8 共享/版本/WebDAV/异步清理/路线决策（SH/RV/GW/AJ/R）的结论、理由与取舍；具体接口与表结构以实现/专项设计文档为准 |
 
 ## 决策总览
 
@@ -60,6 +60,31 @@
 | S4 | Checkpoint/Compaction | 后台 `sync.compact_space` 将日志折叠为新一代快照、推进 generation/base_seq、清理旧代与过期日志；旧游标 410 重同步 |
 | S5 | 高性能策略 | 保留窗口、阈值触发、同节点折叠、分区/旧分区清理、快照分页/物化、紧凑 payload、通知合并与慢客户端背压按指标启用 |
 | S6 | 统一客户端同步 | snapshot → SSE hint → debounce pull → 本地事务应用+cursor；幂等、按需下载内容、权限变化刷新空间；Web 可只做 Query 失效 |
+| SH1 | 共享分层 | 内部共享=租户内权限模型（成员角色/节点 grant）；公开分享=匿名只读能力链接（token 哈希/过期/撤销/审计）；二者不混用 |
+| SH2 | 共享路由 | 内部共享总览 `/shares`（tabs received/outgoing/public），内容继续用 `/files/space/{spaceId}/folder/{folderId}`；公开只读页 `/s/{token}`；不采用 `/share`、`/public/share` |
+| SH3 | 内部共享边界 | 被授权节点作为共享根/智能面包屑边界，不暴露无权祖先；补充 received/outgoing/授权列表 API；`/shares` 展示授权根与成员/授权管理 |
+| SH4 | 公开分享双入口 | `/s/{token}` 默认 Web 只读页；统一 `/s/{token}/download` 供 CLI/aria2（文件字节；文件夹默认流式 zip，可 tar.gz），API 对应 `/api/v1/public/shares/{token}/download` |
+| SH5 | 选择内部条目/兼容参数 | `download` 支持 `entry`（稳定 ID，推荐）或 `path`（相对共享根、严格防越界），互斥；`/s/{token}?download=1` 由边缘 302 到下载路径并保留参数；`/s/*/download` 不落 SPA |
+| SH6 | 公开分享安全 | token 仅存哈希、无效统一 404、公开下载独立限流+归档/大小/时间上限、no-store/no-referrer/noindex、不读取用户 Cookie 身份；审计公开下载 |
+| SH7 | 公开分享增强（7.1） | 后续：密码保护、次数限制、固定版本、访问统计/管理页、可选水印/二维码等；默认只读、默认跟随最新版本 |
+| RV1 | 文件版本模型 | 新增 `file_version` 含全部版本，`file` 保留当前 blob/当前版本指针；版本号文件内单调递增；迁移回填 v1 |
+| RV2 | 版本恢复语义 | 恢复旧版本生成新版本（`source=restore`、`restored_from_version_id`），保留线性历史；当前版本不可删除 |
+| RV3 | 版本配额口径 | 首期所有保留版本按逻辑大小计入空间配额；删除版本/永久删除释放并清理无引用 blob/预览；对账覆盖版本与回收站；后续去重再评估唯一 blob 计费 |
+| RV4 | 版本策略 | 全局默认启用、保留最近 10 个/90 天；超量或超期历史版本由 `version.cleanup` 分批清理；后续空间级覆盖/固定标签 |
+| RV5 | 版本交互 | 上传新版本复用上传会话（targetFileId，支持单次/分片/中转/直传/续传）；Web 详情抽屉版本历史时间线（下载/预览/恢复确认/删除历史），文件列表仅小徽标 |
+| GW1 | WebDAV-only 网关 | 当前只实现 WebDAV 网关；**不做通用 S3 网关，也不做 SFTP/FTP/SMB/NFS 网关**，需要时另行立项 |
+| GW2 | WebDAV 形态 | 独立 Rust 服务 `cloudfile-dav`（同 workspace，复用 `cloudfile` 领域库/DB/存储/任务/审计），独立容器/进程，反代挂 `/dav/`，不塞入 API 进程、不做 REST 二次代理 |
+| GW3 | WebDAV 认证/路径 | 不复用 Cookie；API Token/应用专用密码 Basic/Bearer（TLS）；路径 `/dav/spaces/{spaceId}/...` 与 `/dav/me/...`；权限/配额/回收站/版本/同步/审计复用领域逻辑 |
+| GW4 | WebDAV 协议范围 | OPTIONS/PROPFIND(Depth 0/1 限 Infinity)/PROPPATCH/GET/HEAD/Range/PUT/MKCOL/DELETE(回收站)/MOVE/COPY/LOCK/UNLOCK；排他锁持久化 `dav_lock`；独立限流/大小上限/错误映射 |
+| GW5 | WebDAV Web 引导 | 新增 `/settings/webdav`：从 capabilities API 读取启用状态；展示真实端点、Token 创建/管理、各客户端配置示例、可选真实连接检查、HTTPS/撤销/安全提示；未启用不造假 |
+| AJ1 | 文件夹异步复制 | `POST /folders/{id}/copy` → 202 + copyJobId；`copy_job` + `copy` 独立队列分批执行；临时/隐藏根完成后原子改名，失败/取消清理节点/新 blob/配额 |
+| AJ2 | 复制配额/对象 | 复制前统计上限并预占目标配额（台账扩展/对账覆盖）；优先 S3 CopyObject 回退流式；每批短事务写同步/审计/指标 |
+| AJ3 | 回收站批量/清空 | 新增 `DELETE /api/v1/trash` 与批量 purge/restore（202 + batch/job 状态/逐项结果）；权限按条目空间 editor+；恢复逐项报错不吞错 |
+| AJ4 | 高性能清理 | 过期 sweep 只发现并入队，不阻塞删除；任务/子树拆批、短事务、不在事务内做对象存储 I/O；S3 批量 `delete_objects`/`copy_object`；批量 SQL/引用查询 |
+| AJ5 | 队列与任务治理 | 队列隔离 cleanup/preview/copy/scan，可配 Worker 并发/租约/优雅停机；归档清理已完成/取消旧任务、保留死信；补队列/最老任务/耗时/清理指标；按指标再评估分区/外部队列 |
+| R1 | E2E 暂缓 | 按用户决定 Playwright/E2E 暂不纳入当前路线，后续另行恢复排期 |
+| R2 | 7.1-7.6 优先 | 先完善：7.1 公开分享增强、7.2 内部共享完善、7.3 文件请求/投递链接、7.4 后端搜索、7.5 WebDAV+CLI、7.6 活动/Webhook 通知；与 1-6 已确认能力合并排期 |
+| R3 | 设计标准 | 新增 `docs/design-standards.md` 作为架构/API/DB/任务/安全/前端/测试/文档统一标准与评审清单 |
 
 > v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8；v0.7 同步协议决策见 S1-S6。
 
@@ -894,6 +919,42 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 - **结论**：所有客户端遵循同一状态机：`/spaces` → 未初始化空间 snapshot + cursor → 建立 SSE → 通知/重连/前台/轮询触发按 cursor 拉取 → 本地事务应用 upsert/delete 并推进 cursor → 410 清空空间缓存并重新 snapshot；权限变化刷新 `/spaces` 并清理无权空间。客户端 `seq <= cursor` 幂等跳过；重命名/移动不重新下载内容，仅新增/内容变化按需下载。Web 可只消费通知做 TanStack Query 缓存失效；桌面/移动端复用同一协议与本地存储。
 - **理由**：统一协议避免各端重复实现与语义漂移；本地事务保证“变更+cursor”原子；JSON 元数据增量同步 + 内容按需下载实现高性能同步，而不是每次全量扫描或重传文件。
+
+
+---
+
+## v0.8 共享、版本、WebDAV 与异步架构决策（详细说明）
+
+### 共享与公开下载（SH1-SH7）
+
+- **SH1-SH3**：内部共享与公开分享使用不同授权与访问路径；内部共享复用空间成员/节点 grant，授权根作为面包屑/访问边界，`/shares` 汇总 received/outgoing/public，浏览仍走 `/files/space/{spaceId}[/folder/{folderId}]`。这样避免同一内容多套 canonical URL，并防止被授权者看到无权祖先目录。
+- **SH4-SH6**：公开分享默认 `/s/{token}` Web 只读页；CLI/aria2 使用 `/s/{token}/download`（文件字节；文件夹默认流式 ZIP，支持 tar.gz；`entry` 稳定 ID 或 `path` 相对路径选择内部条目，互斥防越界），同时兼容 `?download=1` 由边缘 302 到下载路径以便在旧链接追加参数。`/s/*/download` 不落 SPA；公开访问无 Cookie 身份、统一 404、no-store/no-referrer/noindex、独立下载限流与归档上限、审计。
+- **SH7**：7.1 公开分享增强包括密码保护、次数限制、固定版本、访问统计/管理页、可选水印/二维码；默认只读与默认跟随最新版本；固定版本与版本清理的交互需在实现时明确。
+
+### 文件版本（RV1-RV5）
+
+- `file_version` 保存包括当前版本在内的全部版本；`file` 保留当前 `blob_id`/版本定位以兼容现有读路径；版本号文件内递增；恢复旧版本生成新版本，保持线性历史可再次恢复/审计。
+- 配额采用**所有保留版本按逻辑大小计入**（首期），删除历史版本/永久删除释放配额并清理无引用 blob/预览；对账覆盖版本+回收站保留文件；后续去重（BLAKE3）时再评估唯一 blob 计费。
+- 全局默认启用、保留最近 10 个版本/90 天，超量或超期由 `version.cleanup` 分批清理；支持后续空间级策略覆盖、固定/标签；Web 在详情抽屉提供版本历史时间线（上传新版本入口、下载/预览旧图/恢复确认/删除历史），主列表仅小徽标。
+- 上传新版本复用上传会话（`targetFileId`），覆盖现有文件时在完成事务原子切换/结算/同步/预览/审计；失败不破坏当前版本；分享默认当前版本。
+
+### WebDAV 网关（GW1-GW5）
+
+- **只做 WebDAV 网关**，不实现通用 S3/SFTP/FTP/SMB/NFS 网关（避免语义不匹配/绕过配额/权限/回收站/版本/同步与维护多套真相；如确有需求另行评估）。
+- 独立 `cloudfile-dav` Rust 服务复用 `cloudfile` 领域库与 DB/存储/任务，反代 `/dav/`；路径 `/dav/spaces/{spaceId}/...`、`/dav/me/...`；使用独立 API Token/应用专用密码认证（Basic/Bearer，TLS），禁止浏览器 Cookie。
+- 协议覆盖 OPTIONS/PROPFIND/PROPPATCH/GET/HEAD/Range/PUT/MKCOL/DELETE/MOVE/COPY/LOCK/UNLOCK；DELETE 进回收站、PUT 覆盖按版本策略；排他锁持久化 `dav_lock`；配额 507/冲突 409/无权 404/限流 429/503；流式大文件不整读内存。
+- Web `/settings/webdav` 根据实际 capabilities 显示启用状态与真实端点，提供 Token 快捷创建/管理、Windows/macOS/rclone/Cyberduck/Office/curl 配置示例、可选真实连接检查与安全提示；未启用不显示假成功。
+
+### 异步复制/回收站/高性能清理（AJ1-AJ5）
+
+- 文件夹复制统一异步 job（`POST /folders/{id}/copy` → 202 + copyJobId；`copy_job` 状态/进度；独立 `copy` 队列 Worker 分批执行）：临时/隐藏目标根完成后原子改名；失败/取消清理已创建节点/新 blob/配额；启动前统计上限并预占目标配额（配额台账/对账扩展）；优先 S3 CopyObject，回退流式；冲突默认 fail 409（后续可 rename）、同租户权限控制。
+- 回收站新增清空与批量 purge/restore（202 + batch/job 状态/逐项结果；权限按条目空间 editor+；恢复逐项报告冲突/父目录缺失）；过期 sweep 只查询到期根并按批入队，不在 sweep 事务内大量删除。
+- 清理架构：任务/子树拆批（节点/字节/时间预算）、短事务、不在事务/行锁内做对象存储 I/O；S3 批量 `delete_objects`（≤1000 key，NotFound 幂等）与 `copy_object`；引用查询/批量 SQL；队列隔离与 Worker 并发/租约/优雅停机；归档/清理已完成/取消旧任务、保留死信；补齐指标与日志；按指标再评估分区/外部队列。
+
+### 路线与标准（R1-R3）
+
+- 按用户确认：优先实现/完善 7.1-7.6（公开分享增强、内部共享完善、文件请求/投递链接、搜索、WebDAV+CLI、活动/Webhook 通知），与 1-6 已确认事项合并排期；E2E 暂不纳入。
+- 新增 [设计与工程标准](design-standards.md) 统一约束后续设计/实现/评审/文档；专项详细设计见 [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)。
 
 ---
 

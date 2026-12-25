@@ -7,8 +7,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `main` / `5e0123c`（标签 `stage11-collab`） |
-| 架构 | v0.7（模块化单体 API + 生命周期 Worker + 独立预览 Worker + Web SPA） |
+| 当前基线 | `main` / `02694ef`（标签 `stage11-collab`；v0.8 设计与标准文档随后同步） |
+| 架构 | v0.8 文档基线（模块化单体 API + 生命周期 Worker + 独立预览 Worker + Web SPA；规划独立 WebDAV 网关） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
 | 开发账号 | 本地管理员 `admin` / `cloudfile-dev-admin-password`；Dex OIDC `admin@cloudfile.local` / `password`（仅开发环境） |
@@ -19,6 +19,8 @@
 | --- | --- | --- |
 | [快速开始](Getting-Started.md) | 所有人 | 启动开发栈、登录、首次验证 |
 | [用户操作手册](User-Guide.md) | 普通用户 | 登录、文件浏览/上传/下载/预览/重命名/移动/复制/回收站/分享/设置 |
+| [共享操作指南](Sharing-Guide.md) | 用户/集成 | 内部共享/公开分享、`/s/{token}` 下载与 CLI/aria2、规划增强 |
+| [WebDAV 连接指南](WebDAV-Guide.md) | 用户/客户端/运维 | WebDAV 端点、API Token 密码、Windows/macOS/rclone/Office 配置、`/settings/webdav` 引导（规划） |
 | [管理员手册](Admin-Guide.md) | 平台管理员 | 运维总览、配额管理、应急模式、API Token 与审计 |
 | [部署指南](Deployment-Guide.md) | 运维/部署人员 | 开发环境、生产 Compose、TLS 反代、直传模式、升级回滚 |
 | [运维 Runbook](Operations-Runbook.md) | 运维/值班 | 健康检查、指标告警、日志与请求 ID、Worker/回收站/预览任务、备份恢复与故障处理 |
@@ -26,7 +28,10 @@
 | [API 指南](API-Guide.md) | 集成开发者 | 认证、错误格式、接口分组、curl 示例、公开分享与同步 |
 | [故障排查与 FAQ](Troubleshooting-FAQ.md) | 所有人 | 常见问题、日志定位、环境重置、已知限制 |
 | [发布说明与里程碑](Release-Notes.md) | 所有人 | 阶段/标签、迁移、破坏性变更、测试与验证记录 |
-| [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、详细路线图、任务拆分、里程碑、风险 |
+| [文档中心](../README.md) | 所有人 | 全部文档导航与状态说明 |
+| [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.8 确认优先范围、详细路线图、任务拆分、里程碑、风险 |
+| [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
+| [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | v0.8 详细设计 |
 | [成本与价格文档](../pricing-and-cost.md) | 负责人/财务/运维 | 部署成本模型、档位预算示例、可选商业化定价 |
 | [架构设计 v0.7](../architecture.md)、[决策记录](../decisions.md)、[部署优化架构](../deployment-optimization-architecture.md) | 架构/开发 | 架构背景与设计决策 |
 
@@ -54,9 +59,8 @@
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/预留**
-- 文件版本（新版本上传/历史恢复/清理）、文件夹复制、批量选择/批量操作、回收站“清空全部”
-- 视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、WebDAV
-- Rust CLI、Tauri 桌面端、PWA、OTel、Playwright E2E 自动化、多实例共享限流
+- v0.8 规划中/待实施：内部共享 `/shares` 与分享增强（密码/次数/固定版本等）、公开 `/s/{token}/download`（zip/tar.gz、`entry`/`path`、`?download=1`、manifest）、文件多版本、WebDAV 网关（只做 WebDAV，不做 S3/SFTP 等网关）与 `/settings/webdav` 引导、文件夹异步复制/回收站批量清空/高性能异步清理、文件请求 `/r/{token}`、后端搜索、活动时间线/Webhook 通知、Rust CLI
+- 后续：视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、PWA、OTel、多实例共享限流；Playwright/E2E 按决定暂缓
 - 计费/套餐/支付模块（当前无内置商业化计费）
 
 ## 5. 重要安全提示

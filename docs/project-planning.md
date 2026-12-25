@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前基线规划（v0.7 架构体系下的实施版） |
+| 文档状态 | v0.8 已确认范围规划（基于 `stage11-collab` 实现基线与 v0.8 设计决策） |
 | 日期 | 2026-12-25 |
-| 当前基线 | `main` / `5e0123c`（标签 `stage11-collab`） |
-| 相关文档 | [架构设计 v0.7](architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南 v0.7](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
+| 当前实现基线 | `main` / `5e0123c`（标签 `stage11-collab`；文档与全量测试提交随后已推送 `02694ef`） |
+| 相关文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
 ## 1. 项目定位与目标
@@ -200,6 +200,23 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 3. 优先交付可验证闭环（后端测试 + 前端测试 + 契约 + 文档），避免大爆炸式重写。
 4. 生产可运维性与端到端回归并行建设，不留到全部功能完成后补。
 
+### 4.1.1 v0.8 已确认的近期优先范围（先完善 7.1-7.6，并合并 1-6 已确认事项）
+
+用户已确认以下方向与优先顺序（详细设计见专项文档）：
+
+| 优先项 | 内容 | 设计文档 |
+| --- | --- | --- |
+| 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path` 选择内部条目；`?download=1` 兼容 302；manifest/aria2 规划）；安全限流/审计；后续密码保护、次数限制、固定版本、管理页、水印等增强 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试 | [文件版本架构](file-versions-architecture.md) |
+| 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 7.3 | 文件请求/投递链接（`/r/{token}` 匿名受限上传到指定目录，token 哈希/过期/限额/配额/审计/防滥用） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 7.4 | 后端搜索（名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 OCR/内容索引按需） | 本规划 + 实现前补充搜索 API 设计 |
+| 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤） | 本规划 + 实现前补充事件/通知 API 设计 |
+| 5 | E2E（Playwright 等）**暂不纳入**当前路线，按用户决定后续恢复排期 | — |
+
+> 实施顺序建议：先共享/公开下载契约（1-2/7.1/7.2 基础）与文件版本（3），随后 WebDAV 网关+Web 引导+CLI（4/7.5）与文件夹异步复制/回收站批量/清理高性能（6），再文件请求（7.3）、搜索（7.4）、活动/通知（7.6）。每项按 [设计与工程标准](design-standards.md) 与专项设计文档拆分迁移/API/任务/Web/测试。
+
 ### 4.2 阶段路线图
 
 #### 阶段 11 后续（P0：核心文件生命周期补全）
@@ -242,7 +259,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | --- | --- | --- | --- |
 | 8-O1 | OpenTelemetry OTLP | 可选 OTLP exporter（metrics/trace/log 关联），通过环境变量开关；保留 `/metrics` 兼容 | trace 跨 API→任务→Worker 关联；关闭时零外部依赖 |
 | 8-R1 | 多实例共享限流与网关 | 支持入口代理限流模板/配置；评估 Redis/共享计数器（按部署需要）；限流配置文档 | 多实例超限一致返回 429/503；压测报告 |
-| 8-E1 | Playwright E2E | 容器化浏览器 E2E：登录、浏览、上传、预览、重命名/移动/复制/删除、回收站、分享、设置、管理后台；核心流程纳入 CI | CI 可重复运行；失败可诊断 |
+| 8-E1 | Playwright E2E（暂缓） | 按用户决定暂不纳入当前路线；保持 Rust/Web 组件/容器冒烟门禁，后续另行恢复排期 | — |
 | 8-T1 | Rust 工程工具 | `cargo nextest`、`cargo deny`、依赖审计与安全策略配置；CI 门禁文档化 | 本地/CI 均通过 |
 | 8-A1 | 告警与仪表盘 | 基于 `docs/operations.md` 指标提供 Prometheus 规则示例与 Grafana 仪表盘 JSON/说明 | 可导入并覆盖死信/队列/上传/预览/限流/DB 可用性 |
 | 9-W1 | Web 工程完善 | 批量选择/批量操作、TanStack Virtual 大目录、RHF/Zod 表单校验、API Token/管理页错误态完善、移动端交互、可访问性审计 | 组件测试/性能基准/可访问性检查 |
@@ -251,14 +268,15 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 
 | 里程碑 | 范围 | 预计投入（估算，2 核环境开发） | 关键交付 |
 | --- | --- | --- | --- |
-| M6 | 文件版本（11-F1~F3） | 5-8 人日 | 版本迁移/上传/API/清理/Web 版本 UI + 测试 |
-| M7 | 回收站批量 + 复制/移动完善（11-F4/F5） | 3-5 人日 | 批量回收站、文件夹复制/冲突策略/进度 |
-| M8 | 协作 UI 与分享增强（11-C1） | 3-5 人日 | 成员/授权 UI、分享管理、可选密码保护 |
-| M9 | E2E/CI/告警/OTel 首期（8-E1/O1/A1） | 5-8 人日 | Playwright 核心旅程、OTel 开关、告警规则/仪表盘 |
-| M10 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
-| M11 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
-| M12 | CLI + upload-core IndexedDB（13-U1/C1） | 5-8 人日 | Rust CLI、IndexedDB 续传、集成测试 |
-| M13 | Tauri 同步客户端评估/原型（13-D1/D2） | 8-15 人日 | 桌面端核心上传/下载/同步原型与评估 |
+| M6 | 共享与公开下载契约 + 内部共享 `/shares` + 7.1/7.2 首期 | 4-7 人日 | 内部共享列表/边界、公开下载/归档/兼容参数、分享增强基础、Web `/shares` |
+| M7 | 文件版本（11-F1~F3 / RV1-RV5） | 5-8 人日 | 版本迁移/上传/API/清理/Web 版本 UI + 测试 |
+| M8 | WebDAV 网关 + `/settings/webdav` 引导 + Rust CLI（7.5） | 6-10 人日 | `cloudfile-dav` 服务/协议/锁/认证/反代/Web 引导/CLI |
+| M9 | 文件夹异步复制 + 回收站批量/清空 + 高性能清理（AJ1-AJ5） | 5-8 人日 | copy_job、批次清理、S3 批量/复制、队列/指标 |
+| M10 | 文件请求（7.3）+ 搜索（7.4）+ 活动/Webhook（7.6） | 5-9 人日 | `/r/{token}`、搜索 API/索引、活动/通知/Webhook |
+| M11 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
+| M12 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
+| M13 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
+| M14 | upload-core IndexedDB + Tauri 同步客户端评估/原型（13-U1/D1/D2） | 8-15 人日 | IndexedDB 续传、桌面端核心上传/下载/同步原型与评估 |
 
 > 投入为工程估算而非承诺，需结合实际需求优先级、媒体依赖/镜像大小和部署环境调整。
 
