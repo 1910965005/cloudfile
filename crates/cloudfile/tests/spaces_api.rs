@@ -323,6 +323,8 @@ async fn spaces_and_metadata_api_flow_with_grants_and_scopes(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
+    // Deleting a non-empty folder moves its subtree into the recycle bin;
+    // restore it to continue the grant tests against the same tree.
     let response = send(
         &app,
         api_request(
@@ -333,7 +335,40 @@ async fn spaces_and_metadata_api_flow_with_grants_and_scopes(pool: PgPool) {
         ),
     )
     .await;
-    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/folders/{docs_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            &format!("/api/v1/trash/folder/{docs_id}/restore"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/folders/{docs_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
 
     // Bob cannot see anything in Alice's personal space.
     let response = send(

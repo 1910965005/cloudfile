@@ -1,0 +1,126 @@
+# 管理员手册
+
+本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
+
+## 1. 访问条件与入口
+
+- 平台管理员：`app_user.is_platform_admin = true`。本地管理员 bootstrap 默认是平台管理员；OIDC 用户需在数据库中配置或通过既有管理员流程提升（当前无专门 UI）。
+- 普通用户访问 `/admin/*` 会看到“需要平台管理员权限”拒绝页，且侧边栏不显示“管理后台”入口。
+- 管理后台入口：
+  - 运维总览：`/admin/overview`
+  - 配额管理：`/admin/quota`
+  - 应急模式：`/admin/emergency`
+- 管理后台 API 需要平台管理员身份；配额接口可用 Cookie 会话或平台管理员 API Token，应急模式接口要求浏览器会话 Cookie（不支持 API Token）。
+
+## 2. 运维总览（`/admin/overview`）
+
+使用 `GET /api/v1/admin/ops/summary`，每 15 秒自动刷新，也可手动点击“刷新”：
+
+- 任务状态计数：`available`（待处理）、`leased`（处理中）、`completed`（已完成）、`dead`（死信）、`cancelled`（已取消）。
+- 活跃上传会话数：状态为 `created/uploading/verifying` 的会话数。
+- 过期未清理上传会话数：已到期或空闲超时但尚未清理的会话数。
+- 死信任务列表（最近 10 条）：类型 `kind`、队列 `queue`、尝试次数/最大次数、最后错误、完成时间。
+- 摘要生成时间。
+
+**处置死信任务**：
+
+1. 确认错误原因（源对象损坏、存储不可达、payload 非法、代码缺陷等）。
+2. 修复根因（例如修复 RustFS 连通性/权限、清理异常数据）。
+3. 通过数据库/管理工具重试或重新入队；当前尚无 Web 任务重放界面/API（规划中）。
+4. 观察 `cloudfile_tasks{status="dead"}` 指标归零。
+
+## 3. 空间配额管理（`/admin/quota`）
+
+- 页面搜索/列出空间及配额用量（来源：`GET /api/v1/admin/spaces?q=&limit=&offset=`，返回名称、类型、配额、已用、预留、更新时间）。
+- 调整配额：
+  1. 点击目标空间的“调整”；
+  2. 输入“新配额（字节）”（非负安全整数，页面显示约合大小与风险提示）；
+  3. 点击“保存配额”，成功后 Toast 提示并刷新列表。
+- 规则与语义：
+  - 配额必须为非负整数；负数/非法返回 400。
+  - 若空间尚无配额台账行，列表/查询会按当前文件与上传会话用量和部署默认配额（`CLOUDFILE_DEFAULT_SPACE_QUOTA_BYTES`，默认约 100 GiB）惰性初始化。
+  - 调低配额不会中断已在途上传的配额结算（已预占额度），但会阻止后续新上传/复制预占；可能导致 `usedBytes > quotaBytes`，由上传校验阻止继续增长。
+  - 每次修改写审计 `quota.updated`（操作者、空间、前后配额、当前用量/预留）并递增 `cloudfile_quota_updates_total`。
+- 配额对账：生命周期 Worker 定期重算实际用量与预留（源：未删除文件 + 回收站保留中文件 + 活跃上传会话），修复漂移并写 `quota.reconciled` 审计/告警日志。
+- API 示例：
+
+```bash
+# 查询空间列表（管理员 token）
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "$API/api/v1/admin/spaces?q=team&limit=50"
+
+# 查询单个空间配额
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "$API/api/v1/admin/spaces/$SPACE_ID/quota"
+
+# 调整配额（示例：20 GiB）
+curl -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"quotaBytes":21474836480}' \
+  "$API/api/v1/admin/spaces/$SPACE_ID/quota"
+```
+
+## 4. 应急模式（`/admin/emergency`）
+
+用途：当外部 OIDC/IdP 不可用等受控运维场景下，短期启用本地应急管理员访问窗口。
+
+- 查看状态：`GET /api/v1/admin/emergency-mode`，返回 `{ active, mode }`；激活时显示原因、激活时间、过期时间、激活用户 ID。
+- 激活：
+  1. 填写“激活原因”（必填）与“有效期（分钟，5-1440）”；默认 60 分钟；
+  2. 点击“激活应急模式”，在确认对话框核对原因与时长后点击“确认激活”；
+  3. 成功后状态变为已激活，Toast 提示并刷新全局认证配置。
+- 解除：
+  1. 点击“解除应急模式”，确认后点击“确认解除”；
+  2. 解除会撤销关联应急会话并恢复常规登录方式。
+- 审计与规则：
+  - 仅平台管理员且需浏览器会话 Cookie；API Token 调用会失败。
+  - 操作写审计（激活/解除）；禁止同时存在多个开启的应急模式窗口（数据库唯一约束）。
+  - 应急模式激活期间登录页显示应急模式提示；到期自动失效。
+- 安全建议：仅在真正需要时使用最小足够时长；事后在审计中核查原因与操作者；排查 IdP 根因后及时解除。
+
+## 5. 空间角色与授权管理
+
+当前 Web 未提供完整成员管理 UI，可通过 API 管理（需相应空间/团队管理权限）：
+
+- 团队：`POST /api/v1/teams`、`PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`
+- 空间成员：`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`，body/role 规则见 API 指南
+- 节点授权：`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`，权限为 `viewer/editor/admin`
+- 角色边界：
+  - 个人空间不支持成员角色（使用节点授权）；
+  - 空间/团队必须保留至少一个所有者；
+  - 仅 owner 可调整 owner 角色；
+  - 授权/成员变化会通过同步通道发送 `access_changed` 提示，客户端刷新空间列表。
+
+## 6. 审计与日志
+
+- 审计表：`audit_log`（`tenant_id`、`actor_user_id`、`action`、`target_type/id`、`metadata`、`created_at`）。
+- 已覆盖的重要动作包括：文件/文件夹重命名/移动/删除/移入回收站/恢复/永久删除、预览生成/pack 封口、配额调整/对账、应急模式、API Token 创建/撤销、分享链接创建/撤销/公开下载、复制等。
+- 查询示例：
+
+```bash
+sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
+  "SELECT created_at, action, actor_user_id, target_type, target_id, metadata
+   FROM audit_log ORDER BY created_at DESC LIMIT 30;"
+```
+
+- 当前尚无审计日志 Web 查询页/检索 API（规划中）；生产请结合日志采集/只读数据库账号/合规流程。
+
+## 7. 管理后台当前边界
+
+以下模块在路线图中但当前**未提供**（不会在 UI 显示假按钮/假数据）：
+
+- 任务全量列表/死信重放管理 API 与页面
+- 上传会话明细管理页
+- 用户/团队/空间管理 Web UI
+- 审计日志检索/导出页面
+- 配额/用量历史趋势图表（当前用 `/metrics` + 外部监控）
+- API Token 管理 UI 中管理员查看他人 Token（当前仅本人管理自己的 Token）
+- 计费/套餐/账单管理
+
+## 8. 管理操作检查清单
+
+- [ ] 生产默认管理员密码/存储密钥已更换，bootstrap 密码变量按需移除
+- [ ] 平台管理员账号最小化，仅必要人员拥有
+- [ ] 定期查看死信任务、过期上传会话与配额漂移
+- [ ] 回收站保留期（`CLOUDFILE_TRASH_RETENTION_DAYS`）符合数据保留政策
+- [ ] 应急模式使用有记录、时长最小化、事后解除并复核审计
+- [ ] 定期检查 `/metrics` 告警与备份恢复演练结果

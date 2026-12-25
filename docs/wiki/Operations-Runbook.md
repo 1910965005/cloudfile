@@ -1,0 +1,151 @@
+# 运维 Runbook（Wiki 版）
+
+更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
+
+## 1. 日常检查（建议每日/每周）
+
+### 每日
+- [ ] 健康：`/healthz`、`/readyz` 正常；Web 深链可访问。
+- [ ] 指标：`cloudfile_db_available == 1`；无死信任务增长；无持续高队列积压/429 激增。
+- [ ] 任务：`cloudfile_tasks{status="dead"}` 为 0 或已知已处置；预览失败无异常增长。
+- [ ] 上传：活跃/过期上传会话无异常堆积；配额漂移告警无新增。
+- [ ] 磁盘：数据库/对象存储/日志卷容量与 inode 充足。
+- [ ] 备份：PostgreSQL 备份任务成功；对象存储副本/快照成功（按策略）。
+
+### 每周/每月
+- [ ] 检查审计日志异常（配额调整、应急模式、分享链接、永久删除）。
+- [ ] 评估回收站保留期与过期清理运行情况。
+- [ ] 抽查恢复演练/备份可读性；更新依赖安全公告（按发布流程）。
+- [ ] 查看容量/流量趋势，调整配额/存储/预览 pack 阈值与实例规格。
+
+## 2. 健康与就绪
+
+```bash
+# 开发
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/readyz
+
+# 生产
+curl -fsS http://127.0.0.1:8088/healthz
+curl -fsS http://127.0.0.1:8088/readyz
+sudo docker compose -f compose.prod.yaml --env-file .env ps
+```
+
+- `/healthz` 仅表示 API 进程存活。
+- `/readyz` 检查 PostgreSQL 与对象存储（RustFS/S3）连通；返回非 200 时查看响应体中的 `database`/`storage` 状态与 API/依赖日志。
+
+## 3. 指标抓取与告警
+
+抓取端点（仅内网）：
+
+```bash
+sudo docker compose -f compose.prod.yaml --env-file .env exec api \
+  curl -fsS http://127.0.0.1:8080/metrics
+```
+
+关键指标与建议告警：
+
+| 指标/表达式 | 告警建议 | 处置方向 |
+| --- | --- | --- |
+| `sum(cloudfile_tasks{status="dead"})` | > 0 持续 5 分钟 | 查看 `/api/v1/admin/ops/summary` 死信表或数据库，修复根因后重放/重试任务 |
+| `sum(cloudfile_tasks{status="available"})` | 持续高/增长 | 检查 worker/preview-worker 是否存活、队列积压原因、数据库连接/锁 |
+| `cloudfile_upload_sessions{status=~"created\|uploading\|verifying"}` | 异常增长 | 检查过期上传会话清理/客户端上传卡住/对象存储慢 |
+| `cloudfile_preview_assets{status="failed"}` | 持续增长 | 检查预览 Worker 日志（损坏/超大输入、内存/超时、存储错误） |
+| `rate(cloudfile_rate_limit_rejected_total[5m])` | 突增 | 判断正常峰值还是攻击/客户端 bug；检查入口限流与 API 配置 |
+| `cloudfile_db_available` | == 0 | 数据库不可用/连接数/查询超时；检查 PostgreSQL 与 API 日志 |
+| `cloudfile_quota_used_bytes_total / quota_bytes_total` | 接近容量 | 扩容对象存储/调配额/清理回收站或过期数据 |
+
+数据库 gauge 在抓取时查询快照生成；API 进程重启后 HTTP 计数归零。多实例部署时每个 API 实例各自 `/metrics`，Prometheus 分别抓取聚合。
+
+## 4. 日志与请求定位
+
+- 生产日志 JSON（`CLOUDFILE_LOG_FORMAT=json`）；API 每个请求带 `x-request-id`（合法客户端值透传或生成 UUIDv7），响应头也返回该 ID。
+- 按请求定位：
+
+```bash
+# 对外返回/浏览器 Network 中取 x-request-id
+sudo docker compose -f compose.prod.yaml --env-file .env logs api | grep '<request-id>'
+```
+
+- 任务日志带 `task_id`、`kind`、`attempts`；死信为 error 级别日志，预览 Worker 同样记录。
+- 反向代理访问日志（Caddy/Nginx）建议包含 request id、状态码、耗时、上游地址；避免记录分享 token/Authorization 明文。
+
+## 5. 任务与 Worker 运维
+
+- 队列/角色：
+  - 生命周期 Worker 默认消费 `cleanup` 队列：`upload.cleanup`、`file.cleanup`、`file.purge` 等；
+  - 预览 Worker 消费 `preview` 队列：`preview.generate`、`preview.cleanup`、`preview.pack.seal`/`preview.pack.gc` 等；
+  - Worker 定时 sweep：过期上传清理、配额对账、同步日志 compaction/prune、回收站过期永久清理。
+- 常见运维命令：
+
+```bash
+sudo docker compose -f compose.prod.yaml --env-file .env logs -f worker
+sudo docker compose -f compose.prod.yaml --env-file .env logs -f preview-worker
+# 单次处理（开发/排障，按实际命令）
+sudo docker compose exec worker cloudfile worker --once
+sudo docker compose exec preview-worker cloudfile-preview worker --once
+```
+
+- 租约/重试：任务失败按指数退避+抖动重试，超过 `max_attempts` 变 `dead` 并 error 日志；Worker 崩溃的过期租约在下次 claim 时处理（最终尝试耗尽则死信）。
+- 死信排查查询：
+
+```sql
+SELECT id, kind, queue, reference_type, reference_id, attempts, max_attempts, last_error, completed_at
+FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
+```
+
+修复根因后可将任务状态重置为 available / 清理租约字段（按需制定脚本并审计）；不要在未修复根因时盲目重放。
+
+## 6. 上传/下载/预览故障
+
+- **上传失败**：
+  - 检查上传会话状态、配额（`quota_exceeded` 409）、对象存储连通/权限、预签名 endpoint 是否浏览器可达（模式 B）、反向代理 body/超时/缓冲配置。
+  - 过期/取消会话由 Worker `upload.cleanup` 清理并释放配额；查看 dead task。
+- **下载失败**：
+  - 检查文件 blob 状态（`blob.status` committed）、对象存储对象是否存在、代理超时/缓冲；Range 416 为请求范围不合法。
+  - 公开分享下载失败：确认链接未过期/撤销、文件仍在共享文件夹内且未入回收站/未删除。
+- **预览失败/长时间不出图**：
+  - 查看 `preview_asset.status/error` 与预览 Worker 日志；确认输入 <= 32 MiB / <= 64MP 且为支持的静态图片格式。
+  - Worker 未运行或资源不足会显示 `pending/generating`；重启 Worker 后任务可重试；死信可修复后重放。
+  - pack 封口/读取问题检查 `preview_pack` 记录、pack 对象存在、Range 支持与 `preview.pack.gc` 任务。
+
+## 7. 回收站与配额故障
+
+- 回收站条目保留期：`deleted_at + CLOUDFILE_TRASH_RETENTION_DAYS` 到期由 Worker sweep 永久清理（释放配额、清理无引用 blob/预览、写审计）。
+- 回收站期间文件仍计入 `space_quota.used_bytes`；恢复不改变配额；永久删除后释放。配额对账统计“未删除文件 + 回收站中文件（trash_batch 非空）”，历史旧逻辑已删除行不计入。
+- 配额漂移：Worker sweep 自动修复并写 `quota.reconciled` 审计与告警日志；若频繁漂移检查是否有绕过台账的写路径或迁移遗留数据。
+- 误删恢复：用户可在 `/trash` 恢复；若父文件夹已被永久删除/仍在回收站，需先恢复父文件夹；同名冲突需先处理同名项。
+- 紧急释放空间：确认业务允许后永久删除回收站条目或清理过期版本/临时上传；谨慎直接操作数据库/对象存储，优先使用 API/Worker 并保留审计。
+
+## 8. 分享链接与安全事件
+
+- 撤销泄露链接：文件/文件夹详情 → 分享链接 → 撤销；或调用 `DELETE /api/v1/share-links/{id}`（需 editor+ 权限/浏览器或 Token scope）。
+- 直接让全部分享失效：当前无全局开关；可通过数据库更新 `share_link.revoked_at = now()`（先备份/评估），或停用对外入口；后续可加全局配置。
+- 公开访问为只读且不带用户 Cookie；公开下载计入下载类限流并写 `share_link.downloaded` 审计。若发现异常流量，检查入口访问日志、限流/封禁来源并撤销相关链接。
+- Token/密钥泄露：撤销 API Token（设置页）、轮换 OIDC client secret/S3 密钥/数据库密码，并检查审计与日志。
+
+## 9. 备份与恢复演练
+
+1. **备份**：见 [部署指南](Deployment-Guide.md#8-备份与恢复)；PostgreSQL 每日 `pg_dump -Fc`，对象存储卷/桶按策略复制；备份文件加密并异机保存。
+2. **恢复演练（建议每季度）**：
+   - 在隔离环境恢复 PostgreSQL 与对象存储快照；
+   - 启动 API/Worker/Preview Worker，检查 `/readyz`、迁移状态、`/metrics`、死信；
+   - 抽样验证登录、目录列表、下载、预览；执行配额对账；
+   - 记录 RPO/RTO 与问题。
+3. 注意：数据库与对象存储恢复时间点不一致时，可能出现元数据指向缺失对象或孤儿对象；用预览 cleanup/配额对账/对象清理流程修复并记录。
+
+## 10. 常见故障速查
+
+| 现象 | 优先检查 | 处理 |
+| --- | --- | --- |
+| `/readyz` 503（database unavailable） | PostgreSQL 容器/磁盘/连接数/密码 | 恢复数据库、等待健康、检查迁移与连接池 |
+| `/readyz` 503（storage unavailable） | RustFS/S3 端点/凭据/bucket/网络 | 恢复对象存储/修正 endpoint 与密钥；bucket 启动时自动 ensure |
+| 登录失败/OIDC 不可用 | IdP 可达性、回调 URL、client secret/时钟 | 修正配置；必要时受控启用/解除应急模式（最小有效期） |
+| 429 rate_limited / 503 server_busy | 客户端异常、攻击、并发配置过低 | 检查入口限流/请求来源；调整 `CLOUDFILE_RATE_LIMIT_*`/`CLOUDFILE_MAX_CONCURRENT_REQUESTS` |
+| 上传大文件 413/502 | 反向代理 body/缓冲/超时 | 设置 `client_max_body_size 0`、关闭请求缓冲、增大超时 |
+| SSE 不实时刷新 | 代理缓冲/读超时 | 关闭 `proxy_buffering`，读超时 > 心跳（默认 25s） |
+| 死信任务增长 | `/api/v1/admin/ops/summary`、Worker 日志、存储/DB | 修复根因、重放死信、监控指标 |
+| 磁盘满 | 数据卷/日志/备份/临时上传 | 清理旧日志/过期备份、Worker 清理过期上传/回收站、扩容卷；勿直接删数据库文件 |
+| 页面 404/刷新失败（生产） | Web Nginx SPA fallback/代理路由 | 确认 `/files/*`/`/settings`/`/admin/*` 回退 `index.html`；`/api` 不被 SPA 捕获 |
+
+更多 FAQ 见 [故障排查与 FAQ](Troubleshooting-FAQ.md)。

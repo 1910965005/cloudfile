@@ -111,6 +111,9 @@ Compose 默认提供以下开发服务：
 - [生产部署指南](docs/deployment.md)：`compose.prod.yaml` 生产栈、生产 Web 静态镜像与 SPA fallback、反向代理 TLS 示例、上传/下载部署模式、备份恢复与验证清单。
 - [运维、可观测性与生产加固指南](docs/operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
 - [变更流与增量同步协议（v0.7）](docs/sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
+- [项目详细规划](docs/project-planning.md)：当前基线、系统结构、详细路线图与任务拆分、里程碑、质量门禁、风险与决策事项。
+- [价格、成本与资源预算](docs/pricing-and-cost.md)：部署成本公式、档位资源预算、假设参数下的成本示例、可选商业化定价模型与采购检查清单。
+- [Wiki 操作手册](docs/wiki/Home.md)：快速开始、用户/管理员手册、部署指南、运维 Runbook、开发指南、API 指南、故障排查 FAQ、发布说明。
 - [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
 
 ## 架构版本

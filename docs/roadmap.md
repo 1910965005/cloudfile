@@ -8,6 +8,7 @@
 | 对应决策 | [决策记录 v0.7](decisions.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
+| 实施与操作文档 | [项目详细规划](project-planning.md)、[成本与价格](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md)、[生产部署](deployment.md)、[运维手册](operations.md) |
 | 已交付基线 | `main` / 标签 `stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`（阶段 10 首期、Web UI Phase 1、预览 pack 后端与阶段 8 首期生产加固已交付） |
 | 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
 
@@ -46,7 +47,7 @@
 - 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
 - 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
 - 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期；7E 已支持阈值 pack 封口、Range 读取、空 pack GC 与 API 进程 LRU 热缓存。
-- 当前验证基线：Rust `clippy --workspace --all-targets -- -D warnings` 通过；ops/metrics/quota、preview、preview pack、trash、share_links、copy、metadata、sync、worker 等集成测试通过；Web 类型检查/构建/30 个 Vitest 测试通过；OpenAPI 与生成类型已同步；完整容器栈已完成上传/预览/配额/指标冒烟验证（全量 Rust 全 workspace 测试建议在下一批变更前补跑）。
+- 当前验证基线：2026-12-25 全量验证通过——`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --all-targets`（74 passed / 0 failed / 1 ignored，需覆盖 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`）、RustFS 兼容套件（1 passed）、OpenAPI/Web schema 无漂移、Web 类型检查/构建/30 个 Vitest 测试、生产 Compose 配置与生产 Web 镜像 SPA/headers 冒烟。详见 [Wiki 发布说明](wiki/Release-Notes.md)。
 
 ### 1.3 当前边界与已知缺口
 

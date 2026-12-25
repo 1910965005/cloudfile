@@ -1,0 +1,102 @@
+# 发布说明与里程碑（Release Notes）
+
+当前版本：`0.1.0`（架构基线 v0.7）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态。
+
+## 1. 当前主干与标签
+
+| 顺序 | 标签 | 提交/说明 |
+| --- | --- | --- |
+| 架构基线 | `arch-v0.1` ~ `arch-v0.7` | 架构文档与决策基线里程碑 |
+| 阶段 6 | `stage6-complete` | 生命周期 Worker、清理/配额对账、运维摘要 |
+| 阶段 7 | `stage7-preview` | 预览首期（图片 sm/md、独立预览 Worker、API、cleanup） |
+| 阶段 10 | `stage10-sync` | 变更流/游标同步/SSE/compaction/prune |
+| 阶段 9 | `stage9-web` | Web UI Phase 1（应用壳、路由、Fluent 主题、文件页） |
+| 阶段 7E | `stage7e-pack` | 预览 pack 阈值封口、Range 读取、空 pack GC、LRU 缓存 |
+| 阶段 8 | `stage8-hardening` | 指标、请求 ID、限流/并发保护、配额 API、运维手册 |
+| 阶段 11 首期 | `stage11-collab` | 回收站、分享链接、文件复制、Web 协作/设置/管理 UI、upload-core 包化 |
+
+> 当前最新提交以 `git log --oneline -10` 为准；详细提交历史见仓库。
+
+## 2. 已交付能力摘要（截至 2026-12-25）
+
+### 核心后端
+- 身份/权限：OIDC PKCE、本地管理员、应急模式、会话 Cookie、API Token（哈希存储）、租户/用户/团队、个人/团队空间、空间成员角色、节点授权、审计。
+- 文件与传输：空间/目录/文件元数据 CRUD、移动（同空间）、文件复制（同租户）、单次/分片上传、中转/直传、分片续传、代理/预签/Range 下载、配额预占/结算/释放/对账。
+- 预览：独立预览 Worker、图片 `sm`/`md`（WebP lossless 优先/JPEG 回退）、EXIF 处理、输入限制、状态/内容 API、stale/cleanup、7E pack 封口/Range 读取/GC、API 进程 LRU 缓存。
+- 同步：`sync_change`/`space_sync_state`、快照/游标增量（`v1:<generation>:<seq>`）、410 reset、SSE 唤醒、compact/prune 维护。
+- 回收站：文件/文件夹子树软删除（`trash_batch`）、恢复、永久删除、保留期 Worker 自动清理；保留期占用配额直到 purge；释放配额/清理 blob/预览/审计/同步。
+- 分享：只读公开分享链接（token 仅存 SHA-256 哈希、过期/撤销/审计/公开限流），文件与文件夹公开只读 API。
+- 生产加固：`/metrics`、`x-request-id`、分类令牌桶限流（429+Retry-After）与并发槽（503）、管理员空间配额列表/查询/更新、应急模式 API、运维摘要。
+
+### Web
+- TanStack Router 应用壳：`/login`、`/`、`/files`、稳定 ID 空间/目录路由、`/trash`、`/s/{token}`、`/settings`、`/admin/overview`、`/admin/quota`、`/admin/emergency`。
+- Windows Fluent 语义 Token 主题（light/dark/system、首屏无闪烁），Material 3 / Apple HIG Token 包占位。
+- 文件页：列表/网格及偏好记忆、面包屑、本地搜索过滤、排序、新建文件夹、上传抽屉、页面拖拽覆盖层、下载、缩略图、预览灯箱（上一张/下一张/键盘/重试）、详情抽屉、重命名、移动、复制、分享、移入回收站确认、操作菜单、Toast、权限感知、响应式导航。
+- 设置：账户、主题、API Token（一次性明文/撤销）、上传偏好。
+- 管理：运维总览、配额管理、应急模式。
+- 协作：回收站恢复/永久删除、分享对话框/公开只读页、文件复制。
+- `@cloudfile/upload-core` workspace 包独立化。
+
+### 部署与运维
+- 开发 Compose（`app` profile）与生产 Compose（`compose.prod.yaml`）。
+- 生产 Web 镜像（Nginx 静态 + SPA fallback + `/api` 反代 + 安全头 + gzip + 流式无缓冲）与生产 Rust 非 root 镜像。
+- `.env.production.example`、`docs/deployment.md`、`docs/operations.md`、Wiki 操作手册、项目规划与成本文档。
+- 备份/恢复指南、故障排查、告警建议、发布/回滚流程。
+
+## 3. 数据库迁移
+
+| 版本 | 文件 | 变更 |
+| --- | --- | --- |
+| 0001 | `0001_task_queue.sql` | 任务队列 |
+| 0002 | `0002_identity_and_spaces.sql` | 身份/团队/空间/元数据/blob/授权/Token/审计 |
+| 0003 | `0003_oidc_login_flow.sql` | OIDC 流程 |
+| 0004 | `0004_upload_sessions.sql` | 配额/上传会话/台账 |
+| 0005 | `0005_preview_assets.sql` | 预览资产/pack |
+| 0006 | `0006_sync_changes.sql` | 同步状态/变更日志 |
+| 0007 | `0007_trash.sql` | 回收站批次/删除者/索引 |
+| 0008 | `0008_share_links.sql` | 公开分享链接 |
+
+迁移启动时自动幂等执行；升级前请备份数据库与对象存储。
+
+## 4. 行为变更与升级注意
+
+- **删除 → 回收站**：HTTP `DELETE /api/v1/files/{id}` 与 `/api/v1/folders/{id}` 不再立即释放配额/清理 blob/预览，而是移入回收站；配额保留到永久删除/保留期过期清理。旧内部 `metadata::delete_file/delete_folder` 保留为 legacy 测试路径。升级客户端/集成方需按新语义处理 `GET /api/v1/trash`、恢复/永久删除接口。
+- **文件夹删除**：现在会连同子树一起移入回收站，不再要求文件夹为空；恢复/永久删除作用于整棵子树。
+- **回收站列表/恢复/永久删除** 需要相应 scope；公开分享访问走独立下载类限流。
+- **生产 Web 部署**：建议使用 `compose.prod.yaml` 与生产 Web 镜像；旧 `web-dev` 仅用于开发。
+- **`upload-core` 路径**：源码从 `web/src/upload-core` 移至 `web/packages/upload-core`，包名 `@cloudfile/upload-core`；外部引用需更新导入路径。
+- **限额/限流**：API 默认启用进程内限流（一般 1200/min、auth 60/min、upload/download 600/min、preview 1200/min，并发槽 256）；可通过环境变量调整或关闭。
+
+## 5. 当前未实现/后续路线（摘要）
+
+1. 文件版本（`file_version`、新版本上传/历史下载/恢复/清理与 Web UI）
+2. 回收站“清空全部”与批量操作；文件夹复制/跨空间移动、冲突策略完善
+3. 协作 UI（空间成员/授权管理）、分享增强（可选密码/管理页）
+4. 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、WebDAV
+5. Rust CLI、OpenAPI SDK、Tauri 2 桌面端、移动端 PWA、`upload-core` IndexedDB
+6. Playwright E2E、OTel、多实例共享限流、`cargo nextest`/`cargo deny`、告警/仪表盘自动化
+
+详细任务拆分见 [项目详细规划](../project-planning.md)。
+
+## 6. 验证记录
+
+### 2026-12-25 全量验证结果
+- [x] `cargo fmt --all -- --check`（通过）
+- [x] `cargo clippy --workspace --all-targets -- -D warnings`（通过）
+- [x] `cargo test --workspace --all-targets`（通过：**74 passed, 0 failed, 1 ignored**）
+  - 执行环境说明：在 `api` 容器内跑全量测试时需覆盖 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`（`api` 服务默认值指向宿主机端口供浏览器直连，容器内 `download` 测试的 curl 会访问不到 `127.0.0.1:9000`）。
+  - 首次运行暴露的两处旧测试/环境问题已修复：`download` 测试的 S3 public endpoint 环境变量；`spaces_api` 对“非空文件夹删除返回 409”的过时断言改为回收站子树移入/恢复验证。
+  - 覆盖：cloudfile 单元 19 + 集成/api/auth/copy/download/identity/metadata/oidc/ops/preview/readiness/share/spaces/sync/task/trash/upload/worker 等 55，preview_worker 3，cloudfile-storage 单元 1；另 storage 集成 `rustfs` 测试默认 ignored。
+- [x] `cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture`（通过：1 passed；覆盖 >16 MiB 单次 PUT CRC64NVME、分片全对象校验、预签名 PUT/GET、CORS preflight、预签名 UploadPart/abort、delete/404）
+- [x] OpenAPI 契约漂移检查（`openapi/openapi.json` 生成一致）
+- [x] Web schema 漂移检查（`web/src/api/schema.d.ts` 生成一致）
+- [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：30 个 Vitest 测试，2 个测试文件）
+- [x] `docker compose -f compose.prod.yaml --env-file .env.production.example config`（配置校验通过）
+- [x] 生产 Web 镜像构建与 SPA/headers 冒烟（镜像构建成功；`/files/space/...`、`/settings`、`/admin/overview` 返回 200 HTML；`/metrics`、`/dav/*` 返回 404；安全响应头与缓存头生效）
+
+> 全量测试命令（推荐）：
+> ```bash
+> sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api \
+>   cargo test --workspace --all-targets
+> ```
+> 或使用 tools 服务：`make rust-test`。

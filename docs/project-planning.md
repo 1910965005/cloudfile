@@ -1,0 +1,347 @@
+# cloudfile 项目详细规划文档
+
+| 项目 | 内容 |
+| --- | --- |
+| 文档状态 | 当前基线规划（v0.7 架构体系下的实施版） |
+| 日期 | 2026-12-25 |
+| 当前基线 | `main` / `5e0123c`（标签 `stage11-collab`） |
+| 相关文档 | [架构设计 v0.7](architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南 v0.7](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
+| 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
+
+## 1. 项目定位与目标
+
+### 1.1 产品定位
+
+cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系**：
+
+- 控制面：PostgreSQL 保存身份、空间、文件/文件夹元数据、权限、上传会话、配额、任务队列、同步变更日志、预览索引、回收站与分享链接。
+- 数据面：S3 兼容对象存储保存不可变文件字节、预览单对象/pack 对象；PostgreSQL 是元数据与权限的唯一真相源。
+- 客户端：Web SPA（Nextcloud 式应用壳 + Proton/OneDrive 式文件交互）、后续 Rust CLI、Tauri 2 桌面端与移动端/PWA。
+- 异步任务：生命周期 Worker 与独立预览 Worker 通过 PostgreSQL 任务表租约执行清理、对账、同步维护、预览生成与 pack 封口；不阻塞上传/下载主链路。
+
+### 1.2 核心目标
+
+1. **可靠的数据面**：逻辑文件与物理 blob 分离、对象键不可变、校验与配额台账可对账，删除/回收站/复制/分享均保证引用完整性。
+2. **统一 API 契约**：OpenAPI 由 Rust DTO 与路由生成并提交；Web 类型由契约生成，禁止手改 `web/src/api/schema.d.ts`。
+3. **渐进式 Web 体验**：稳定 ID 路由、主题 Token 模块化、权限感知 UI、上传续传/下载/预览完整链路。
+4. **增量同步基础**：持久化变更日志 + opaque 游标 + SSE 唤醒提示，为多端本地同步库打基础。
+5. **可运维的生产部署**：生产 Web 静态镜像 + Nginx SPA fallback/反代、独立凭据、健康检查、Prometheus 指标、请求 ID、分类限流、配额管理、备份恢复手册。
+6. **可协作与可恢复**：回收站、只读公开分享、文件复制已落地；文件版本与更完整协作能力继续补齐。
+7. **可审计与安全**：敏感操作写审计、API Token 哈希存储、公开分享仅存 token 哈希、上传/下载/预览权限统一校验、对象存储不直接暴露公网（默认模式 A）。
+
+### 1.3 工程约束
+
+- 所有开发、构建、测试、运行在 Docker/Compose 容器内执行，不依赖宿主机 Rust/Node/PostgreSQL/RustFS 安装。
+- 当前开发环境资源有限（约 2 核），Rust 全量编译/测试较慢；避免并行运行多个 Cargo 任务，采用定向测试先行 + 阶段末全量门禁。
+- 不允许为了 UI 造假：后端尚未实现的能力在 Web 中隐藏或明确标注后续，不放置无作用按钮。
+- 破坏性操作（删除/永久删除/清空回收站/撤销 Token/分享/调整配额/应急模式）必须确认并审计。
+
+## 2. 当前系统结构与实现基线
+
+### 2.1 进程与部署单元
+
+```text
+浏览器 / CLI / 后续桌面端
+          │
+          ▼
+  反向代理 TLS (Caddy/Nginx/云 LB)
+          │
+          ▼
+  web (生产 Nginx 静态 + /api 反代; 开发 Vite web-dev)
+          │
+          ▼
+  api (Rust/Axum)
+    ├── 认证/会话/API Token/OIDC/应急模式
+    ├── 空间/团队/空间成员/节点授权
+    ├── 元数据/目录/上传/下载/预览/配额/回收站/分享/复制
+    ├── 同步快照/增量/SSE
+    ├── Prometheus /metrics、x-request-id、限流/并发保护
+    ├── PostgreSQL（状态、任务、同步、配额、预览、回收站、分享）
+    └── S3 兼容对象存储（blob、预览单对象/pack）
+          │
+          ├── cloudfile worker（生命周期清理、配额对账、同步维护、回收站过期清理）
+          └── cloudfile-preview worker（图片预览生成/清理/pack 封口/GC）
+```
+
+### 2.2 代码仓库结构
+
+| 路径 | 作用 |
+| --- | --- |
+| `crates/cloudfile` | API 服务、领域模块、数据库迁移、任务 Worker、OpenAPI 生成 |
+| `crates/cloudfile-storage` | S3 适配、流式上传/下载、预签名、校验、RustFS 兼容测试 |
+| `crates/cloudfile-preview` | 独立预览 Worker（图片解码缩放、WebP/JPEG、EXIF、pack 封口/清理） |
+| `web/` | React + TypeScript strict + Vite + pnpm Web SPA |
+| `web/packages/upload-core` | 独立 workspace 包 `@cloudfile/upload-core`（无 React 依赖，CRC64NVME、分片/续传/直传/中转） |
+| `docker/dev`、`docker/prod` | 开发镜像与生产镜像/Nginx 配置 |
+| `compose.yaml` | 开发 Compose（`app` profile：api/worker/preview-worker/web-dev） |
+| `compose.prod.yaml` | 生产 Compose（独立凭据、健康检查、Postgres/RustFS/API/Worker/Preview/Web） |
+| `openapi/openapi.json` | 提交的 OpenAPI 契约 |
+| `docs/`、`docs/wiki/` | 架构、决策、规划、运维、部署、成本与 Wiki 操作手册 |
+
+### 2.3 数据库迁移
+
+| 迁移 | 内容 |
+| --- | --- |
+| `0001_task_queue.sql` | PostgreSQL 持久化任务表 |
+| `0002_identity_and_spaces.sql` | 租户、用户、团队、空间、目录/文件、blob、节点授权、API Token、审计 |
+| `0003_oidc_login_flow.sql` | OIDC 登录流程 |
+| `0004_upload_sessions.sql` | 空间配额、上传会话、配额台账 |
+| `0005_preview_assets.sql` | 预览资产与 pack 索引 |
+| `0006_sync_changes.sql` | 空间同步状态与变更日志 |
+| `0007_trash.sql` | 回收站 `trash_batch`/`deleted_by` 与索引 |
+| `0008_share_links.sql` | 公开只读分享链接（哈希令牌、过期/撤销索引） |
+
+### 2.4 已实现 API 能力分组
+
+- 健康/系统：`/healthz`、`/readyz`、`/api/v1/system/info`、`/metrics`、`/api/v1/openapi.json`
+- 认证：认证配置、本地管理员登录/退出、当前用户、OIDC 登录/回调、API Token 列表/创建/撤销、应急模式状态/激活/解除
+- 空间与团队：空间列表/获取、团队创建、团队成员角色、团队空间创建、空间成员角色、节点授权设置/移除
+- 元数据：空间/目录条目、文件夹/文件创建、获取、重命名、移动、复制、删除（移入回收站）
+- 上传：创建会话、获取/取消、内容中转上传/预签名、分片上传/预签名、分片列表、完成提交
+- 下载：下载票证（直连/代理回退）、代理内容流（Range/416）
+- 预览：状态查询（支持 `retry=true`）、预览内容（单对象或 pack Range）
+- 同步：空间快照、增量变更（游标分页）、SSE 事件
+- 回收站：列表、恢复、永久删除
+- 分享：节点分享链接创建/列表/撤销；公开只读元数据/目录条目/文件内容
+- 管理：运维摘要、空间配额列表/查询/更新
+
+### 2.5 Web 路由与功能
+
+| 路由 | 状态 | 说明 |
+| --- | --- | --- |
+| `/login` | 已实现 | 本地管理员/OIDC 登录、`?next=` 安全回跳、服务就绪状态 |
+| `/` | 已实现 | 匿名→`/login`，已登录→`/files` |
+| `/files` | 已实现 | 重定向到默认空间 |
+| `/files/space/{spaceId}` | 已实现 | 空间根目录 |
+| `/files/space/{spaceId}/folder/{folderId}` | 已实现 | 子目录 + 面包屑 + 刷新恢复 |
+| `/trash` | 已实现 | 回收站列表/恢复/永久删除确认 |
+| `/s/{token}` | 已实现 | 公开只读文件/文件夹分享页（无需登录） |
+| `/settings` | 已实现 | 账户、主题、API Token、上传偏好 |
+| `/admin` → `/admin/overview` | 已实现 | 平台管理员运维总览 |
+| `/admin/quota` | 已实现 | 空间配额搜索/查看/调整 |
+| `/admin/emergency` | 已实现 | 应急模式激活/解除 |
+| `/home` | 保留 | 未来工作台/概览 |
+| `/dav/...` | 保留 | 未来 WebDAV 独立协议入口（不落入 SPA） |
+
+Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本地搜索、排序、新建文件夹、上传抽屉（复用 `@cloudfile/upload-core`）、页面拖拽上传覆盖层、下载、图片缩略图与预览灯箱（上一张/下一张/键盘/Esc/重试）、重命名、移动目录选择器、复制对话框、文件详情抽屉、分享对话框、移入回收站确认、操作菜单、Toast、权限感知禁用态、移动端抽屉导航。
+
+### 2.6 主题与设计系统
+
+- 默认 **Windows Fluent** 浅色/深色/自动 Token；预留 Material 3 / Apple HIG Token 主题包。
+- `index.html` 首屏前应用已保存主题，避免闪烁。
+- 语义 Token 集中在 `web/src/theme/tokens.css`；业务样式消费 Token，支持 `prefers-reduced-motion` / `prefers-reduced-transparency` 降级。
+
+### 2.7 安全、可观测性与生产加固现状
+
+- 认证：OIDC Authorization Code + PKCE（后端换 token，浏览器不保存 OIDC token）；本地管理员/应急模式；API Token（仅存哈希）；HttpOnly Cookie 会话。
+- 对象存储：业务对象键不可变；默认生产模式 A 同源中转；可选模式 B 受控预签名直传/直下。
+- 请求上下文：`x-request-id` 生成/合法性透传、tracing span、JSON 日志可开关。
+- 限流与并发：按客户端/类别令牌桶限流（一般/Auth/上传/下载/预览，返回 429 + `Retry-After`），并发槽耗尽返回 503；`/healthz`、`/readyz`、`/metrics` 不参与限流。
+- 指标：`cloudfile_http_requests_total`、请求耗时摘要、限流拒绝、配额调整计数、HTTP 指标进程内计数，数据库抓取 gauge 覆盖任务队列、上传会话、预览资产/pack、同步日志、空间配额。
+- 管理：运维摘要、空间配额调整（审计）、应急模式（审计/会话撤销）。
+- 生产部署：`compose.prod.yaml` + 生产 Web Nginx 镜像（SPA fallback、反代、流式无缓冲、安全头、gzip、`/metrics`/`/dav` 不落 SPA）+ 生产 Rust 非 root 运行镜像 + `.env.production.example` + 部署指南与运维手册。
+- 备份恢复：PostgreSQL 逻辑备份命令与对象存储同步窗口建议已文档化；恢复后需执行迁移/对账/健康检查。
+
+### 2.8 尚未实现 / 已知边界
+
+| 领域 | 未完成/边界 |
+| --- | --- |
+| 文件版本 | 尚无 `file_version` 表、新版本上传/历史下载/恢复/清理；当前覆盖内容需删除重建或另行扩展 |
+| 回收站完善 | 支持文件/文件夹子树恢复与永久删除、Worker 过期清理；尚无“清空全部回收站”批量入口/独立回收站配额报表 |
+| 协作 | 只有只读公开分享链接；尚无写分享、密码保护、跨租户共享、共享管理列表页；空间/节点授权仍主要通过 API 管理，无完整成员管理 UI |
+| 移动/复制 | 复制支持文件（同租户目标目录/空间，API 支持目标空间）；文件夹复制/异步大目录复制未实现；移动仅同空间 |
+| Web | 批量选择/批量操作、TanStack Virtual 虚拟滚动、RHF/Zod 表单体系、文件版本 UI、管理员任务/上传/用户/审计页面、IndexedDB 续传持久化尚未实现 |
+| 预览 | 仅静态图片（JPEG/PNG/WebP/GIF）；视频首帧、PDF 首页、Office 预览未实现；pack 为顺序拼接无压缩/索引头 |
+| 传输/内容 | 未知大小流式上传、字节级/tus 续传、内容安全扫描、BLAKE3 去重、Office 转换 Worker 未实现 |
+| 生态 | Rust CLI、OpenAPI SDK 发布、Tauri 2 桌面端、移动端 PWA 未实现；WebDAV 保留未实现 |
+| 可观测性/门禁 | OTel OTLP 导出、多实例共享限流、Playwright E2E、`cargo nextest`、`cargo deny`、告警规则自动化部署未完成 |
+| 生产 | 无内置反向代理/TLS 自动签发容器（由外部 Caddy/Nginx/云 LB 提供）；无 Kubernetes/Helm 清单；无云厂商 IaC |
+
+## 3. 质量基线与验证方式
+
+### 3.1 自动化与手工门禁
+
+| 门禁 | 命令（容器内） |
+| --- | --- |
+| Rust 格式 | `cargo fmt --all -- --check` |
+| Rust Clippy | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust 全量测试 | `cargo test --workspace --all-targets` |
+| RustFS 兼容套件 | `cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture` |
+| OpenAPI 契约漂移检查 | 生成 `/tmp/openapi.json` 与 `openapi/openapi.json` 比对（`make contract-check`） |
+| Web 类型检查 | `pnpm typecheck` |
+| Web 生成类型漂移检查 | `pnpm generate:api && git diff --exit-code -- src/api/schema.d.ts` |
+| Web 构建 | `pnpm build` |
+| Web 测试 | `pnpm test` |
+| 生产 Compose 配置 | `docker compose -f compose.prod.yaml --env-file .env.production.example config` |
+| 生产 Web 镜像 | `docker build -f docker/prod/web.Dockerfile -t cloudfile-web-prod:test .` + 深链/headers 冒烟 |
+
+> 全量测试执行记录与当前通过数量见 [Wiki 发布说明](wiki/Release-Notes.md) 与文末“验证记录”。
+
+### 3.2 现有自动化测试覆盖
+
+- **Rust 领域/API 集成测试（SQLx `#[sqlx::test]`）**：身份/认证/OIDC、空间与授权、元数据树、上传/分片/直传/回传、下载 Range、预览与预览 Worker、同步快照/游标/SSE/compaction、Worker 清理/配额对账、指标/限流/配额管理、回收站、分享链接、文件复制。
+- **Rust 单元测试**：校验/分片策略、下载 Range/头部、同步游标、预览缓存/类型、配额、指标渲染、限流桶/并发槽、分享哈希等。
+- **Web Vitest**：路由/登录/就绪状态/主题、文件列表/过滤/网格、重命名/移动/删除/回收站、预览灯箱、拖拽覆盖层、权限态、设置/API Token/上传偏好、管理员配额/应急模式、分享创建、公开只读页等。
+- **E2E**：真实容器栈手工/脚本冒烟已完成上传→预览→清理、Web 登录/空间/目录/同步快照、配额 API、指标、回收站等；Playwright 自动化 E2E 尚未接入。
+
+### 3.3 发布与版本约定
+
+- 分支：当前以 `main` 为主线；功能小步提交、可回滚。
+- 标签：`arch-v0.7`、`stage6-complete`、`stage7-preview`、`stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`、`stage11-collab` 等记录里程碑。
+- 架构版本：策略性架构变化更新 `docs/architecture.md`、`docs/decisions.md` 并创建 `arch-vX.Y` 标签；普通实现优化不随意提升架构版本。
+- 契约变更流程：Rust DTO/utoipa 变更 → 生成 `openapi/openapi.json` → `pnpm generate:api` → 运行契约/类型漂移检查。
+
+## 4. 后续路线规划与任务拆分
+
+### 4.1 规划原则
+
+1. 先补齐核心数据生命周期（文件版本、移动/复制一致性、回收站批量），再扩展高级内容能力（视频/PDF/Office、扫描/去重）。
+2. 每个能力必须具备权限、审计、配额、清理任务、失败重试、指标/日志与 OpenAPI 契约，不交付孤立 UI。
+3. 优先交付可验证闭环（后端测试 + 前端测试 + 契约 + 文档），避免大爆炸式重写。
+4. 生产可运维性与端到端回归并行建设，不留到全部功能完成后补。
+
+### 4.2 阶段路线图
+
+#### 阶段 11 后续（P0：核心文件生命周期补全）
+
+| 编号 | 任务 | 内容与交付 | 依赖 | 验收 |
+| --- | --- | --- | --- | --- |
+| 11-F1 | 文件版本数据模型 | 迁移 `file_version`（版本号、blob、大小、校验、创建者/时间、当前标记/保留策略），blob 引用完整性；配额口径（版本占用/当前占用）评审确认 | 现有 blob/file/配额/预览 | 迁移与 SQLx 测试；配额对账覆盖版本引用 |
+| 11-F2 | 版本上传/切换 | 上传会话新增目标 fileId + 新版本语义；中转/直传/分片/续传复用；完成后原子切换 `file.blob_id`、写版本、结算配额、同步 upsert、预览重新生成 | 11-F1、upload pipeline | 上传→新版本→旧版本可下载；失败回滚/清理；API Token/权限测试 |
+| 11-F3 | 版本 API 与清理 | 列表/下载/恢复/删除旧版本；`version.cleanup` 任务按保留策略清理并释放配额；Web 文件详情版本列表/上传新版本/下载/恢复/删除 | 11-F2 | 版本保留/过期清理/配额/审计；Web 测试 |
+| 11-F4 | 回收站批量与体验 | `DELETE /api/v1/trash` 清空回收站（按可用回收站范围分批任务）、批量恢复/永久删除 API 设计与 UI、回收站管理员/审计视角 | 现有 trash | 大数量分批不阻塞；权限/审计；Web 测试 |
+| 11-F5 | 复制/移动完善 | 文件夹复制（异步任务/进度查询/失败清理）、跨空间移动（若产品确认）、冲突策略（自动重命名或明确 409）、复制/移动 Web 进度与错误反馈 | copy/move、任务表 | 子树复制/配额/冲突/清理测试；Web 测试 |
+| 11-C1 | 协作 UI 与分享增强 | 空间成员/节点授权管理 UI；分享链接密码保护（可选）、有效期模板、分享访问审计查询；分享管理列表页（“共享”导航） | 现有授权/分享 API、管理 API 扩展 | 权限隔离测试；公开访问审计；Web 测试 |
+
+#### 阶段 12（P1：高级传输与内容服务）
+
+| 编号 | 任务 | 内容与交付 | 依赖/约束 | 验收 |
+| --- | --- | --- | --- | --- |
+| 12-V1 | 视频首帧预览 | 预览 Worker 隔离扩展 variant/规格版本；引入视频解码工具前评估镜像体积、内存/CPU/超时限制；错误回退类型图标 | 预览任务/存储抽象 | 小/损坏/超大视频失败可控；不阻塞上传；Worker 资源限制测试 |
+| 12-V2 | PDF 首页预览 | 受限 PDF 渲染（页数/大小/超时/内存限制）；复用 `preview_asset`/cleanup；按部署开关启用 | 12-V1 同 Worker 约束 | 首页生成/权限/失败/清理测试 |
+| 12-V3 | Office 预览 | 独立转换 Worker/进程（LibreOffice headless 或等价），产物入预览存储；无外网、非 root、限额、幂等任务 | 12-V2、镜像资源评估 | 转换成功/失败隔离；不阻塞 API/上传；清理测试 |
+| 12-U1 | 未知大小流式上传 | 带 `max_bytes` 上限的流式追加/中转上传会话；配额预占/超限中断/清理；Web `upload-core` 适配 | 上传状态机/配额 | 边界/超限/并发/续传/清理测试；OpenAPI/Web 契约 |
+| 12-U2 | 断点续传评估 | 评估当前逻辑分片/report 续传是否满足；如需字节级/tus 则做协议设计与风险评估，不重复造两套会话 | 12-U1、客户端需求 | 设计评审与基准报告（按需实现） |
+| 12-S1 | 内容安全扫描钩子 | 上传后异步 `content.scan` 任务、可插拔扫描器接口/配置、blob/文件扫描状态、Web 状态展示与下载拦截策略 | 任务表/上传/下载/预览 | 扫描状态机/重试/隔离/审计；无扫描器时明确开关行为 |
+| 12-S2 | 内容指纹与去重 | 可选内容指纹字段（如 BLAKE3）、同租户 blob 复用引用计数、配额/清理/审计语义（避免跨租户侧信道） | 12-S1、blob 引用 | 去重命中/删除清理/配额一致；开关可关闭 |
+| 12-W1 | WebDAV（可选/后续） | 独立 `/dav/...` 服务与认证（API Token/应用密码），按路径解析稳定 ID 复用领域逻辑；不复用浏览器 Cookie | 稳定 ID/权限/上传下载 API | 基础客户端读写移动删除/权限测试；与 SPA 路由隔离 |
+
+#### 阶段 13（P2：客户端与生态）
+
+| 编号 | 任务 | 内容与交付 | 依赖 | 验收 |
+| --- | --- | --- | --- | --- |
+| 13-U1 | `upload-core` 持久化升级 | 将 localStorage 续传元数据升级为 IndexedDB（配额/事务/清理），保持无 React 依赖与现有 API；Web 集成测试 | `@cloudfile/upload-core` | 续传恢复/多文件/取消/清理测试；浏览器兼容 |
+| 13-C1 | Rust CLI | 基于 OpenAPI 契约与 API Token：配置、上传（单次/分片/续传/直传）、下载、目录操作、回收站、分享、版本、基础同步 | 稳定 API/Token | CLI 集成测试（对容器 API）、脚本友好输出/退出码 |
+| 13-C2 | OpenAPI SDK 策略 | 明确生成器/支持语言与兼容策略；CI 检查契约兼容；按需发布 SDK | OpenAPI 契约 | 生成器流程与 CI 文档；示例客户端 |
+| 13-D1 | Tauri 2 桌面端 | 复用 Web SPA + upload-core + 统一同步协议（snapshot→SSE/轮询→拉取→本地事务应用+cursor），本地同步库、离线队列、安全 Token 存储 | 同步协议/upload-core/CLI 经验 | 上传/下载/续传/预览/增量同步核心流程；断网恢复与游标重置 |
+| 13-M1 | 移动端/PWA 评估 | 评估响应式 Web、PWA 安装/推送/后台同步限制与原生需求；输出评估报告与后续计划 | Web 响应式 | 评估文档与 go/no-go 决策 |
+
+#### 阶段 8/9 后续（横向加固）
+
+| 编号 | 任务 | 内容与交付 | 验收 |
+| --- | --- | --- | --- |
+| 8-O1 | OpenTelemetry OTLP | 可选 OTLP exporter（metrics/trace/log 关联），通过环境变量开关；保留 `/metrics` 兼容 | trace 跨 API→任务→Worker 关联；关闭时零外部依赖 |
+| 8-R1 | 多实例共享限流与网关 | 支持入口代理限流模板/配置；评估 Redis/共享计数器（按部署需要）；限流配置文档 | 多实例超限一致返回 429/503；压测报告 |
+| 8-E1 | Playwright E2E | 容器化浏览器 E2E：登录、浏览、上传、预览、重命名/移动/复制/删除、回收站、分享、设置、管理后台；核心流程纳入 CI | CI 可重复运行；失败可诊断 |
+| 8-T1 | Rust 工程工具 | `cargo nextest`、`cargo deny`、依赖审计与安全策略配置；CI 门禁文档化 | 本地/CI 均通过 |
+| 8-A1 | 告警与仪表盘 | 基于 `docs/operations.md` 指标提供 Prometheus 规则示例与 Grafana 仪表盘 JSON/说明 | 可导入并覆盖死信/队列/上传/预览/限流/DB 可用性 |
+| 9-W1 | Web 工程完善 | 批量选择/批量操作、TanStack Virtual 大目录、RHF/Zod 表单校验、API Token/管理页错误态完善、移动端交互、可访问性审计 | 组件测试/性能基准/可访问性检查 |
+
+### 4.3 建议实施顺序与里程碑
+
+| 里程碑 | 范围 | 预计投入（估算，2 核环境开发） | 关键交付 |
+| --- | --- | --- | --- |
+| M6 | 文件版本（11-F1~F3） | 5-8 人日 | 版本迁移/上传/API/清理/Web 版本 UI + 测试 |
+| M7 | 回收站批量 + 复制/移动完善（11-F4/F5） | 3-5 人日 | 批量回收站、文件夹复制/冲突策略/进度 |
+| M8 | 协作 UI 与分享增强（11-C1） | 3-5 人日 | 成员/授权 UI、分享管理、可选密码保护 |
+| M9 | E2E/CI/告警/OTel 首期（8-E1/O1/A1） | 5-8 人日 | Playwright 核心旅程、OTel 开关、告警规则/仪表盘 |
+| M10 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
+| M11 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
+| M12 | CLI + upload-core IndexedDB（13-U1/C1） | 5-8 人日 | Rust CLI、IndexedDB 续传、集成测试 |
+| M13 | Tauri 同步客户端评估/原型（13-D1/D2） | 8-15 人日 | 桌面端核心上传/下载/同步原型与评估 |
+
+> 投入为工程估算而非承诺，需结合实际需求优先级、媒体依赖/镜像大小和部署环境调整。
+
+### 4.4 优先级与资源分配建议
+
+- **P0（先做）**：文件版本、回收站批量、复制/移动完善、Playwright E2E 核心流程、完整全量测试门禁稳定。
+- **P1（随后）**：分享/协作 UI 增强、OTel/告警仪表盘、视频/PDF 预览、未知大小流式上传。
+- **P2（按需）**：Office 预览、内容扫描/去重、WebDAV、Rust CLI、Tauri 桌面端、PWA。
+- 每迭代只并行一个大型后端编译任务；Web 与文档工作可在后端编译期间并行；每阶段保持小提交和标签。
+
+## 5. 质量保证与发布流程
+
+### 5.1 开发流程
+
+1. 设计/决策：涉及数据结构、API、部署拓扑变更先更新设计文档并确认待决策项。
+2. 实现：后端领域模块 + 迁移 + API/DTO + OpenAPI；前端类型生成后实现页面/组件；同步更新测试。
+3. 本地验证：定向测试 → 受影响全量测试 → `fmt`/`clippy` → 契约漂移 → Web `typecheck/build/test` → 容器冒烟。
+4. 提交：提交信息清晰（feat/fix/docs/chore），阶段完成打标签并推送远端。
+5. 发布/部署：按 `docs/deployment.md` 构建生产镜像、迁移、健康检查、备份、回滚预案。
+
+### 5.2 迁移与兼容策略
+
+- 使用 expand/contract：先加表/列/索引与双写/回填，再切读，最后清理旧结构；避免单步不可回滚迁移。
+- 删除语义已从“立即释放配额”变为“移入回收站保留配额直到永久删除”，后续版本/回收站/分享等 schema 迁移继续保持向后兼容并写迁移说明。
+- API 变更遵循 OpenAPI 契约：新增字段优先可选、删除/重命名需版本化评估；错误响应保持 `{ error: { code, message } }` 结构。
+
+### 5.3 验收与 DoD（Definition of Done）
+
+- 功能：满足需求与权限/错误态/空态/加载态/移动端基本可用；不造假。
+- 后端：迁移可执行；SQLx/单元测试覆盖成功/失败/权限/清理；幂等任务与审计；OpenAPI 同步。
+- 前端：组件测试覆盖关键交互；类型检查/构建通过；契约类型无手改。
+- 运维：指标/日志/审计/清理任务/备份影响评估；文档同步（架构/运维/Wiki/发布说明）。
+- 质量门禁：fmt、clippy、全量 Rust 测试、契约漂移、Web 测试/构建通过。
+
+## 6. 风险登记与应对
+
+| 风险 | 概率/影响 | 应对 |
+| --- | --- | --- |
+| 文件版本/回收站/复制使配额与 blob 引用复杂化 | 高/高 | 统一引用/清理 helper、配额台账与对账任务；SQLx 测试覆盖恢复/永久删除/版本清理/冲突 |
+| 大数据量回收站/目录复制长事务 | 中/中 | 批量/异步任务、分批锁、幂等键、进度状态接口；限制单次批量大小 |
+| 媒体/Office 工具链镜像体积大、CPU/内存高 | 高/中 | 独立 Worker 资源限制、按需要素启用、非 root/无外网、超时与输入上限；必要时独立转换服务 |
+| 公开分享链接泄露/枚举 | 中/高 | 高熵 token 仅存哈希、日志脱敏、公开下载限流、撤销即时生效、审计；后续可选密码/水印 |
+| 生产直传需要公网对象存储导致暴露面 | 中/高 | 默认模式 A 同源中转；模式 B 只暴露受控签名路径/CORS，不暴露 bucket 管理面 |
+| 多实例限流/SSE 扩展 | 中/中 | 入口代理共享限流；按指标评估共享广播；先保证单实例正确性 |
+| Rust 全量编译/测试在低资源环境耗时 | 高/中 | 定向测试先行、后台全量门禁、避免并行 Cargo；CI 使用缓存与更长超时 |
+| OIDC/外部 IdP 不可用 | 中/高 | 应急模式有界窗口（审计+自动过期）；本地管理员 bootstrap 受控；监控登录失败 |
+| 既有测试/客户端依赖旧删除语义 | 中/中 | 发布说明与 OpenAPI 文档明确回收站语义；保留旧 `metadata::delete_file` 仅内部测试路径，HTTP 已切换回收站；后续版本清理同步说明 |
+| 备份与对象存储不一致 | 中/高 | 同一时间窗口备份、恢复演练、恢复后对账与预览清理；文档化恢复顺序 |
+
+## 7. 指标与持续改进
+
+- 技术指标：API 5xx 率、429/503 限流比例、请求延迟、任务 available/leased/dead、最老可用任务年龄、上传过期/卡住、配额漂移次数、预览失败率/生成耗时、pack 数量/大小、同步日志行数/compaction 次数、备份成功率/恢复演练时长。
+- 质量指标：全量测试通过率、Web 测试数量与构建时间、契约漂移次数、CI 成功率、E2E 核心旅程通过率、生产事故平均恢复时间（MTTR）。
+- 产品指标（按需）：日/月活跃用户、上传/下载/预览成功率、平均上传速度/续传成功率、回收站恢复率、分享链接访问量、API Token 使用量。
+- 每阶段回顾：检查告警/死信/慢查询/存储成本，决定下一阶段优化与是否开启去重/pack 增强/媒体 Worker 扩容。
+
+## 8. 待决策事项
+
+1. 文件版本配额口径：所有保留版本计入空间配额，还是仅当前版本计入（默认建议全部计入以防绕过配额）。
+2. 文件版本保留策略默认值（保留最近 N 个版本/天数）与管理员可配置性。
+3. 回收站保留期默认 30 天是否按空间/租户可配置；管理员是否可查看/恢复其他成员回收站（当前按空间成员角色）。
+4. 复制/移动冲突策略默认值（自动重命名 vs 明确 409）；跨空间移动是否纳入下一迭代。
+5. 分享链接是否需要密码保护/访问次数限制/水印，以及分享管理页面信息架构。
+6. 阶段 12 媒体工具链选型（视频/PDF/Office 转换依赖与镜像体积预算）及内容扫描对接的扫描器类型。
+7. 生产反向代理/TLS 交付边界：由部署方提供 Caddy/Nginx/云 LB，还是仓库额外提供可选代理 composeprofile。
+8. 多实例限流/SSE 是否引入共享组件（如 Redis），或保持单实例 + 网关限流。
+
+## 9. 文档与知识库维护
+
+- 本文档：每阶段结束更新“当前基线”、已完成/未完成清单、路线图状态与验证记录。
+- 架构/决策：策略变化时更新 `docs/architecture.md`、`docs/decisions.md` 并打架构标签。
+- 操作手册：`docs/wiki/` 每个版本发布前检查快速开始、部署、运维、用户/管理员指南和 FAQ；命令与端口/环境变量保持一致。
+- 成本与价格文档：`docs/pricing-and-cost.md` 按部署规格、云厂商报价或硬件采购价更新示例参数。
+- 发布说明：`docs/wiki/Release-Notes.md` 记录每个里程碑标签、迁移、破坏性变更与验证结果。
+
+## 10. 验证记录
+
+- 2026-12-25 全量测试执行记录（详见 [Wiki 发布说明](wiki/Release-Notes.md)）：
+  - `cargo fmt --all -- --check`：通过
+  - `cargo clippy --workspace --all-targets -- -D warnings`：通过
+  - `cargo test --workspace --all-targets`（覆盖 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`）：通过，**74 passed / 0 failed / 1 ignored**
+  - `cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture`：通过（1 passed）
+  - OpenAPI 与 Web schema 漂移检查：通过
+  - Web `pnpm typecheck`、`pnpm build`、`pnpm test`：通过（30 个 Vitest 测试）
+  - 生产 Compose 配置检查与生产 Web 镜像构建/SPA/headers 冒烟：通过
+  - 修复项：`download` 测试容器内公开 endpoint 环境覆盖；`spaces_api` 旧的非空文件夹删除 409 断言改为回收站子树移入/恢复验证。
