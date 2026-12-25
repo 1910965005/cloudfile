@@ -1,0 +1,20 @@
+timestamp=2026-12-25T08:47:11Z
+runner_name=localhost
+runner_os=Linux
+runner_arch=X64
+runner_environment=self-hosted
+runner_labels=unknown
+hostname=localhost
+os_release=PRETTY_NAME="Ubuntu 26.04.1 LTS"
+uname=Linux localhost 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux
+nproc=16
+mem_mb=7547
+disk=/dev/sdd       1007G  3.5G  953G   1% /
+docker=/home/ubuntu-user/actions-runner/_work/_temp/a03b5a95-69b6-40ff-a192-d2c5ef6dcfd0.sh: line 16: docker: command not found
+docker_compose=/home/ubuntu-user/actions-runner/_work/_temp/a03b5a95-69b6-40ff-a192-d2c5ef6dcfd0.sh: line 17: docker: command not found
+git=git version 2.53.0
+cargo=/home/ubuntu-user/actions-runner/_work/_temp/a03b5a95-69b6-40ff-a192-d2c5ef6dcfd0.sh: line 19: cargo: command not found
+rustc=/home/ubuntu-user/actions-runner/_work/_temp/a03b5a95-69b6-40ff-a192-d2c5ef6dcfd0.sh: line 20: rustc: command not found
+node=/home/ubuntu-user/actions-runner/_work/_temp/a03b5a95-69b6-40ff-a192-d2c5ef6dcfd0.sh: line 21: node: command not found
+pnpm=/mnt/c/Users/3302409968/AppData/Roaming/npm/pnpm: 11: exec: node: not found
+bwrap=/usr/bin/bwrap
