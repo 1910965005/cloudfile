@@ -15,45 +15,53 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Record runner identity and toolchain
+        shell: pwsh
         run: |
-          set -euo pipefail
-          mkdir -p .runner-test
-          {
-            echo "timestamp=$(date -u +%FT%TZ)"
-            echo "runner_name=${RUNNER_NAME:-unknown}"
-            echo "runner_os=${RUNNER_OS:-unknown}"
-            echo "runner_arch=${RUNNER_ARCH:-unknown}"
-            echo "runner_environment=${RUNNER_ENVIRONMENT:-unknown}"
-            echo "runner_labels=${RUNNER_LABELS:-unknown}"
-            echo "hostname=$(hostname)"
-            echo "uname=$(uname -a)"
-            echo "nproc=$(nproc 2>/dev/null || echo unknown)"
-            echo "mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo unknown)"
-            echo "disk=$(df -h . | tail -1)"
-            echo "docker=$(docker --version 2>&1 || true)"
-            echo "docker_compose=$(docker compose version 2>&1 || true)"
-            echo "cargo=$(cargo --version 2>&1 || true)"
-            echo "rustc=$(rustc --version 2>&1 || true)"
-            echo "node=$(node --version 2>&1 || true)"
-            echo "pnpm=$(pnpm --version 2>&1 || true)"
-          } > .runner-test/result.txt
-          cat .runner-test/result.txt
+          New-Item -ItemType Directory -Force -Path .runner-test | Out-Null
+          function Get-ToolVersion([string]$command) {
+            try {
+              $output = & $command --version 2>&1 | Out-String
+              return $output.Trim()
+            } catch {
+              return $_.Exception.Message
+            }
+          }
+          $lines = @(
+            "timestamp=$([DateTime]::UtcNow.ToString('o'))",
+            "runner_name=$env:RUNNER_NAME",
+            "runner_os=$env:RUNNER_OS",
+            "runner_arch=$env:RUNNER_ARCH",
+            "runner_environment=$env:RUNNER_ENVIRONMENT",
+            "runner_labels=$env:RUNNER_LABELS",
+            "hostname=$env:COMPUTERNAME",
+            "nproc=$env:NUMBER_OF_PROCESSORS",
+            "os=$([System.Environment]::OSVersion.VersionString)",
+            "docker=$(Get-ToolVersion docker)",
+            "docker_compose=$(Get-ToolVersion 'docker compose')",
+            "git=$(Get-ToolVersion git)",
+            "cargo=$(Get-ToolVersion cargo)",
+            "rustc=$(Get-ToolVersion rustc)",
+            "node=$(Get-ToolVersion node)",
+            "pnpm=$(Get-ToolVersion pnpm)"
+          )
+          $lines | Set-Content -Path .runner-test/result.txt -Encoding utf8
+          Get-Content .runner-test/result.txt
       - name: Commit runner result with skip ci
+        shell: pwsh
         run: |
-          set -euo pipefail
-          if git diff --quiet -- .runner-test/result.txt && git ls-files --error-unmatch .runner-test/result.txt >/dev/null 2>&1; then
-            echo "result unchanged"
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .runner-test/result.txt
-          if ! git diff --cached --quiet; then
+          $status = (git status --porcelain -- .runner-test/result.txt | Out-String).Trim()
+          if ($status) {
             git commit -m "chore: record self-hosted runner smoke result [skip ci]"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             git push
-          else
-            echo "no result changes to commit"
-          fi
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "no result changes to commit"
+          }
