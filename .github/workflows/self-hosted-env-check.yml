@@ -23,12 +23,18 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .self-hosted
+          if [ -s "$HOME/.nvm/nvm.sh" ]; then
+            . "$HOME/.nvm/nvm.sh"
+            nvm use default >/dev/null 2>&1 || true
+          fi
           {
             echo "timestamp=$(date -u +%FT%TZ)"
             echo "path=$PATH"
             echo "home=$HOME"
             echo "cargo_path=$(command -v cargo || true)"
             echo "rustup_path=$(command -v rustup || true)"
+            echo "nvm_dir=${NVM_DIR:-unset}"
+            echo "nvm_which_default=$(nvm which default 2>&1 || true)"
             echo "node_path=$(command -v node || true)"
             echo "pnpm_path=$(command -v pnpm || true)"
             echo "docker_path=$(command -v docker || true)"
