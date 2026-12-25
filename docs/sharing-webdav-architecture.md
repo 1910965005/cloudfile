@@ -1,11 +1,11 @@
-# 共享与 WebDAV 网关架构设计（v0.8）
+# 共享与 WebDAV 网关架构设计（v0.9）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.8 设计基线（部分实现/部分规划，见各节状态标注） |
-| 日期 | 2026-12-25 |
-| 关联文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[Web 指南](web-ui-guide.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 当前实现 | 已实现：只读公开分享链接与统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础与批量/异步复制、文件版本、**独立 WebDAV 网关 `cloudfile-dav` + Web `/settings/webdav` + Rust CLI**；7.3 文件请求 `/r/{token}`（公开提交页/受限上传/配额与审计）、7.4 元数据搜索 `/api/v1/search` + `/search`、7.6 活动时间线 `/api/v1/activity` + `/activity` 与 Webhook 订阅/签名/重试（`/api/v1/webhooks`）首期已实现；公开分享增强（密码/次数/水印/manifest）等后续按需推进 |
+| 文档状态 | v0.9 设计与实现对齐（M6/M7/M8/M10 首期已实现；M11 7.1/7.2 首期增强推进中） |
+| 日期 | 2026-12-26 |
+| 关联文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[设计与工程标准](design-standards.md)、[API 契约与接口规范](api-contract.md)、[Web 指南](web-ui-guide.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 当前实现 | 已实现：只读公开分享链接与统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础与批量/异步复制、文件版本、独立 WebDAV 网关 `cloudfile-dav` + Web `/settings/webdav` + Rust CLI、文件请求 `/r/{token}`、元数据搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity` 与 Webhook 订阅/签名/重试。M11 正在补齐 7.1/7.2 首期：公开分享密码/访问与下载次数/固定版本/访问统计/manifest+aria2；内部目录查找/授权编辑/空间成员管理 UI；水印/二维码与通知渠道后续 |
 
 ## 1. 共享模型总览
 
@@ -35,9 +35,9 @@ cloudfile 的共享分为两类，边界清晰、不共用同一套权限与 URL
 | 路由 | 状态 | 说明 |
 | --- | --- | --- |
 | `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}` | 已实现 | 唯一内容浏览 canonical 路径；内部共享节点也复用，权限边界由 API 决定 |
-| `/shares` | 规划（增强） | 登录用户共享总览；`?tab=received`（与我共享，默认）、`?tab=outgoing`（我共享的）、`?tab=public`（我的公开链接） |
-| `/s/{token}` | 已实现（增强下载契约规划） | 公开只读页；默认展示 Web 浏览 UI；不区分登录状态；`?download=1` 兼容重定向至下载路径 |
-| `/s/{token}/download` | 规划 | 公开下载/归档入口（由 Web 边缘/代理转发到 API 公共下载路由）；文件返回原始字节，文件夹返回流式归档 |
+| `/shares` | 已实现（M11 增强） | 登录用户共享总览；`?tab=received`（与我共享，默认）、`?tab=outgoing`（我共享的/成员管理）、`?tab=public`（我的公开链接与统计） |
+| `/s/{token}` | 已实现（M11 增强） | 公开只读页；不区分登录状态；支持密码解锁与次数耗尽提示；`?download=1` 兼容重定向至下载路径 |
+| `/s/{token}/download` | 已实现 | 公开下载/归档入口（边缘/代理转发到 API 公共下载路由）；文件返回原始字节，文件夹返回流式归档 |
 | `/settings/webdav` | 已实现（首期） | WebDAV 配置引导页（真实 capabilities 状态、端点、Token 快捷创建、客户端示例、真实 PROPFIND 连接检查、安全提示） |
 | `/dav/...` | 已实现（首期） | WebDAV 协议命名空间，由独立 `cloudfile-dav` 服务处理；禁止 SPA fallback |
 | `/home` | 保留 | 未来工作台；不用于文件/共享内容 |
@@ -46,25 +46,29 @@ cloudfile 的共享分为两类，边界清晰、不共用同一套权限与 URL
 ### 2.2 API 路由总览
 
 ```text
-# 内部共享（规划补充）
-GET    /api/v1/shares/received?limit=&cursor=
-GET    /api/v1/shares/outgoing?limit=&cursor=
-GET    /api/v1/shares/public-links?limit=&cursor=          # 我的公开分享管理列表
-GET    /api/v1/grants/{node_type}/{node_id}                 # 节点当前授权列表（规划）
+# 内部共享（首期已实现；M11 增加目录/成员查询）
+GET    /api/v1/shares/received?limit=&offset=
+GET    /api/v1/shares/outgoing?limit=&offset=
+GET    /api/v1/shares/public-links?limit=&offset=          # 我的公开分享管理列表
+GET    /api/v1/grants/{node_type}/{node_id}                 # 节点当前授权列表（admin+）
 PUT    /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}   # 已实现
 DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}   # 已实现
+GET    /api/v1/directory/users?q=&limit=                    # M11 最小目录查找
+GET    /api/v1/directory/teams?q=&limit=                    # M11 当前用户所属团队查找
+GET    /api/v1/spaces/{space_id}/members                    # M11 空间成员列表
 
-# 公开分享（现有 + 增强）
-POST   /api/v1/nodes/{node_type}/{node_id}/share-links      # 已实现；扩展 expiresAt/password?/maxDownloads?
+# 公开分享（M6 首期 + M11 增强）
+POST   /api/v1/nodes/{node_type}/{node_id}/share-links      # 已实现：expiresAt/password/maxDownloads/maxViews/pinnedVersionId
 GET    /api/v1/nodes/{node_type}/{node_id}/share-links      # 已实现
 DELETE /api/v1/share-links/{link_id}                        # 已实现
-GET    /api/v1/public/shares/{token}                        # 已实现：元数据
+GET    /api/v1/public/shares/{token}                        # 已实现：元数据（计入访问次数）
+POST   /api/v1/public/shares/{token}/unlock                 # M11：密码解锁 → 短期访问会话
 GET    /api/v1/public/shares/{token}/entries?parentId=      # 已实现：目录条目（单层）
 GET    /api/v1/public/shares/{token}/content                # 已实现：文件分享内容
 GET    /api/v1/public/shares/{token}/entries/{file_id}/content  # 已实现：共享文件夹内文件内容
-GET    /api/v1/public/shares/{token}/download               # 规划：统一文件/目录下载（path/entry/format）
-HEAD   /api/v1/public/shares/{token}/download               # 规划：HEAD 语义
-GET    /api/v1/public/shares/{token}/manifest               # 规划：递归清单/aria2 输入（可选）
+GET    /api/v1/public/shares/{token}/download               # 已实现：统一文件/目录下载（path/entry/format）
+HEAD   /api/v1/public/shares/{token}/download               # 已实现：下载头语义
+GET    /api/v1/public/shares/{token}/manifest?format=json|aria2  # M11：递归清单/aria2 输入
 
 # WebDAV 网关（首期已实现，独立服务）
 OPTIONS/PROPFIND/GET/HEAD/PUT/DELETE/MKCOL/MOVE/COPY/PROPPATCH/LOCK/UNLOCK
@@ -290,19 +294,40 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 
 ## 7. 7.1-7.6 共享/发现方向的设计衔接
 
-| 规划项 | 设计要点 | 依赖 |
+| 规划项 | 设计要点 | 当前状态 |
 | --- | --- | --- |
-| 7.1 公开分享增强 | 密码保护（哈希+解锁会话/令牌）、访问/下载次数限制、固定版本分享、访问统计分析/管理页、水印（下载/预览可选）、二维码/自定义别名（可选）；全部基于现有 `share_link` 扩展并写审计 | 分享基础、版本（固定版本） |
-| 7.2 内部共享完善 | `/shares` received/outgoing、授权列表/成员管理 API、共享边界面包屑、权限 UI、通知 | 现有 grant/space role、用户搜索最小 API |
-| 7.3 文件请求/投递链接 | `file_request` 模型、`/r/{token}` 匿名提交页、受限上传会话/配额/审计/防滥用、可选审核（**首期已实现公开单文件提交与限制/撤销/审计；管理 UI、可选审核与匿名并发限流增强待续**） | 上传状态机、配额、限流 |
-| 7.4 搜索 | 后端名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 trigram/全文/OCR 独立评估；Web 全局搜索框与 `/search` 页面（**首期已实现 `/api/v1/search` 元数据搜索 + `/search` 页面；trigram/全文索引待数据量证明后启用**） | 元数据、索引/迁移 |
-| 7.5 WebDAV + CLI | WebDAV 网关（本文件第 6 节）+ Web `/settings/webdav` 引导；Rust CLI 复用 API/Token/OpenAPI，支持上传/下载/续传/目录/回收站/版本/分享/同步基础 | 本文件、API 稳定、upload-core |
-| 7.6 活动与通知 | 活动时间线（文件/共享/配额/版本事件）、Webhook（签名/重试/死信/事件类型）、站内通知/邮件/IM（可插拔）；按权限过滤（**首期已实现 `/api/v1/activity` + `/activity` 基于审计日志按租户/空间过滤；Webhook 端点 CRUD/投递查询/HMAC-SHA256 签名/任务重试与死信/scan 队列；站内通知/邮件/IM 待续**） | 审计/同步/任务系统 |
+| 7.1 公开分享增强 | 密码保护（Argon2 哈希 + 短期解锁会话）、访问/下载次数限制、固定版本分享（版本删除/清理保护）、访问计数/最近访问/审计、管理页统计、递归 manifest/aria2；水印/二维码/自定义别名后续 | M11 首期实现；水印/二维码后续 |
+| 7.2 内部共享完善 | `/shares` received/outgoing 权限调整/撤销、节点授权写入 UI（从文件详情发起）、目录用户/团队查找、团队空间成员列表/添加/调整/移除、授权边界路径、`access_changed` 审计 | M6 首期 + M11 首期实现 |
+| 7.3 文件请求/投递链接 | `file_request` 模型、`/r/{token}` 匿名提交页、受限上传会话/配额/审计/防滥用、可选审核 | 首期已实现公开单文件提交与限制/撤销/审计；管理 UI、可选审核与匿名并发限流增强待续 |
+| 7.4 搜索 | 后端名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 trigram/全文/OCR 独立评估；Web `/search` 页面 | 首期已实现元数据搜索；trigram/全文索引待数据量证明后启用 |
+| 7.5 WebDAV + CLI | WebDAV 网关（第 6 节）+ Web `/settings/webdav` 引导；Rust CLI 复用 API/Token/OpenAPI | 首期已实现；PROPPATCH/跨空间 MOVE/COPY/>5 GiB PUT/桌面手工验收待后续 |
+| 7.6 活动与通知 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内通知/邮件/IM（可插拔）、权限过滤 | 活动与 Webhook 首期已实现；通知渠道/管理 UI 待后续 |
 
-## 8. 待确认/实现前检查
+## 8. M11 分享安全与授权管理首期契约（设计）
 
-1. WebDAV Token scope 命名（复用 `spaces:*` 还是新增 `webdav:*`）与 Basic 用户名规则（固定任意/邮箱/用户名）。
-2. 公开文件夹归档默认格式（推荐 zip）与大小/条目上限、是否首期提供 aria2 manifest。
-3. WebDAV 文件夹 COPY 行为（同步小目录/异步 job/暂不支持）与 LOCK 共享锁范围。
-4. `/shares` 页面用户/团队查找是否需要最小用户搜索 API（当前无目录查询 API）。
-5. 公开分享 7.1 密码保护/水印/固定版本的首期范围与默认策略。
+### 8.1 公开分享安全
+
+- **扩展字段**（`share_link`）：`password_hash`、`max_downloads`、`download_count`、`max_views`、`view_count`、`pinned_version_id`（可空外键 `file_version(id) ON DELETE SET NULL`）。
+- **密码解锁**：`POST /api/v1/public/shares/{token}/unlock { "password": "..." }`；校验 Argon2id 哈希后创建 `share_access_session`（仅存会话 token 的 SHA-256，默认 30 分钟有效，随链接撤销/密码变更清除），响应 `{ accessToken, expiresAt }` 并设置 `Set-Cookie: cf_share_access=<token>; Path=/api/v1/public/shares/{token}; HttpOnly; SameSite=Lax`；非浏览器客户端可使用 `X-Share-Access` 头。密码错误 401 `invalid_share_password`，分享不存在/失效 404。
+- **访问控制顺序**：能力 token 存在且未撤销/未过期 -> 节点仍活跃且不在回收站 -> 若设置密码则校验访问会话 -> 校验次数上限 -> 分支返回。次数耗尽与无效链接统一 404。
+- **计数**：`GET /api/v1/public/shares/{token}` 成功读取元数据计一次访问（`view_count`）；文件内容/目录归档/子项下载请求开始时计一次下载（`download_count`）；`last_accessed_at` 更新；计数以单条 `UPDATE ... WHERE max IS NULL OR count < max RETURNING` 原子校验，避免并发超发。
+- **固定版本**：仅文件分享可设 `pinnedVersionId`，创建时校验版本属于该文件；公开元数据/内容按固定版本大小/类型/blob 返回；`version::delete_version_tx` 与 `prune_versions` 排除被活跃分享固定的版本（手工删除返回 409 conflict）；文件永久删除/回收站清空后分享自然失效（外键 SET NULL，不阻断文件生命周期）。
+- **访问统计/管理页**：`GET /api/v1/shares/public-links` 返回 `passwordProtected/downloadCount/maxDownloads/viewCount/maxViews/lastAccessedAt/pinnedVersionId/pinnedVersionNo`；列表不返回明文 token/密码。
+- **清单**：`GET /api/v1/public/shares/{token}/manifest?format=json|aria2` 仅文件夹分享；JSON 返回递归条目（路径/大小/类型/更新时间/下载 URL）；aria2 返回 `url` + `out=<relativePath>` 行；受条目/字节上限、密码访问会话与限流约束；不读取对象内容。
+
+### 8.2 内部共享与成员管理
+
+- **目录查找**：`GET /api/v1/directory/users?q=&limit=` 返回当前租户活跃用户（id/displayName/email，去重、`q` 匹配显示名/邮箱，limit 1–50 默认 20）；`GET /api/v1/directory/teams?q=&limit=` 仅返回当前用户所属团队（id/name/role）。均需登录 + `spaces:read`。
+- **空间成员**：`GET /api/v1/spaces/{space_id}/members` 返回成员用户（id/displayName/email/role/createdAt），需空间成员身份；写入继续复用 `PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}` 的 owner/admin 与最后 owner 保护。
+- **Web 管理入口**：
+  - `/shares?tab=outgoing`：节点授权表支持调整权限（viewer/editor/admin）与撤销；“添加节点授权”表单通过目录查找选择用户/团队并指定权限，输入节点方式由文件详情共享对话框承担。
+  - 文件详情/分享对话框：内部授权区（admin+ 可见）列出/添加/调整/移除节点授权（已有 `GET/PUT/DELETE /api/v1/grants`）。
+  - 团队空间成员区：选择当前用户可管理的团队空间，列出成员并通过目录查找添加/调整/移除；至少保留一个 owner 的冲突以表单错误提示。
+- 所有授权/成员写操作继续调用既有领域函数，发送 `access_changed` 并写审计（`grant.set/removed`、`space.member_set/removed`），不新增绕过路径。
+
+## 9. 待确认/后续检查
+
+1. 公开分享水印/二维码、访问分析图表与自定义别名的后续优先级。
+2. WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY 与 >5 GiB 分片 PUT 的排期。
+3. `/shares` 是否扩展为完整用户/团队创建与管理后台（当前仅最少目录查找与授权/成员管理）。
+4. 文件请求审核流程、隔离目录与更强匿名限流策略。

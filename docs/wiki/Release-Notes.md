@@ -1,6 +1,16 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.1.0`（文档架构基线 v0.8）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 共享/文件版本/WebDAV/CLI 首期已落地，其余增强与异步复制清理等按 [项目详细规划](../project-planning.md) 推进。
+当前版本：`0.1.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 已实现并冻结在 v0.9 文档基线，M11 共享安全与授权管理首期正在推进，后续计划见 [项目详细规划](../project-planning.md)。
+
+## 0.2 v0.9 文档与接口契约加固（2026-12-26）
+
+- 架构文档升级到 v0.9：新增“实现收敛、接口加固与下一阶段边界”章节（已实现能力矩阵、进程/队列拓扑、接口契约约定、数据与事务完整性、Web 交互加固、下一大进程边界），并修正共享/WebDAV/文件版本/异步清理章节中过期的“规划”状态。
+- 新增 [API 契约与接口规范](../api-contract.md)：统一认证/scope、错误码、分页/排序、202 异步 job/batch 状态机、能力 Token 404 语义、密码解锁、Webhook 签名、SSE、端点目录与契约变更流程；OpenAPI 与 `web/src/api/schema.d.ts` 仍为字段级唯一真相。
+- 决策记录新增 C1-C7（队列隔离、删除引用完整性、契约单一来源、文档/Wiki 入口、Web 体验、M11 范围、安全审计边界）；设计与工程标准升级 v0.9（WebDAV 已实现、队列拓扑、API 契约/安全/文档标准、布局健壮性）。
+- 文档体系重构：`docs/INDEX.md`、`docs/wiki/Home.md`、项目规划、路线图、API 指南、共享/用户/管理员/开发/快速开始/运维/FAQ/发布说明统一到 v0.9 基线与 M11 状态；根目录与 `docs/` 不保留 `README.md`。
+- 接口定义与质量门禁：所有 API 端点统一登记在 `openapi/openapi.json`、`crates/cloudfile/src/openapi.rs` 与契约测试；后续 M11 新端点必须同步生成 OpenAPI/Web schema 并更新 API 契约文档。
+
+## 0.1 v0.8 首批实现进展（已完成首期）
 
 ## 0.1 v0.8 首批实现进展（进行中）
 
@@ -17,7 +27,7 @@
 - 已实现 M10 首期：迁移 `0012_file_requests_search_activity_webhooks.sql`；文件请求管理 API（`POST/GET /api/v1/spaces/{id}/file-requests`、`GET/DELETE /api/v1/file-requests/{id}`）、公开 API（`GET /api/v1/public/file-requests/{token}`、创建/提交上传会话）与 Web `/r/{token}` 提交页（token 哈希、过期/撤销、maxFiles/maxTotalBytes/maxFileBytes/允许类型、配额与审计、单文件代理上传）；搜索 `GET /api/v1/search`（名称/空间/类型/所有者/时间/大小过滤，成员空间可见性）与 Web `/search` 页面；活动时间线 `GET /api/v1/activity`（基于审计日志按租户/空间过滤）与 Web `/activity`；Webhook `GET/POST /api/v1/webhooks`、删除、投递查询（平台管理员）、HMAC-SHA256 签名、任务队列 `webhook.deliver`（`scan` 队列、重试/死信）与审计事件自动分发；Compose 新增 `worker-scan`；新增 `m10_features` 集成测试（公开文件请求限制/上传/撤销/审计、搜索过滤/隔离、活动权限、Webhook 签名投递）与 Web 测试（全局搜索/活动/公开文件请求页），Web Vitest 44 通过。
 - Web 界面细节修复：文件页新增“当前位于”位置显示与可编辑路径输入（`GET /api/v1/spaces/{id}/folders/resolve?path=` 支持 `/a/c/dd` 快速跳转与 `/` 返回根目录）；目录读取不再因路径查询失败而整体报错；详情抽屉按内容类型/扩展名显示友好类型（视频/音乐/PPT/Word/Excel/PDF/图片/压缩包/文本/目录等）、父目录显示为 `/` 或 `/a/c/b`、节点 ID 按类型显示“文件 ID/目录 ID”；管理后台配额输入支持字节/KB/MB/GB 单位并自动选择合适单位，配额使用率超过 100% 时如实显示（如 200%）且进度条封顶；Web Vitest 48 通过。
 - Web 体验与回收站修复（二轮）：长文件名在列表/网格/详情/搜索页省略与换行约束不再溢出；文件页将原空间面包屑与“当前位于/路径跳转”合并为单一位置栏（面包屑可点击、编辑路径切换输入，支持 `/` 返回根目录）；登录页简化为居中卡片，仅保留品牌、登录方式与“控制面/对象存储”紧凑状态提醒；搜索结果显示区分文件类型图标与类型列，支持点击名称/“详情”进入所在目录并打开文件详情抽屉；修复回收站永久删除含上传文件的文件夹因 `upload_session_parent_same_space` 外键 500 的问题（清理前终止/解绑对应上传会话、释放预留配额并入队清理）；移动端侧边栏使用 `100dvh` 与安全区 padding，Android Chrome 地址栏变化时退出登录与底部账户区完整可见。
-- 仍待后续：公开分享增强（密码/次数/固定版本/水印/manifest）、内部共享成员/授权管理 UI 增强、文件请求更强匿名限流/审核、搜索全文/trigram 索引、Webhook 管理 UI/更丰富事件与通知渠道、Rust CLI 直传/集成测试与 SDK/桌面端。
+- 首期已完成；仍待后续：公开分享水印/二维码与访问分析图表、内部共享更完整用户/团队后台、文件请求管理 UI/审核与更强匿名限流、搜索全文/trigram 索引、Webhook 管理 UI/通知渠道、Rust CLI 直传/集成测试与 SDK/桌面端。
 
 ## 0. v0.8 设计与文档基线（2026-12-25）
 
@@ -82,6 +92,11 @@
 | 0006 | `0006_sync_changes.sql` | 同步状态/变更日志 |
 | 0007 | `0007_trash.sql` | 回收站批次/删除者/索引 |
 | 0008 | `0008_share_links.sql` | 公开分享链接 |
+| 0009 | `0009_file_versions.sql` | 文件多版本与当前版本指针 |
+| 0010 | `0010_dav_locks.sql` | WebDAV 持久化锁 |
+| 0011 | `0011_async_copy_trash.sql` | 异步复制 job 与回收站批量 |
+| 0012 | `0012_file_requests_search_activity_webhooks.sql` | 文件请求、搜索索引、Webhook 与投递 |
+| 0013 | `0013_share_security_authorization.sql` | M11 分享密码/次数/固定版本/访问会话与授权查询索引 |
 
 迁移启动时自动幂等执行；升级前请备份数据库与对象存储。
 
@@ -96,16 +111,23 @@
 
 ## 5. 当前未实现/后续路线（摘要）
 
-1. 文件版本（`file_version`、新版本上传/历史下载/恢复/清理与 Web UI）
-2. 回收站“清空全部”与批量操作；文件夹复制/跨空间移动、冲突策略完善
-3. 协作 UI（空间成员/授权管理）、分享增强（可选密码/管理页）
-4. 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、WebDAV
-5. OpenAPI SDK、Tauri 2 桌面端、移动端 PWA、`upload-core` IndexedDB（Rust CLI 首期已实现，直传/自动化集成测试待补）
-6. Playwright E2E、OTel、多实例共享限流、`cargo nextest`/`cargo deny`、告警/仪表盘自动化
+1. 公开分享水印/二维码、访问分析图表；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道
+2. 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重
+3. 搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收
+4. Web 批量选择/批量操作、TanStack Virtual、IndexedDB 续传持久化、管理员任务重放/审计检索 UI
+5. OpenAPI SDK、Tauri 2 桌面端、移动端 PWA（Rust CLI 首期已实现，直传/自动化集成测试待补）
+6. Playwright E2E（暂缓）、OTel、多实例共享限流、`cargo nextest`/`cargo deny`、告警/仪表盘自动化
 
 详细任务拆分见 [项目详细规划](../project-planning.md)。
 
 ## 6. 验证记录
+
+### 2026-12-26 当前验证基线
+- [x] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`（通过；v0.9 文档提交前）
+- [x] 定向 Rust 回归：`async_jobs`（含文件夹 purge 解绑上传会话回归）、`worker`、`m10_features` 通过
+- [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：48 passed，2 个测试文件）
+- [x] 开发栈真实 HTTP 冒烟：搜索/活动/共享/回收站/能力探测/目录路径解析/上传/版本 200；文件夹异步复制成功；回收站含上传文件文件夹批量永久删除 `succeeded`（4/4，释放 11 字节）
+- [ ] 全量 `cargo test --workspace --all-targets`（需 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`；低资源主机建议 CI 或阶段末后台执行）
 
 ### 2026-12-25 全量验证结果
 - [x] `cargo fmt --all -- --check`（通过）

@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.8 已确认范围规划（基于 `stage11-collab` 实现基线与 v0.8 设计决策） |
-| 日期 | 2026-12-25 |
-| 当前实现基线 | `main` / `5e0123c`（标签 `stage11-collab`；文档与全量测试提交随后已推送 `02694ef`） |
-| 相关文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
+| 文档状态 | v0.9 当前状态与后续规划（v0.8 首批 M6-M10 已实现收敛；M11 共享安全与授权管理推进中） |
+| 日期 | 2026-12-26 |
+| 当前实现基线 | `main`（v0.9 文档基线；v0.8 首批实现提交 `ec9fa11` 及后续 M11 提交，见 `git log`） |
+| 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
 ## 1. 项目定位与目标
@@ -42,25 +42,18 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 
 ```text
 浏览器 / CLI / 后续桌面端
-          │
+          │  同源 HTTPS（/api、/healthz、/readyz、/metrics 内网）
           ▼
   反向代理 TLS (Caddy/Nginx/云 LB)
-          │
-          ▼
-  web (生产 Nginx 静态 + /api 反代; 开发 Vite web-dev)
-          │
-          ▼
-  api (Rust/Axum)
-    ├── 认证/会话/API Token/OIDC/应急模式
-    ├── 空间/团队/空间成员/节点授权
-    ├── 元数据/目录/上传/下载/预览/配额/回收站/分享/复制
-    ├── 同步快照/增量/SSE
-    ├── Prometheus /metrics、x-request-id、限流/并发保护
-    ├── PostgreSQL（状态、任务、同步、配额、预览、回收站、分享）
-    └── S3 兼容对象存储（blob、预览单对象/pack）
-          │
-          ├── cloudfile worker（生命周期清理、配额对账、同步维护、回收站过期清理）
-          └── cloudfile-preview worker（图片预览生成/清理/pack 封口/GC）
+          ├── /api、/healthz、/readyz → api (Rust/Axum：认证/空间/元数据/上传/下载/预览/配额/同步/分享/搜索/活动/Webhook/管理)
+          ├── /dav/ → cloudfile-dav（WebDAV 网关，独立二进制/容器，Token 认证/锁/协议）
+          └── 其他 → web 静态服务（SPA fallback；开发为 Vite web-dev）
+                    │  PostgreSQL（元数据/配额/审计/同步/任务/版本/回收站/分享）
+                    │  S3 兼容对象存储（不可变 blob、预览单对象/pack）
+                    ├── cleanup 队列 ← worker（上传/文件清理、回收站单条与批量、版本清理、sweep）
+                    ├── copy 队列    ← worker-copy（copy.tree 文件夹异步复制）
+                    ├── scan 队列    ← worker-scan（webhook.deliver 外部投递重试/死信）
+                    └── preview 队列 ← preview-worker（缩略图生成/pack/清理）
 ```
 
 ### 2.2 代码仓库结构
@@ -70,6 +63,7 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 | `crates/cloudfile` | API 服务、领域模块、数据库迁移、任务 Worker、OpenAPI 生成 |
 | `crates/cloudfile-storage` | S3 适配、流式上传/下载、预签名、校验、RustFS 兼容测试 |
 | `crates/cloudfile-preview` | 独立预览 Worker（图片解码缩放、WebP/JPEG、EXIF、pack 封口/清理） |
+| `crates/cloudfile-dav` | 独立 WebDAV 网关服务（Token 认证/锁/流式/复用领域库） |
 | `web/` | React + TypeScript strict + Vite + pnpm Web SPA |
 | `web/packages/upload-core` | 独立 workspace 包 `@cloudfile/upload-core`（无 React 依赖，CRC64NVME、分片/续传/直传/中转） |
 | `docker/dev`、`docker/prod` | 开发镜像与生产镜像/Nginx 配置 |
@@ -90,40 +84,41 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 | `0006_sync_changes.sql` | 空间同步状态与变更日志 |
 | `0007_trash.sql` | 回收站 `trash_batch`/`deleted_by` 与索引 |
 | `0008_share_links.sql` | 公开只读分享链接（哈希令牌、过期/撤销索引） |
+| `0009_file_versions.sql` | `file_version` 全版本表、当前版本指针、上传版本目标与 v1 回填 |
+| `0010_dav_locks.sql` | WebDAV 持久化锁 `dav_lock` |
+| `0011_async_copy_trash.sql` | `copy_job`/`folder.staging_job_id`、`trash_batch`/`trash_batch_item` |
+| `0012_file_requests_search_activity_webhooks.sql` | 文件请求/上传关联、Webhook 与投递、搜索索引 |
+| `0013_share_security_authorization.sql`（M11） | 分享密码/次数/固定版本/访问会话表，成员/目录查询索引 |
 
 ### 2.4 已实现 API 能力分组
 
-- 健康/系统：`/healthz`、`/readyz`、`/api/v1/system/info`、`/metrics`、`/api/v1/openapi.json`
-- 认证：认证配置、本地管理员登录/退出、当前用户、OIDC 登录/回调、API Token 列表/创建/撤销、应急模式状态/激活/解除
-- 空间与团队：空间列表/获取、团队创建、团队成员角色、团队空间创建、空间成员角色、节点授权设置/移除
-- 元数据：空间/目录条目、文件夹/文件创建、获取、重命名、移动、复制、删除（移入回收站）
-- 上传：创建会话、获取/取消、内容中转上传/预签名、分片上传/预签名、分片列表、完成提交
-- 下载：下载票证（直连/代理回退）、代理内容流（Range/416）
-- 预览：状态查询（支持 `retry=true`）、预览内容（单对象或 pack Range）
-- 同步：空间快照、增量变更（游标分页）、SSE 事件
-- 回收站：列表、恢复、永久删除
-- 分享：节点分享链接创建/列表/撤销；公开只读元数据/目录条目/文件内容
-- 管理：运维摘要、空间配额列表/查询/更新
+- 系统/认证：`/healthz`、`/readyz`、`/api/v1/system/info|capabilities`、`/metrics`、`/api/v1/openapi.json`；认证配置、本地管理员登录/退出、当前用户、OIDC 登录/回调、API Token、应急模式。
+- 空间/团队/目录/授权：空间列表/获取、团队创建/成员角色、团队空间创建、空间成员角色、节点授权设置/移除/列表；共享列表与授权边界路径；M11 目录查找、空间成员列表、节点授权管理 UI。
+- 元数据/回收站/版本/复制：文件夹/文件创建/获取/重命名/移动/复制/下载/删除（回收站）；目录路径解析 `folders/resolve`；文件夹异步复制 job（202/查询/取消）；回收站列表/批量 purge/restore/清空（batch 查询）；版本列表/恢复/下载/删除。
+- 上传/下载/预览/同步：上传会话、单次/分片中转与直传预签名、分片列表/完成/取消；下载票证/代理 Range；预览状态/内容；同步快照/增量游标/SSE。
+- 共享/公开能力：分享链接创建/列表/撤销/公开链接列表；公开 `GET /api/v1/public/shares/{token}`、entries/content/download（统一文件/zip/tar.gz，`entry`/`path`、`HEAD`）与 manifest/aria2；M11 密码解锁/访问会话、次数限制、固定版本、访问统计。
+- 发现/集成：`GET /api/v1/search`、`GET /api/v1/activity`、文件请求管理/公开提交（`/r/{token}`）、Webhook（`/api/v1/webhooks`，平台管理员）。
+- 管理：运维摘要、空间配额列表/查询/更新、应急模式；详见 [API 契约与接口规范](api-contract.md)。
 
 ### 2.5 Web 路由与功能
 
 | 路由 | 状态 | 说明 |
 | --- | --- | --- |
-| `/login` | 已实现 | 本地管理员/OIDC 登录、`?next=` 安全回跳、服务就绪状态 |
-| `/` | 已实现 | 匿名→`/login`，已登录→`/files` |
-| `/files` | 已实现 | 重定向到默认空间 |
-| `/files/space/{spaceId}` | 已实现 | 空间根目录 |
-| `/files/space/{spaceId}/folder/{folderId}` | 已实现 | 子目录 + 面包屑 + 刷新恢复 |
-| `/trash` | 已实现 | 回收站列表/恢复/永久删除确认 |
-| `/s/{token}` | 已实现 | 公开只读文件/文件夹分享页（无需登录） |
-| `/settings` | 已实现 | 账户、主题、API Token、上传偏好 |
-| `/admin` → `/admin/overview` | 已实现 | 平台管理员运维总览 |
-| `/admin/quota` | 已实现 | 空间配额搜索/查看/调整 |
-| `/admin/emergency` | 已实现 | 应急模式激活/解除 |
+| `/login` | 已实现 | 本地管理员/OIDC 登录、`?next=` 安全回跳、居中登录卡片与下方紧凑服务状态 |
+| `/`、`/files` | 已实现 | 匿名→`/login`；已登录→默认空间 |
+| `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}` | 已实现 | 空间/目录文件页；单一位置栏（可点击面包屑 + 编辑路径跳转）、长文件名省略、版本/复制/分享/回收站 |
+| `/trash` | 已实现 | 回收站列表/多选批量恢复/永久删除/清空 |
+| `/shares` | 已实现（M11 增强） | `?tab=received|outgoing|public`：共享空间/节点、授权调整/撤销、公开链接统计与管理；M11 增加新建节点授权与团队空间成员管理 |
+| `/search` | 已实现 | 全局元数据搜索；类型图标/类型列、点击文件进入所在目录并打开详情 |
+| `/activity` | 已实现 | 审计活动时间线 |
+| `/s/{token}` | 已实现（M11 增强） | 公开只读页（文件/文件夹、密码解锁、下载/归档/清单）；不读 Cookie 身份、不进入 SPA 壳 |
+| `/r/{token}` | 已实现 | 文件请求公开提交页（只写不可浏览，限额/类型/配额） |
+| `/settings`、`/settings/webdav` | 已实现 | 账户、主题、API Token、上传偏好；WebDAV 配置引导 |
+| `/admin/overview`、`/admin/quota`、`/admin/emergency` | 已实现 | 平台管理员运维总览/配额/应急模式 |
 | `/home` | 保留 | 未来工作台/概览 |
-| `/dav/...` | 已实现（首期） | WebDAV 独立协议入口（`cloudfile-dav`，首期实现；不落入 SPA） |
+| `/dav/...` | 已实现（首期） | WebDAV 独立协议入口（`cloudfile-dav`，不落 SPA） |
 
-Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本地搜索、排序、新建文件夹、上传抽屉（复用 `@cloudfile/upload-core`）、页面拖拽上传覆盖层、下载、图片缩略图与预览灯箱（上一张/下一张/键盘/Esc/重试）、重命名、移动目录选择器、复制对话框、文件详情抽屉、分享对话框、移入回收站确认、操作菜单、Toast、权限感知禁用态、移动端抽屉导航。
+Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合、本地搜索过滤/排序、新建文件夹、上传抽屉（`@cloudfile/upload-core`）、拖拽上传、下载、缩略图/预览灯箱、重命名/移动/文件与文件夹复制（异步进度）、详情抽屉（版本历史/共享/文件请求）、分享对话框（M11 增加密码/次数/固定版本）、回收站、操作菜单、Toast、权限感知、移动端抽屉导航与安全区适配。
 
 ### 2.6 主题与设计系统
 
@@ -146,16 +141,14 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 
 | 领域 | 未完成/边界 |
 | --- | --- |
-| 文件版本 | 尚无 `file_version` 表、新版本上传/历史下载/恢复/清理；当前覆盖内容需删除重建或另行扩展 |
-| 回收站完善 | 支持文件/文件夹子树恢复与永久删除、Worker 过期清理；尚无“清空全部回收站”批量入口/独立回收站配额报表 |
-| 协作 | 只有只读公开分享链接；尚无写分享、密码保护、跨租户共享、共享管理列表页；空间/节点授权仍主要通过 API 管理，无完整成员管理 UI |
-| 移动/复制 | 复制支持文件（同租户目标目录/空间，API 支持目标空间）；文件夹复制/异步大目录复制未实现；移动仅同空间 |
-| Web | 批量选择/批量操作、TanStack Virtual 虚拟滚动、RHF/Zod 表单体系、文件版本 UI、管理员任务/上传/用户/审计页面、IndexedDB 续传持久化尚未实现 |
-| 预览 | 仅静态图片（JPEG/PNG/WebP/GIF）；视频首帧、PDF 首页、Office 预览未实现；pack 为顺序拼接无压缩/索引头 |
-| 传输/内容 | 未知大小流式上传、字节级/tus 续传、内容安全扫描、BLAKE3 去重、Office 转换 Worker 未实现 |
-| 生态 | Rust CLI 首期已实现（目录/上传分片续传/下载续传/回收站/版本/分享/同步基础）；OpenAPI SDK 发布、Tauri 2 桌面端、移动端 PWA 未实现；WebDAV 网关首期已实现（PROPPATCH/跨空间 MOVE/COPY 等待后续） |
-| 可观测性/门禁 | OTel OTLP 导出、多实例共享限流、Playwright E2E、`cargo nextest`、`cargo deny`、告警规则自动化部署未完成 |
-| 生产 | 无内置反向代理/TLS 自动签发容器（由外部 Caddy/Nginx/云 LB 提供）；无 Kubernetes/Helm 清单；无云厂商 IaC |
+| 公开分享 | 水印/二维码、访问统计图表未实现；当前提供密码/访问与下载次数/固定版本/计数/最近访问/审计/manifest |
+| 文件请求/通知 | 文件请求管理 UI、可选审核/隔离目录与更强匿名限流待续；Webhook 仅 API，无管理 UI；站内/邮件/IM 通知渠道后续 |
+| 内容与传输 | 视频/PDF/Office 预览、未知大小流式上传、内容安全扫描、BLAKE3 去重未实现 |
+| Web | 批量选择/批量操作、TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计检索 UI、IndexedDB 续传持久化未实现 |
+| WebDAV/CLI | `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；CLI 直传快捷流程与容器自动化集成测试待补 |
+| 搜索/同步 | 搜索未启用 trigram/全文索引；同步同节点折叠/分区按指标推进 |
+| 生态/可观测性 | OpenAPI SDK 发布、Tauri 桌面端、PWA、OTel OTLP、多实例共享限流、`cargo nextest`/`cargo deny`、告警规则自动化未完成；Playwright E2E 暂缓 |
+| 生产 | 无内置 TLS 自动签发容器、Kubernetes/Helm、云厂商 IaC；由部署方外部代理提供 TLS |
 
 ## 3. 质量基线与验证方式
 
@@ -206,16 +199,16 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 
 | 优先项 | 内容 | 设计文档 |
 | --- | --- | --- |
-| 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path` 选择内部条目；`?download=1` 兼容 302；manifest/aria2 规划）；安全限流/审计；后续密码保护、次数限制、固定版本、管理页、水印等增强（**首期共享下载契约、内部共享列表/页面与边界路径已实现；增强待续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
-| 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试（**首期已实现：迁移/上传/列表/恢复/下载/删除/配额/清理/Web 版本 UI；空间级策略覆盖/固定标签待后续**） | [文件版本架构](file-versions-architecture.md) |
+| 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path`；`?download=1` 兼容 302）；安全限流/审计；**首期下载契约/内部共享列表已实现；M11 进行中：密码保护、访问/下载次数、固定版本、统计、manifest/aria2、目录查找与授权/成员管理 UI；水印/二维码后续** | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试（**首期已实现：迁移/上传/列表/恢复/下载/删除/配额/清理/Web 版本 UI；M11 分享固定版本保护；空间级策略覆盖/标签待后续**） | [文件版本架构](file-versions-architecture.md) |
 | 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI（**WebDAV 网关、capabilities、Web 引导、Compose/反代与 Rust CLI 首期已实现；PROPPATCH、跨空间 MOVE/COPY、>5 GiB 分片 PUT 与桌面客户端手工验收待后续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
-| 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标）（**首期已实现**） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 7.3 | 文件请求/投递链接（`/r/{token}` 匿名受限上传到指定目录，token 哈希/过期/限额/配额/审计/防滥用）（**首期已实现：管理 API、公开提交页、单文件代理上传、最大数量/总字节/单文件/类型限制、撤销、配额与审计；管理 UI、可选审核与更强匿名限流待续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
-| 7.4 | 后端搜索（名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 OCR/内容索引按需） | 本规划 + 实现前补充搜索 API 设计 |
-| 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤） | 本规划 + 实现前补充事件/通知 API 设计 |
+| 7.4 | 后端搜索（名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 trigram/全文/OCR 按需）（**首期已实现**） | [API 契约与接口规范](api-contract.md) |
+| 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤）（**活动/Webhook 首期已实现；通知渠道/管理 UI 待后续**） | [API 契约与接口规范](api-contract.md) |
 | 5 | E2E（Playwright 等）**暂不纳入**当前路线，按用户决定后续恢复排期 | — |
 
-> 实施顺序建议：先共享/公开下载契约（1-2/7.1/7.2 基础）与文件版本（3），随后 WebDAV 网关+Web 引导+CLI（4/7.5）与文件夹异步复制/回收站批量/清理高性能（6），再文件请求（7.3）、搜索（7.4）、活动/通知（7.6）。每项按 [设计与工程标准](design-standards.md) 与专项设计文档拆分迁移/API/任务/Web/测试。
+> 实施顺序：M6-M10 已完成首期；当前 M11 推进 7.1/7.2 分享安全与内部授权管理首期；之后按优先级推进 OTel/告警/CI 加固（不含 E2E）、媒体预览、内容服务与客户端生态。每项按 [设计与工程标准](design-standards.md) 与 [API 契约与接口规范](api-contract.md) 拆分迁移/API/任务/Web/测试。
 
 ### 4.2 阶段路线图
 
@@ -273,10 +266,11 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | M8 | WebDAV 网关 + `/settings/webdav` 引导 + Rust CLI（7.5） | 6-10 人日 | `cloudfile-dav` 服务/协议/锁/认证/反代/Web 引导（首期已实现）；CLI 待实施 |
 | M9 | 文件夹异步复制 + 回收站批量/清空 + 高性能清理（AJ1-AJ5） | 5-8 人日 | copy_job、批次清理、S3 批量/复制、队列/指标 |
 | M10 | 文件请求（7.3）+ 搜索（7.4）+ 活动/Webhook（7.6） | 5-9 人日 | `/r/{token}`、搜索 API/索引、活动/通知/Webhook |
-| M11 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
-| M12 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
-| M13 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
-| M14 | upload-core IndexedDB + Tauri 同步客户端评估/原型（13-U1/D1/D2） | 8-15 人日 | IndexedDB 续传、桌面端核心上传/下载/同步原型与评估 |
+| M11 | 共享安全与授权管理首期（7.1/7.2 增强） | 4-7 人日 | 分享密码/访问与下载次数/固定版本/统计/manifest+aria2；目录查找、节点授权与空间成员管理 UI + 测试 |
+| M12 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
+| M13 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
+| M14 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
+| M15 | upload-core IndexedDB + 客户端同步库评估/原型（13-U1/D1） | 8-15 人日 | IndexedDB 续传、桌面端核心上传/下载/同步原型与评估 |
 
 > 投入为工程估算而非承诺，需结合实际需求优先级、媒体依赖/镜像大小和部署环境调整。
 
@@ -339,7 +333,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 2. 文件版本保留策略默认值（保留最近 N 个版本/天数）与管理员可配置性。
 3. 回收站保留期默认 30 天是否按空间/租户可配置；管理员是否可查看/恢复其他成员回收站（当前按空间成员角色）。
 4. 复制/移动冲突策略默认值（自动重命名 vs 明确 409）；跨空间移动是否纳入下一迭代。
-5. 分享链接是否需要密码保护/访问次数限制/水印，以及分享管理页面信息架构。
+5. 公开分享已确认并实现首期密码保护/访问与下载次数/固定版本/统计/管理页；水印/二维码、访问分析图表与自定义别名仍待后续决定。
 6. 阶段 12 媒体工具链选型（视频/PDF/Office 转换依赖与镜像体积预算）及内容扫描对接的扫描器类型。
 7. 生产反向代理/TLS 交付边界：由部署方提供 Caddy/Nginx/云 LB，还是仓库额外提供可选代理 composeprofile。
 8. 多实例限流/SSE 是否引入共享组件（如 Redis），或保持单实例 + 网关限流。

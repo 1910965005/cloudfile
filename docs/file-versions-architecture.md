@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.8 设计基线（规划中，待实施） |
-| 日期 | 2026-12-25 |
-| 关联文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 文档状态 | v0.9 设计基线（首期已实现：版本表/上传/API/清理/Web 版本 UI；固定版本分享保护见 M11） |
+| 日期 | 2026-12-26 |
+| 关联文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 已确认原则 | 恢复旧版本生成新版本；首期所有保留版本均计入空间配额；默认保留最近 10 个版本/90 天，后续支持空间级覆盖与版本固定 |
 
 ## 1. 目标与范围

@@ -75,7 +75,9 @@ sudo docker compose -f compose.prod.yaml --env-file .env logs api | grep '<reque
 - 队列/角色：
   - 生命周期 Worker 默认消费 `cleanup` 队列：`upload.cleanup`、`file.cleanup`、`file.purge` 等；
   - 预览 Worker 消费 `preview` 队列：`preview.generate`、`preview.cleanup`、`preview.pack.seal`/`preview.pack.gc` 等；
-  - Worker 定时 sweep：过期上传清理、配额对账、同步日志 compaction/prune、回收站过期永久清理。
+  - 复制 Worker 消费 `copy` 队列：`copy.tree`（文件夹异步复制/失败清理）；
+  - 扫描/集成 Worker 消费 `scan` 队列：`webhook.deliver`（HMAC-SHA256 投递，最多 5 次重试/死信）；
+  - Worker 定时 sweep：过期上传清理、配额对账、同步日志 compaction/prune、回收站过期永久清理（只入队批量 purge）、版本保留清理（跳过被活跃分享固定的版本）、任务归档、WebDAV 过期锁清理。
 - 常见运维命令：
 
 ```bash
@@ -103,7 +105,7 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
   - 过期/取消会话由 Worker `upload.cleanup` 清理并释放配额；查看 dead task。
 - **下载失败**：
   - 检查文件 blob 状态（`blob.status` committed）、对象存储对象是否存在、代理超时/缓冲；Range 416 为请求范围不合法。
-  - 公开分享下载失败：确认链接未过期/撤销、文件仍在共享文件夹内且未入回收站/未删除。
+  - 公开分享下载失败：确认链接未过期/撤销、访问/下载次数未耗尽、需要密码时已解锁（Cookie `cf_share_access` 或 `X-Share-Access`）、固定版本仍存在（活跃固定会阻止删除/清理）、文件仍在共享文件夹内且未入回收站/未删除。
 - **预览失败/长时间不出图**：
   - 查看 `preview_asset.status/error` 与预览 Worker 日志；确认输入 <= 32 MiB / <= 64MP 且为支持的静态图片格式。
   - Worker 未运行或资源不足会显示 `pending/generating`；重启 Worker 后任务可重试；死信可修复后重放。
@@ -121,7 +123,8 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 
 - 撤销泄露链接：文件/文件夹详情 → 分享链接 → 撤销；或调用 `DELETE /api/v1/share-links/{id}`（需 editor+ 权限/浏览器或 Token scope）。
 - 直接让全部分享失效：当前无全局开关；可通过数据库更新 `share_link.revoked_at = now()`（先备份/评估），或停用对外入口；后续可加全局配置。
-- 公开访问为只读且不带用户 Cookie；公开下载计入下载类限流并写 `share_link.downloaded` 审计。若发现异常流量，检查入口访问日志、限流/封禁来源并撤销相关链接。
+- 公开访问为只读且不读取登录 Cookie（仅有独立的分享访问会话 Cookie `cf_share_access`）；公开解锁/下载计入限流，访问/下载计数与最近访问时间在 `share_link`，事件写审计（`share_link.downloaded` 等）。若发现异常流量/密码爆破，检查入口访问日志、限流/封禁来源、撤销链接；密码错误为 401 `invalid_share_password`，达到次数后统一 404。
+- 查看链接统计：`GET /api/v1/shares/public-links` 或 `/shares?tab=public`（`downloadCount/maxDownloads`、`viewCount/maxViews`、`passwordProtected`、`pinnedVersionId/pinnedVersionNo`、`lastAccessedAt`）；不返回明文 token/密码。`share_access_session` 过期行可定期清理（链接撤销/密码变更时同步删除）。
 - Token/密钥泄露：撤销 API Token（设置页）、轮换 OIDC client secret/S3 密钥/数据库密码，并检查审计与日志。
 
 ## 8.1 WebDAV 网关故障
@@ -151,10 +154,17 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 
 ## 8.3 搜索、活动与 Webhook 运维
 
-- 搜索：`GET /api/v1/search?q=...` 基于文件/文件夹名称的 `lower(name) LIKE` 与成员空间过滤；当前未启用 trigram/全文索引，数据量增大后再评估迁移与索引策略。`/search` Web 页面使用同一 API。
+- 搜索：`GET /api/v1/search?q=...` 基于文件/文件夹名称的 `lower(name) LIKE` 与成员空间过滤；当前未启用 trigram/全文索引，数据量增大后再评估迁移与索引策略。`/search` Web 页面使用同一 API，结果按类型显示图标/类型列并支持进入目录/打开文件详情。
 - 活动时间线：`GET /api/v1/activity` 直接读取 `audit_log` 并按租户/用户/可访问空间过滤；`webhook.created/deleted` 不出现在活动时间线。
 - Webhook：端点由平台管理员创建/删除，secret 仅创建时返回一次；`audit::record` 在同一事务写入 `webhook_delivery` 并入队 `webhook.deliver`（`scan` 队列，最大重试 5 次）。确认 `worker-scan` 运行（`CLOUDFILE_WORKER_QUEUES=scan`）；投递失败查看 `webhook_delivery.last_error/last_status_code/attempts/status`；`dead` 需修复目标或重建端点。接收方验签：取 `X-Cloudfile-Signature: sha256=<hex>` 与原始请求体用共享 secret 做 HMAC-SHA256 比对。
 - 文件请求：公开提交页 `/r/{token}`；token 哈希存 `file_request.token_hash`，撤销后公开 API 统一 404；`maxFiles/maxTotalBytes/maxFileBytes/allowed_content_types` 在创建会话与完成前都会校验；`file_request_upload` 关联上传会话，失败/超限会中止并清理会话；默认公开单文件上限 `CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES=104857600`。
+
+## 8.4 共享安全与授权管理（M11）
+
+- **目录/成员查询**：`GET /api/v1/directory/users?q=&limit=`（同租户活跃用户）、`GET /api/v1/directory/teams?q=&limit=`（当前用户所属团队）、`GET /api/v1/spaces/{space_id}/members`（空间成员）；均为只读且需登录 + `spaces:read`，不返回敏感凭据。
+- **授权/成员写入**：`PUT/DELETE /api/v1/grants/...` 与 `/api/v1/spaces/{space_id}/members/{user_id}`；失败排查 403（非 admin/owner 或调整 owner）、409（至少保留一个 owner）、404（跨租户/用户不存在）；成功发送 `access_changed` 并写审计 `grant.set/removed`、`space.member_set/removed`。
+- **固定版本保护**：手工删除被活跃分享固定的历史版本返回 409 `conflict`；Worker 清理自动跳过；如需删除先撤销链接或重新创建未固定分享。数据库核对：`SELECT id, node_type, node_id, pinned_version_id, revoked_at FROM share_link WHERE pinned_version_id IS NOT NULL AND revoked_at IS NULL;`。
+- **清单接口**：`GET /api/v1/public/shares/{token}/manifest?format=json|aria2` 仅文件夹分享，受条目/字节上限、密码访问会话与限流；只查元数据不读对象存储。
 
 ## 9. 备份与恢复演练
 

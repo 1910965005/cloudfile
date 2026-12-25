@@ -1,11 +1,11 @@
-# cloudfile 架构设计（v0.8）
+# cloudfile 架构设计（v0.9）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效规划基线 |
-| 架构版本 | v0.8 |
-| 日期 | 2026-12-25 |
-| 上一版本 | v0.7 |
+| 文档状态 | 当前有效架构基线（v0.8 首批能力实现收敛） |
+| 架构版本 | v0.9 |
+| 日期 | 2026-12-26 |
+| 上一版本 | v0.8 |
 | 关联文档 | [决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
@@ -20,6 +20,7 @@
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
 | v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
 | v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
+| v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程 |
 
 历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 
@@ -745,7 +746,7 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 
 ### 19.1 内部共享与公开分享分层
 
-- **内部共享**是租户内权限模型：复用空间成员角色（`space_member`）、团队角色与节点授权（`node_grant` user/team viewer/editor/admin），被授权节点作为共享边界；浏览继续复用 `/files/space/{spaceId}[/folder/{folderId}]` canonical 路径，面包屑在授权边界截断，不暴露无权祖先目录。共享管理总览页面为 `/shares`（`?tab=received|outgoing|public`），需补充 received/outgoing 列表、节点授权查询与用户查找等 API。
+- **内部共享**是租户内权限模型：复用空间成员角色（`space_member`）、团队角色与节点授权（`node_grant` user/team viewer/editor/admin），被授权节点作为共享边界；浏览继续复用 `/files/space/{spaceId}[/folder/{folderId}]` canonical 路径，面包屑在授权边界截断，不暴露无权祖先目录。共享管理总览页面为 `/shares`（`?tab=received|outgoing|public`），received/outgoing/public-links 列表、节点授权查询与授权边界路径 API 已实现；成员/授权写入管理 UI 与最小用户查找 API 列为下一阶段增强。
 - **公开分享**是匿名只读能力链接：`share_link` 仅保存高熵 token 的 SHA-256 哈希，支持过期/撤销/审计；页面 `/s/{token}` 为独立只读视图（无应用壳、不读取 Cookie 身份、noindex/no-referrer/no-store），API 命名空间 `/api/v1/public/shares/{token}/...`。
 - 不采用 `/share`（单数）或 `/public/share` 页面路径；未来文件请求/投递链接（7.3）使用独立能力路径 `/r/{token}`，与 `/s/{token}` 只读分享区分。
 
@@ -777,7 +778,7 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 - **暂不做通用 S3 网关，也不做 SFTP/FTP/SMB/NFS 网关**；如未来有明确需求单独立项评估（S3 接口需求优先考虑独立底层对象存储/独立实验网关，不与 cloudfile 主元数据混用）。
 - 路径规范：`/dav/spaces/{spaceId}/...` 与 `/dav/me/...`（当前 Token 所属用户个人空间别名）；`/dav/*` 不经 SPA fallback。
 - 认证：独立于浏览器 Cookie，使用 API Token/应用专用密码（Basic 或 Bearer，TLS 必须）；Token 复用现有哈希/过期/撤销/最后使用时间/scope 机制；WebDAV 写操作/认证失败/限流写审计或结构化日志，路径解析到稳定 ID 并复用权限/配额/同步/回收站/版本/审计逻辑。
-- 协议能力：OPTIONS/PROPFIND(Depth 0/1，限制 Infinity)/PROPPATCH/GET/HEAD(含 Range/条件请求)/PUT(新建/覆盖按版本策略)/MKCOL/DELETE(回收站)/MOVE/COPY(文件；文件夹复制依赖异步复制 job 或明确限制)/LOCK/UNLOCK(排他写锁跨实例持久化 `dav_lock`、超时/423)；配额不足 507、冲突 409、越界/无权 404/403、限流 429/503。
+- 协议能力：首期已实现 OPTIONS/PROPFIND(Depth 0/1/限流 Infinity)/GET/HEAD(含 Range/条件请求)/PUT(新建/覆盖按版本策略)/MKCOL/DELETE(回收站)/MOVE/COPY(文件与同步小目录，跨空间暂不支持)/LOCK/UNLOCK(排他/共享写锁持久化 `dav_lock`、超时/刷新/423、过期清理)；`PROPPATCH`/死属性留待后续；配额不足 507、冲突 409/412、越界/无权 404/403、限流 429。
 - 可观测：独立 `/healthz`/`/readyz`/`/metrics`（内网），WebDAV 请求/错误/锁/吞吐指标与日志；独立限流/并发/大小上限。
 
 ### 21.2 Web 界面配置引导
@@ -800,3 +801,71 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 - 已确认优先完善 **7.1-7.6**：7.1 公开分享增强（密码保护/次数限制/固定版本/分析/管理页/可选水印）、7.2 内部共享完善（`/shares`/授权管理 API/边缘面包屑/通知）、7.3 文件请求/投递链接（`/r/{token}`）、7.4 后端搜索、7.5 WebDAV 网关 + Web 配置引导 + Rust CLI、7.6 活动时间线与 Webhook/通知；与 1-6 已确认事项（共享路由与下载契约、文件版本、WebDAV-only、文件夹复制/回收站批量异步清理）合并排期实施。
 - **E2E（Playwright 等）暂不纳入当前路线**，按用户决定后续再恢复排期；质量门禁继续由 Rust 测试/契约/Web Vitest/容器冒烟承担。
 - 所有新功能设计、实现与评审遵循 [设计与工程标准](design-standards.md)（API/路由/数据库/迁移/任务/安全/前端/可观测性/测试/文档标准与检查清单）。
+
+
+## 24. v0.9 实现收敛、接口加固与下一阶段边界
+
+### 24.1 已实现能力矩阵（v0.8 首批）
+
+| 模块/能力 | 实现状态 | 关键边界 |
+| --- | --- | --- |
+| 共享下载与内部共享（M6） | 首期已实现 | `/s/{token}` 只读页 + `/s/{token}/download`（文件字节/zip/tar.gz；`entry`/`path` 互斥防越界；`?download=1` 302）；`/shares` received/outgoing/public；授权根面包屑边界 |
+| 文件多版本（M7） | 首期已实现 | `file_version` 全版本表；`targetFileId` 复用上传会话；恢复生成新版本；所有保留版本计入配额；默认 10 个/90 天由 Worker 清理；当前版本不可删除 |
+| WebDAV + `/settings/webdav` + Rust CLI（M8） | 首期已实现 | `cloudfile-dav` 独立服务、`/dav/`、`dav_lock`、Token Basic/Bearer（拒绝 Cookie）、流式 PUT/GET、版本覆盖、回收站删除、配额 507、限流 429、能力探测不造假；`cloudfile cli` REST CLI |
+| 异步清理/复制/回收站批量（M9） | 首期已实现 | `copy_job` staging 隐藏根 + 配额预占/结算/释放 + S3 CopyObject/DeleteObjects；`trash_batch` 异步 purge/restore/clear 逐项结果；过期 sweep 只入队；`worker-copy`/任务归档/指标 |
+| 文件请求/搜索/活动/Webhook（M10） | 首期已实现 | `/r/{token}` 公开单文件提交 + `file_request` 哈希 Token/限额/撤销/审计；`/api/v1/search` 成员空间元数据搜索 + `/search`；`/api/v1/activity` 审计时间线 + `/activity`；平台管理员 Webhook + HMAC-SHA256 + `scan` 队列重试/死信 |
+| Web 交互收敛（v0.9） | 已完成 | 单一位置栏（可点击面包屑 + 编辑路径解析 `/a/c/dd`）；友好类型/父目录/文件或目录 ID；配额 KB/MB/GB 选择与 >100% 真实百分比；长文件名省略；搜索类型图标/详情直达；居中简化登录页；移动端 `100dvh` 侧边栏 |
+| 下一大进程（规划） | 待开启 | 7.1 公开分享增强（密码/次数/固定版本/访问统计/管理页/水印/manifest）、7.2 内部共享授权管理 UI 与成员/用户查找、通知渠道扩展；其后评估阶段 12 媒体/PDF/Office 预览、全文/trigram 搜索与 WebDAV 后续增强 |
+
+### 24.2 进程与队列拓扑（实现态）
+
+```text
+web/SPA ──HTTP──> api (cloudfile api)
+                    │  PostgreSQL（元数据/配额/审计/同步/任务）
+                    │  S3/RustFS（不可变 blob）
+                    ├── cleanup 队列 ← worker（上传/文件清理、回收站批量、版本清理、sweep 调度）
+                    ├── copy 队列    ← worker-copy（copy.tree 文件夹复制）
+                    ├── scan 队列    ← worker-scan（webhook.deliver 等外部集成/扫描任务）
+                    └── preview 队列 ← preview-worker（缩略图生成/pack/清理）
+web/SPA ──/dav/──> cloudfile-dav（独立二进制/容器，复用领域库，Token 认证/锁/协议）
+CLI ─────────────> REST API（Bearer Token，不直连数据库/对象存储）
+```
+
+队列隔离使得长复制、外部 Webhook 重试、清理与预览解码互不阻塞；所有业务写路径仍在数据库事务内入队任务与写同步/审计，Worker 通过幂等键、租约与死信重试保证最终一致。
+
+### 24.3 接口契约统一约定（v0.9 加固）
+
+- **同步资源**：返回 `200/201/204`；列表使用稳定排序/游标或明确 `limit/offset`；错误统一 `{error:{code,message}}`；二进制流式接口不缓冲整对象。
+- **异步 job/batch**：创建返回 `202 Accepted` + 持久化 `id/status`；状态机 `pending -> running -> succeeded|failed|cancelled|partial|cleaning`；查询接口提供进度计数/错误/逐项结果；取消为尽力而为并在批次边界清理；失败/取消不遗留可见半成品或配额泄漏。
+- **能力 Token**：公开分享/文件请求 Token 仅存哈希与少量前缀，撤销/过期统一 `404`（不泄露存在性）；公开上传复用标准上传会话、配额与审计，不暴露目标目录/其他文件。
+- **搜索/活动**：首期搜索限定调用者成员空间并按名称/过滤条件查询元数据；活动直接来自追加式审计并按其可访问空间过滤；`webhook.created/deleted` 不进入活动时间线，管理性事件不可泄露给普通用户。
+- **Webhook**：平台管理员 tenant 级配置；事件匹配支持 `*`/精确 action/`类别.*`；事务内写 delivery 记录并入队；`X-Cloudfile-Signature: sha256=<HMAC-SHA256(secret, raw_body)>`；最多 5 次重试后标记死信；secret 仅创建时返回一次。
+- **WebDAV**：独立 `/dav` 命名空间不落 SPA；仅 API Token Basic/Bearer，永不读取 Cookie；走领域权限/配额/版本/回收站/同步/审计；`/readyz` 探测用于 capabilities 真实状态。
+- **OpenAPI/Web 契约**：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 必须与 Rust DTO/路由同步生成并提交；Web 仅通过 `web/src/api/` 或受控封装调用 API；文档与专项设计必须标注“已实现/规划中/待实施”。
+
+### 24.4 数据与事务完整性（关键加固）
+
+- **隐藏 staging**：`folder.staging_job_id` 非空的目录不参与普通列表/路径解析/节点创建；复制完成时在同一事务改名目标根、清空 staging 标记、写同步事件与审计、置 job 成功。
+- **配额**：复制创建时预占目标空间 `total_bytes`，每复制一个文件按批次结算为 used，失败/取消清理剩余 reserved 与已结算 used；`quota_ledger` 复用 reserve/settle/release（copy 的 upload_session_id 为 NULL）；配额对账覆盖版本 + 回收站 + `copy_job.quota_reserved_bytes`。
+- **删除引用完整性**：删除文件夹前终止/解绑引用该文件夹（或子树）的 `upload_session`，释放活跃预留并清理对象；修复 `upload_session_parent_same_space` `RESTRICT` 导致的永久删除 500；批量删除先删文件/节点元数据，再提交事务，事务外按 ≤1000 key 调用 S3 DeleteObjects，失败键回流 `file.cleanup`。
+- **审计到 Webhook**：`audit::record` 同事务写入 `webhook_delivery` 并入队 `webhook.deliver`；投递失败由任务队列指数退避，重试耗尽标记 dead，签名 secret 不出现在 DTO/日志。
+
+### 24.5 Web 架构与交互加固（v0.9）
+
+- **位置导航**：文件页单一位置栏融合“当前位于”面包屑（空间/`/`/各级目录可点击）与可切换的路径编辑输入；路径解析由后端 `GET /api/v1/spaces/{id}/folders/resolve?path=` 提供，拒绝 `.`/`..`/越界并非 API 重复实现路径逻辑。
+- **类型与标识展示**：统一 `describeEntryType` 按 MIME 优先、扩展名兜底展示（视频/音乐/PPT/Word/Excel/PDF/图片/压缩包/文本/目录）；详情区分“文件 ID/目录 ID”，父目录统一 `/a/c/b` 绝对路径样式；长名称在列表/网格/搜索省略、详情最多多行并不溢出。
+- **搜索直达**：搜索结果区分类型图标与类型列，点击文件/“详情”导航到所在目录并以 `?file={id}` 打开详情抽屉；文件夹点击进入目录。
+- **配额展示**：管理后台配额输入支持 B/KB/MB/GB 并自动选单位；使用率如实显示可超过 100%（如 200%），进度条宽度封顶 100% 并以危险色区分。
+- **登录与移动端**：登录页居中单卡片、去除营销介绍，仅保留登录方式与紧凑“控制面/对象存储”状态；移动端侧边栏使用 `100dvh`/`max-height`、安全区 padding 与独立滚动，Android Chrome 地址栏显示状态不影响底部退出登录控件。
+- **文档入口**：根目录/`docs` 不保留 `README.md`，项目说明位于 `docs/PROJECT.md`，文档索引位于 `docs/INDEX.md`，Wiki 导航位于 `docs/wiki/Home.md`。
+
+### 24.6 下一大进程建议（7.1/7.2 分享与授权增强）
+
+在进入阶段 12 媒体预览/全文搜索前，优先完成 v0.8 路线中的分享与内部授权收口：
+
+1. 公开分享增强（7.1）：密码保护（哈希验证/短期会话）、下载次数与访问次数限制、固定版本分享（与版本清理的引用保护）、访问统计与分享管理页、递归 manifest/aria2 清单、可选水印/二维码。
+2. 内部共享管理（7.2）：`/shares` 成员与节点授权写入 UI、最小用户/团队查找 API、授权调整/撤销批量操作、共享根通知/审计完善。
+3. 通知渠道扩展（7.6 后续）：在现有审计/Webhook 基础上增加站内通知/邮件/IM 适配器，保持可插拔与权限过滤。
+4. 搜索与 WebDAV 增强（按需）：数据量增长后启用 trigram/全文索引；WebDAV `PROPPATCH`、跨空间 MOVE/COPY、>5 GiB 分片上传与桌面客户端手工验收。
+
+详细拆分与验收更新见 [项目详细规划](project-planning.md) 与 [当前状态与任务规划](roadmap.md)。

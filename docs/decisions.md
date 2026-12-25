@@ -958,6 +958,18 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 ---
 
+## v0.9 实现收敛与接口契约加固决策（C1-C7）
+
+- **C1 队列隔离与异步语义**：长耗时/外部网络任务不得阻塞主 API；`copy`（worker-copy）、`scan`（worker-scan）、`preview`（preview-worker）、`cleanup`（主 worker）按队列隔离。文件夹复制、回收站批量等创建接口统一返回 202，状态通过查询端点或 SSE 提示获取；失败/取消在批次边界清理 staging、对象与配额，不留下可见半成品。
+- **C2 删除引用完整性**：永久删除文件夹前必须终止并解绑引用该文件夹/子树的活跃 `upload_session`（释放预留配额并入队清理对象），解决 `upload_session_parent_same_space` `ON DELETE RESTRICT` 导致的 500；批量清理先短事务删元数据，再在事务外按 ≤1000 key 调用 S3 `DeleteObjects`，失败键回流 `file.cleanup`。
+- **C3 接口契约单一来源**：OpenAPI 由 Rust DTO/utoipa 生成并提交，Web 类型只由契约生成；跨模块统一约定（认证/scope、错误码、分页、202 job/batch、能力 Token 404、SSE、Webhook 签名）记录在 `docs/api-contract.md`，端点目录与 [设计与工程标准](design-standards.md) 保持一致。
+- **C4 文档与 Wiki 入口**：根目录与 `docs/` 不保留 `README.md`（避免 GitHub 自动展示旧内容）；项目说明位于 `docs/PROJECT.md`、文档索引位于 `docs/INDEX.md`、Wiki 导航位于 `docs/wiki/Home.md`。所有规划/实现状态必须显式标注，Wiki 与主文档同步更新。
+- **C5 Web 体验与可访问性**：位置栏融合面包屑与路径输入（后端 `folders/resolve` 解析，不在前端复制路径算法）；长文件名在列表/网格/搜索省略、详情最多多行不溢出；搜索按类型图标/类型列并支持进入/详情直达；登录页仅保留居中登录卡片与紧凑服务状态；移动端侧边栏使用 `100dvh`、安全区 padding 与独立滚动，保证 Android Chrome 地址栏变化时底部退出登录可见。
+- **C6 下一大进程（M11，7.1/7.2 首期）**：在进入媒体预览/全文搜索前，先完成共享安全与授权管理增强——公开分享密码保护（Argon2 哈希 + 短时访问会话，Cookie 或 `X-Share-Access`）、访问/下载次数限制、固定文件版本（活跃分享固定时禁止删除/清理）、访问统计、递归 manifest/aria2；内部共享目录查找、节点授权写入 UI、团队空间成员列表/管理 UI。水印/二维码与预览扩展保持后续项，不虚假上线。
+- **C7 安全与审计边界**：分享密码/访问会话/令牌不落明文日志；能力 Token 的无效/过期/撤销/次数耗尽统一 404；公开响应禁止索引/缓存；新增公开/授权接口必须带限流、权限、审计与回归测试；敏感管理动作仍要求浏览器会话且写 `audit_log`。
+
+---
+
 ## 参考链接汇总
 
 - OpenCloud 身份与认证：

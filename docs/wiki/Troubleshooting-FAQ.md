@@ -25,6 +25,7 @@ sudo docker compose logs --tail=100 api web-dev
 ### Q4：数据库迁移/测试失败
 - 确认迁移序号递增且未修改历史迁移；SQLx 测试创建临时数据库，旧开发数据库会由 `cargo run`/API 启动时迁移。
 - SQLx 0.9 禁止动态 SQL 字符串（必须静态字面量）；改用静态 SQL + bind。
+- 分享密码/访问会话问题检查 `share_link.password_hash` 是否为空、`share_access_session` 是否过期/被撤销；重置链接密码或撤销链接会清除已有会话。
 - 需要重置开发数据（会清空全部数据卷，谨慎）：`make clean` 后 `make up`/`make api`。
 
 ## 2. 登录与认证
@@ -72,7 +73,8 @@ sudo docker compose logs --tail=100 api web-dev
 - 移动仅支持同空间；禁止移动文件夹到自身/子目录；目标同名返回冲突。
 - 回收站恢复：若原父文件夹仍在回收站或已永久删除，先恢复父文件夹；目标位置有同名活跃项目会冲突。
 - 复制：目标配额不足返回 409 `quota_exceeded`；同名冲突 409；源权限/目标编辑权限不足返回 403/404。
-- 文件夹复制当前未实现（API 仅文件复制）；Web 文件夹详情不显示复制按钮。
+- 文件夹复制为异步 job：目标冲突默认 409（可选用 `rename` 自动重命名），配额不足 409 `quota_exceeded`，取消/失败会清理 staging 根与配额；`worker-copy` 未运行会一直 `pending`。
+- 回收站永久删除含上传文件的文件夹曾因 `upload_session_parent_same_space` 外键返回 500，已在清理前终止/解绑相关上传会话并释放预留配额；确认 API/Worker 已更新到包含该修复的版本。
 
 ## 4. 回收站、分享链接
 
@@ -84,8 +86,11 @@ sudo docker compose logs --tail=100 api web-dev
 ### Q14：公开分享页面打不开/链接立即 404
 - 检查链接是否被撤销或过期（`expires_at`）；分享所属文件/文件夹是否已移入回收站/永久删除；父文件夹是否被删除。
 - 确认分享 token 完整（`/s/cfsh_...` 或 API `/api/v1/public/shares/{token}`）；公开 API 路径不能被反向代理误路由到 SPA。
-- 公开下载走下载类限流，超限返回 429；查看 API/代理日志与 `x-request-id`。
-- 分享链接明文只显示一次，丢失请撤销重建。
+- 设置了密码时先解锁（访问会话 30 分钟）；`401 invalid_share_password` 为密码错误；达到最大访问/下载次数、过期、撤销后统一返回 404。
+- 固定文件版本分享无法删除该版本（409）属预期；先撤销/解除固定。文件/文件夹永久删除后固定引用自动清空且分享失效。
+- 公开下载/解锁走分类限流，超限返回 429；查看 API/代理日志与 `x-request-id`。
+- 公开页面带 HTML 展示时 `?download=1` 应 302 到 `/s/{token}/download`；若直返 JSON/404 检查反代是否将 `/s/*/download` 落到 SPA。
+- 分享链接明文/密码只显示/设置一次，丢失请撤销重建。
 
 ## 5. 管理后台与运维
 
@@ -95,7 +100,7 @@ sudo docker compose logs --tail=100 api web-dev
 ### Q16：配额调整失败/页面没有空间列表
 - 确认使用的是管理员范围 Token/Cookie；`GET /api/v1/admin/spaces` 支持 `q/limit/offset`，列表只显示当前分页结果（默认最多 100/页面）。
 - 配额必须是 >=0 的安全整数（字节）；改小不会立即中断在途上传，但阻止后续新上传/复制。
-- 生产升级后确认已应用 0006/0007/0008 等迁移（API 启动日志“database migrations are up to date”）。
+- 生产升级后确认已应用全部迁移（0001–0013，API 启动日志“database migrations are up to date”）；配额使用率可超过 100%，页面按真实值显示。
 
 ### Q17：`/metrics` 经域名返回 404
 - 设计如此：Web Nginx 对 `/metrics` 默认返回 404，仅内网抓取 API `http://api:8080/metrics`（或容器内 `curl http://127.0.0.1:8080/metrics`）。不要把指标端点裸露公网。
@@ -122,11 +127,13 @@ sudo docker compose logs --tail=100 api web-dev
 ## 7. 已知限制（不是故障）
 
 - 视频/PDF/Office 预览未实现；仅支持静态图片。
-- 文件版本、文件夹复制、回收站“清空全部”、批量选择/批量操作未实现。
-- 分享仅只读、无密码保护；跨租户共享未开放。
+- Web 尚无批量选择/批量操作（回收站除外）、TanStack Virtual、RHF/Zod、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；文件版本/文件夹复制/回收站清空已实现首期。
+- 公开分享仅只读，已支持密码/访问与下载次数/固定版本/统计/manifest；水印/二维码/访问分析图表未实现；跨租户内部共享未开放。
+- 文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道未实现；搜索为 metadata `LIKE`，未启用 trigram/全文索引。
+- WebDAV 不支持 `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT；桌面客户端手工验收待补。
 - 限流为 API 单进程内存实现；多实例需代理层共享限流。
-- 无内置支付/计费/套餐；无 S3/SFTP/FTP/SMB/NFS 网关；WebDAV 网关/`/settings/webdav` 与 Rust CLI 首期已实现；桌面端/SDK 发布待后续。
-- OTel 导出、Playwright E2E 未接入。
+- 无内置支付/计费/套餐；无 S3/SFTP/FTP/SMB/NFS 网关；桌面端/OpenAPI SDK 发布待后续。
+- OTel 导出、Playwright E2E 未接入（E2E 按用户决定暂缓）。
 
 ## 8. 获取更多帮助
 

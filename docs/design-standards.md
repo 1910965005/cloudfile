@@ -1,12 +1,12 @@
-# cloudfile 架构设计与工程标准指导（v0.8）
+# cloudfile 架构设计与工程标准指导（v0.9）
 
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 当前有效设计与工程标准 |
-| 日期 | 2026-12-25 |
-| 架构版本 | v0.8 |
+| 日期 | 2026-12-26 |
+| 架构版本 | v0.9 |
 | 适用范围 | API/领域模块、Worker、协议网关、Web 前端、数据库、部署运维、文档与评审 |
-| 相关文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[项目详细规划](project-planning.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md) |
+| 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[项目详细规划](project-planning.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md) |
 | 说明 | 本标准是后续功能设计、代码评审与验收的统一基线；与具体接口字段/表结构冲突时，以提交的 OpenAPI、迁移和已确认决策记录为准，并同步修正文档 |
 
 ## 1. 总体架构标准
@@ -19,7 +19,8 @@
 4. **模块化单体 + 隔离 Worker + 独立协议网关**：
    - `cloudfile`（API/领域库/迁移/任务 Worker）；
    - `cloudfile-preview`（隔离预览 Worker，禁止在 API 进程内解码不可信媒体）；
-   - `cloudfile-dav`（规划中的独立 WebDAV 网关服务，复用 `cloudfile` 领域库，不复用浏览器 Cookie）；
+   - `cloudfile-dav`（独立 WebDAV 网关服务，复用 `cloudfile` 领域库，不复用浏览器 Cookie）；
+   - 队列隔离：`cleanup`（主 worker）、`preview`（preview-worker）、`copy`（worker-copy）、`scan`（worker-scan），按任务性质路由，避免慢任务饿死主链路；
    - 未来协议网关按同一模式独立进程/容器，不把复杂协议塞入主 API。
 5. **同步事件写路径同事务**：业务状态变更与 `sync_change`/`pg_notify` 必须在同一数据库事务中完成；异步任务在业务事务中通过 idempotency key 入队。
 6. **删除与恢复语义统一**：HTTP 删除进入回收站（保留配额与对象直到永久删除/过期清理）；审计、同步、配额、预览清理缺一不可。
@@ -114,9 +115,10 @@ http/、协议网关协议层（WebDAV 等）
 5. **响应与请求体**
    - JSON 请求限制大小；流式内容（上传/下载/公开下载/WebDAV PUT/GET）不得整文件读入内存。
    - 内容响应设置正确 `Content-Type`、`Content-Length`（未知归档用 chunked）、`Content-Disposition`（UTF-8）、`X-Content-Type-Options: nosniff`、合适 `Cache-Control`/`ETag`。
-6. **契约流程**
+6. **契约流程与统一约定**
    - 修改 Rust DTO/utoipa → 生成 `openapi/openapi.json` → `web/src/api/schema.d.ts` 生成更新 → 契约漂移检查；禁止手改 `schema.d.ts`。
-   - API 变更需带数据库/单元/集成测试；跨模块新能力需文档/决策同步。
+   - API 变更需带数据库/单元/集成测试；跨模块新能力需文档/决策同步。统一细节见 [API 契约与接口规范](api-contract.md)：异步 job/batch 返回 202 + 持久化状态；能力 Token 无效/过期/撤销/次数耗尽统一 404；密码解锁错误用 401 `invalid_share_password`；列表必须有稳定排序与 limit 上限；SSE 只做唤醒提示。
+   - 新增路由/DTO 必须注册到 `crates/cloudfile/src/openapi.rs` 并加入契约测试；公开/授权端点必须有审计、限流、权限与越界回归测试。
 
 ## 4. 数据库与迁移标准
 
@@ -154,7 +156,7 @@ http/、协议网关协议层（WebDAV 等）
 
 ## 7. 安全、认证、审计标准
 
-1. 密码/令牌：密码 Argon2id；API Token/分享 token 高熵随机、数据库仅存哈希；响应/日志/URL 不泄露明文（分享链接创建响应仅一次性展示）。
+1. 密码/令牌：用户密码与分享密码均使用 Argon2id 哈希；API Token/分享 token 高熵随机、数据库仅存哈希；分享密码解锁会话 token 仅存哈希并短期有效（Cookie HttpOnly 或 `X-Share-Access`），随撤销/密码变更失效；响应/日志/URL 不泄露明文（分享链接创建响应仅一次性展示）。
 2. 会话：HttpOnly + SameSite Cookie；生产 `Secure`；OIDC 在 API 后端 PKCE 换 token；不把 OIDC token 存浏览器存储。
 3. 授权：所有领域接口统一权限 helper（空间角色/节点 grant/平台管理员/Token scope）；跨租户访问统一表现为 404 或 403；不向无权主体泄露元数据。
 4. 公开/网关：公开分享与 WebDAV 独立限流/审计，不走浏览器 Cookie；公开页面设置 no-store/referrer/noindex 防泄漏；WebDAV 必须 HTTPS 下使用应用密码/Basic。
@@ -173,6 +175,8 @@ http/、协议网关协议层（WebDAV 等）
 6. **安全**：渲染用户内容转义（React 默认）；不把 token/分享明文写 localStorage/日志；`/s/*` 独立布局不展示当前登录用户信息；API 错误 message 可读但不暴露内部堆栈。
 7. **WebDAV/连接引导**：设置页提供 `/settings/webdav` 配置引导，必须从实际 capability API 读取网关是否启用/挂载路径；未启用时明确说明，不显示假连接成功；展示端点、认证方式、客户端示例、Token 创建/撤销入口与安全提示。
 8. **测试**：核心交互组件测试覆盖成功/失败/权限/确认弹窗/键盘；类型检查/构建/测试通过；新增 API 变更先同步生成类型。
+9. **布局健壮性（v0.9）**：长文件名/路径必须有省略或换行约束，不得撑破列表/网格/详情/位置栏/共享与搜索表格；移动端侧边栏/抽屉使用 `100dvh`/安全区 padding 且底部账户区可滚动可见；公开只读页与 `/r/{token}` 不展示登录用户信息。
+10. **不重复实现后端语义**：路径解析、权限、配额、分享计数/密码校验均以后端为准，前端只做展示与错误映射。
 
 ## 9. 可观测性与部署运维标准
 
@@ -213,6 +217,7 @@ http/、协议网关协议层（WebDAV 等）
 | `docs/architecture.md` | 总体架构、模块/协议边界、版本记录 | 策略性架构变更（打 `arch-vX.Y` 标签） |
 | `docs/decisions.md` | 决策编号、结论、理由、备选 | 新决策/推翻旧决策时 |
 | `docs/design-standards.md` | 统一设计与工程标准（本文档） | 标准变化时 |
+| `docs/api-contract.md` | 跨模块接口约定、错误码、分页、异步契约与端点目录 | API 约定/端点变化时 |
 | 专项架构文档（共享/WebDAV、版本、异步复制清理、同步、Web 指南、部署优化） | 某领域详细设计/API/数据/验收 | 对应功能实施前/中 |
 | `docs/project-planning.md`、`docs/roadmap.md` | 当前基线、路线图、任务拆分/里程碑/风险 | 阶段结束/优先级变化 |
 | `docs/operations.md`、`docs/deployment.md`、`docs/wiki/*` | 运维/部署/用户与管理操作手册 | 功能/配置/部署变更同步 |

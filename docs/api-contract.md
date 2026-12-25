@@ -1,0 +1,155 @@
+# cloudfile API 契约与接口规范（v0.9）
+
+| 项目 | 内容 |
+| --- | --- |
+| 文档状态 | 当前有效接口契约规范（实现对齐 v0.9） |
+| 日期 | 2026-12-26 |
+| 架构版本 | v0.9 |
+| 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
+| 关联文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[API 指南（Wiki）](wiki/API-Guide.md) |
+
+本文档定义跨模块统一的接口约定、错误码与端点目录。字段级定义、请求/响应 schema 与示例以提交的 OpenAPI 3.1 文档为准；若本文档与 OpenAPI 不一致，应视为契约漂移并修正。
+
+## 1. 基础约定
+
+- Base URL：开发 `http://127.0.0.1:8080`，生产同源 `https://<domain>`；JSON API 前缀 `/api/v1`，公开能力 API 前缀 `/api/v1/public/...`。
+- 运行时契约：`GET /api/v1/openapi.json`；健康检查 `/healthz`、`/readyz`；指标 `/metrics`（仅内网）。
+- JSON 使用 camelCase；时间使用 RFC 3339 UTC；ID 使用 UUIDv7。请求与响应不包含明文密码、token 或存储密钥（创建接口一次性返回的 token/secret 除外）。
+- 响应头包含 `x-request-id`，用于日志与审计定位；流式/下载响应不整对象缓冲。
+
+## 2. 认证、授权与 scope
+
+| 调用方 | 凭据 | 适用接口 |
+| --- | --- | --- |
+| 浏览器会话 | HttpOnly `SameSite=Lax` Cookie（本地登录/OIDC） | Web SPA；API Token 管理、应急模式等敏感接口只接受会话 |
+| API Token | `Authorization: Bearer <token>` | CLI、脚本、WebDAV；按 scope 校验 |
+| 公开能力 Token | URL 路径中的 `token`（`cfsh_...` 分享 / `cfr_...` 文件请求） | `/api/v1/public/shares/{token}/...`、`/api/v1/public/file-requests/{token}/...` |
+| 分享密码访问会话（M11） | 解锁后 HttpOnly Cookie `cf_share_access` 或 `X-Share-Access: <accessToken>` | 需要密码的公开分享接口；仅访问对应分享 |
+
+授权规则：
+
+- 空间角色：`viewer < editor < admin < owner`；节点授权只允许 `viewer/editor/admin`，沿文件夹子树继承并取最大值。
+- 节点/空间写接口需要 `spaces:write`（若使用 API Token），读接口需要 `spaces:read`；缺少 scope 返回 `403 insufficient_scope`。
+- 平台管理接口路径为 `/api/v1/admin/...`，校验 `is_platform_admin` 并写审计。
+- 跨租户或无权资源统一返回 `404 not_found`（不暴露存在性）；明确权限不足可返回 `403 forbidden`。
+- 能力 Token 的无效/过期/撤销/节点删除/回收站/次数耗尽统一表现为 `404 not_found`（匿名访问不区分原因）。密码错误在解锁接口返回 `401 invalid_share_password`。
+
+## 3. 错误模型与状态码
+
+```json
+{ "error": { "code": "invalid_request", "message": "human-readable detail" } }
+```
+
+| HTTP | 稳定 code（示例） | 语义 |
+| --- | --- | --- |
+| 400 | `invalid_request`, `invalid_cursor` | 参数/格式错误、游标非法 |
+| 401 | `unauthenticated`, `invalid_credentials`, `invalid_share_password` | 未认证或密码错误 |
+| 403 | `forbidden`, `insufficient_scope` | 权限或 scope 不足 |
+| 404 | `not_found`, `preview_not_ready`, `preview_unavailable` | 不存在、隐藏越权、未就绪 |
+| 409 | `conflict`, `quota_exceeded` | 名称冲突、状态冲突、配额不足 |
+| 410 | `sync_reset_required` | 同步游标过期/换代，需重新快照 |
+| 413 | `invalid_request`（消息说明上限） | 超出大小/归档上限、超限时也使用 507/413 按端点定义 |
+| 416 | `invalid_request` | Range 不满足 |
+| 429 | `rate_limited` | 限流，带 `Retry-After` |
+| 503 | `server_busy`, `service_unavailable` | 并发槽耗尽/依赖不可用 |
+
+- 不向客户端泄露堆栈、SQL 或内部配置；内部错误统一 `internal_error` 并记录请求 ID。
+- 新端点必须声明成功与主要错误响应（`ErrorResponse`）并注册 OpenAPI。
+
+## 4. 分页、筛选与排序
+
+- 同步变更流：仅 opaque 游标 `v1:<generation>:<seq>`，禁止 offset；返回 `hasMore`；过期/换代 `410 sync_reset_required`。
+- 共享列表、管理列表、搜索、活动：使用 `limit` + `offset`，其中 `limit` 必须有默认值与最大值（1–200，默认 50；搜索/活动按端点定义）；排序稳定（时间倒序 + ID/名称兜底）。
+- 搜索筛选：`q`（必填）、`spaceId`、`kind=file|folder`、`ownerId`、`updatedAfter/Before`、`minSize/maxSize`；仅搜索调用者成员或被授权空间内的元数据。
+- 回收站批量：单批最多 200 条，逐项返回结果，不静默吞掉失败项。
+
+## 5. 异步 job / batch 契约（M9）
+
+- 创建型长任务返回 `202 Accepted`，响应包含持久化 `id/status`；状态机：`pending -> running -> succeeded | failed | cancelled | partial | cleaning`（具体枚举按资源 DTO）。
+- 查询端点返回进度计数、错误信息与逐项结果（若适用）；取消为尽力而为，在批次边界清理已创建节点/对象/配额。
+- 失败/取消不得留下可见半成品：文件夹复制使用 `staging_job_id` 隐藏根，完成时原子改名，失败/取消清理 staging 与配额预留。
+- 回调/客户端应通过查询端点或 SSE 同步通知获知进展，不依赖长连接等待。
+
+| 资源 | 创建 | 查询 | 取消 |
+| --- | --- | --- | --- |
+| 文件夹复制 | `POST /api/v1/folders/{folder_id}/copy` → 202 | `GET /api/v1/copy-jobs/{job_id}` | `POST /api/v1/copy-jobs/{job_id}/cancel` |
+| 回收站批量 | `POST /api/v1/trash/purge` / `restore`、`DELETE /api/v1/trash` → 202 | `GET /api/v1/trash/batches/{batch_id}` | 随批次边界取消/清空 |
+
+## 6. 能力 Token 与公开接口
+
+### 6.1 公开分享（M6 首期 + M11 增强）
+
+- 创建：`POST /api/v1/nodes/{node_type}/{node_id}/share-links`（需 editor+），请求可含 `expiresAt`、`password`、`maxDownloads`、`maxViews`、`pinnedVersionId`（仅文件分享）；响应一次性返回明文 `token` 与 `link`。
+- 列表/撤销：`GET /api/v1/nodes/{node_type}/{node_id}/share-links`、`DELETE /api/v1/share-links/{link_id}`、`GET /api/v1/shares/public-links`。
+- 公开读取：`GET /api/v1/public/shares/{token}`（元数据，计入访问次数）、`GET .../entries?parentId=`、`GET .../content`、`GET .../entries/{file_id}/content`、`GET .../download?entry=&path=&format=zip|tar.gz`、`HEAD .../download`、`GET .../manifest?format=json|aria2`。
+- 密码解锁（M11）：`POST /api/v1/public/shares/{token}/unlock { password }` → `{ accessToken, expiresAt }` 并设置 HttpOnly Cookie；解锁会话保存在 `share_access_session`（仅存哈希、短时有效、随链接撤销/密码变更清除）。
+- 计数限制：`maxViews` 在元数据访问时校验/递增；`maxDownloads` 在文件内容、下载票证/归档请求开始时校验/递增；达到上限后统一 `404 not_found`。
+- 固定版本：`pinnedVersionId` 必须属于文件分享节点；版本被活跃分享固定时禁止删除/自动清理（`409 conflict`），固定版本内容按该版本 blob/大小/类型返回。
+- 安全：token 仅存 SHA-256 哈希与前缀；公开响应 `Cache-Control: no-store`、`nosniff`、禁止索引/Referer；下载/解锁均受分类限流。
+
+### 6.2 文件请求（M10 首期）
+
+- 管理：`POST/GET /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`（editor+）。
+- 公开：`GET /api/v1/public/file-requests/{token}`、`POST .../uploads`、`PUT .../uploads/{upload_id}/content`；页面 `/r/{token}`，只能提交不能浏览，受数量/大小/类型/配额限制。
+
+## 7. 同步、活动与 Webhook
+
+- 同步：`GET /api/v1/spaces/{space_id}/sync/snapshot`、`GET /api/v1/spaces/{space_id}/changes?cursor=&limit=`、`GET /api/v1/sync/events`（SSE 提示仅含 `spaceId/seq/access_changed`，不含节点内容）。
+- 活动：`GET /api/v1/activity?limit=&offset=&action=&spaceId=`，基于 `audit_log`，按可访问空间/平台管理员过滤；管理类敏感事件不向普通用户透出。
+- Webhook（平台管理员）：`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`；事件匹配 `*`/精确 action/`类别.*`；投递头 `X-Cloudfile-Signature: sha256=<HMAC-SHA256(secret, raw_body)>`，`scan` 队列最多 5 次重试后死信；secret 仅创建时返回一次。
+
+## 8. 内部共享与目录（M6 首期 + M11 增强）
+
+- 共享总览：`GET /api/v1/shares/received|outgoing|public-links`（分页）；`GET /api/v1/grants/{node_type}/{node_id}`（admin+）。
+- 授权写入：`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`（空间 admin+；变更写 `access_changed` 与审计）。
+- 目录查找（M11）：`GET /api/v1/directory/users?q=&limit=`、`GET /api/v1/directory/teams?q=&limit=`，仅当前租户活跃用户/当前用户所属团队，返回最小字段（ID、显示名、邮箱/团队名）；需 `spaces:read`。
+- 空间成员（M11）：`GET /api/v1/spaces/{space_id}/members`（成员可见，返回用户 ID/显示名/邮箱/角色/加入时间）；写入复用 `PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`（owner/admin 权限边界、至少保留一个 owner）。
+- `/shares` 页面提供 outgoing 权限调整、节点授权对话框（文件详情创建/调整/移除）与团队空间成员管理；后端始终强制校验。
+
+## 9. 端点目录（实现态，按模块）
+
+### 9.1 系统/认证
+`GET /healthz`、`GET /readyz`、`GET /api/v1/system/info`、`GET /api/v1/system/capabilities`、
+`GET /api/v1/auth/config`、`POST /api/v1/auth/local/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`、
+`GET /api/v1/auth/oidc/{slug}/login`、`GET /api/v1/auth/oidc/{slug}/callback`、
+`GET/POST /api/v1/auth/api-tokens`、`DELETE /api/v1/auth/api-tokens/{token_id}`、
+`GET/POST/DELETE /api/v1/admin/emergency-mode`。
+
+### 9.2 空间、团队、目录与授权
+`GET /api/v1/spaces`、`GET /api/v1/spaces/{space_id}`、`POST /api/v1/teams`、`GET /api/v1/teams`（M11，可选）、
+`PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`、
+`GET /api/v1/spaces/{space_id}/members`（M11）、`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`、
+`GET /api/v1/directory/users` / `teams`（M11）、
+`GET/PUT/DELETE /api/v1/grants/{node_type}/{node_id}[/{grantee_type}/{grantee_id}]`、`GET /api/v1/shares/received|outgoing|public-links`。
+
+### 9.3 元数据、回收站、版本与复制
+`GET /api/v1/spaces/{space_id}/entries`、`POST /api/v1/spaces/{space_id}/folders`、`GET /api/v1/spaces/{space_id}/folders/resolve`、`POST /api/v1/spaces/{space_id}/files`、
+`GET/PATCH/DELETE /api/v1/folders/{folder_id}`、`GET /api/v1/folders/{folder_id}/entries`、`GET /api/v1/folders/{folder_id}/path`、`POST /api/v1/folders/{folder_id}/move`、`POST /api/v1/folders/{folder_id}/copy`、
+`GET/PATCH/DELETE /api/v1/files/{file_id}`、`POST /api/v1/files/{file_id}/move`、`POST /api/v1/files/{file_id}/copy`、
+`GET /api/v1/copy-jobs/{job_id}`、`POST /api/v1/copy-jobs/{job_id}/cancel`、
+`GET/DELETE /api/v1/trash`、`POST /api/v1/trash/purge`、`POST /api/v1/trash/restore`、`GET /api/v1/trash/batches/{batch_id}`、`POST /api/v1/trash/{node_type}/{node_id}/restore`、`DELETE /api/v1/trash/{node_type}/{node_id}`、
+`GET /api/v1/files/{file_id}/versions`、`GET/DELETE /api/v1/files/{file_id}/versions/{version_id}`、`POST .../restore`、`GET .../download`。
+
+### 9.4 上传、下载、预览与同步
+`POST /api/v1/spaces/{space_id}/uploads`、`GET/DELETE /api/v1/uploads/{upload_id}`、`PUT .../content`、`POST .../content/presign`、`GET .../parts`、`PUT .../parts/{part_number}`、`POST .../parts/{part_number}/presign`、`POST .../complete`、
+`POST /api/v1/files/{file_id}/download`、`GET /api/v1/files/{file_id}/content`、
+`GET /api/v1/files/{file_id}/preview/{variant}`、`GET .../preview/{variant}/status`、
+`GET /api/v1/spaces/{space_id}/sync/snapshot`、`GET /api/v1/spaces/{space_id}/changes`、`GET /api/v1/sync/events`。
+
+### 9.5 发现、文件请求、Webhook 与管理
+`GET /api/v1/search`、`GET /api/v1/activity`、`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`、
+`GET/POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`、公开文件请求 3 个端点、
+公开分享端点（见 6.1）、
+`GET /api/v1/admin/ops/summary`、`GET /api/v1/admin/spaces`、`GET/PUT /api/v1/admin/spaces/{space_id}/quota`、`GET /metrics`、`GET /api/v1/openapi.json`。
+
+## 10. 契约变更流程与兼容性
+
+1. 修改 Rust DTO/路由/utoipa 注解 → `cargo run -q -p cloudfile -- openapi --output openapi/openapi.json` → `pnpm generate:api`。
+2. 添加/更新 SQLx/Web 测试并检查 `openapi/openapi.json`、`web/src/api/schema.d.ts` 无未提交漂移。
+3. 兼容性：优先新增可选字段/新端点；删除/重命名字段、改变状态码或语义需在 [发布说明](wiki/Release-Notes.md) 与 [决策记录](decisions.md) 记录，必要时版本化。
+4. 异步/能力 Token/错误码等跨模块约定变更同步更新本文档与 [设计与工程标准](design-standards.md)。
+
+## 11. 质量门禁
+
+- CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
+- 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。

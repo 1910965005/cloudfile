@@ -79,11 +79,14 @@ curl -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicatio
 
 ## 5. 空间角色与授权管理
 
-当前 Web 未提供完整成员管理 UI，可通过 API 管理（需相应空间/团队管理权限）：
+Web 已提供授权与成员管理入口（后端仍为唯一权限边界）：
 
-- 团队：`POST /api/v1/teams`、`PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`
-- 空间成员：`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`，body/role 规则见 API 指南
-- 节点授权：`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`，权限为 `viewer/editor/admin`
+- 共享总览 `/shares`：`outgoing` tab 可调整/撤销节点授权；文件详情/分享对话框的“内部共享”区可添加/调整/移除节点授权；“团队空间成员”区可选择可管理的团队空间，通过用户查找添加/调整/移除成员（至少保留一个所有者）。
+- 最小目录查找 API：`GET /api/v1/directory/users?q=`、`GET /api/v1/directory/teams?q=`；空间成员列表 `GET /api/v1/spaces/{space_id}/members`。
+- API 管理入口：
+  - 团队：`POST /api/v1/teams`、`PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`
+  - 空间成员：`GET /api/v1/spaces/{space_id}/members`、`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`
+  - 节点授权：`GET /api/v1/grants/{node_type}/{node_id}`、`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`，权限为 `viewer/editor/admin`
 - 角色边界：
   - 个人空间不支持成员角色（使用节点授权）；
   - 空间/团队必须保留至少一个所有者；
@@ -93,7 +96,7 @@ curl -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicatio
 ## 6. 审计与日志
 
 - 审计表：`audit_log`（`tenant_id`、`actor_user_id`、`action`、`target_type/id`、`metadata`、`created_at`）。
-- 已覆盖的重要动作包括：文件/文件夹重命名/移动/删除/移入回收站/恢复/永久删除、预览生成/pack 封口、配额调整/对账、应急模式、API Token 创建/撤销、分享链接创建/撤销/公开下载、复制等。
+- 已覆盖的重要动作包括：文件/文件夹重命名/移动/复制/移入回收站/恢复/永久删除、预览生成/pack 封口、配额调整/对账、应急模式、API Token 创建/撤销、分享链接创建/撤销/公开访问/下载/密码错误/次数耗尽、文件请求提交、版本恢复/删除/清理、异步复制/回收站批量任务、授权/成员变更、Webhook 投递等。
 - 查询示例：
 
 ```bash
@@ -102,7 +105,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
    FROM audit_log ORDER BY created_at DESC LIMIT 30;"
 ```
 
-- 当前尚无审计日志 Web 查询页/检索 API（规划中）；生产请结合日志采集/只读数据库账号/合规流程。
+- 普通用户可通过 `/api/v1/activity` 与 Web `/activity` 查看按可访问空间过滤的审计时间线；平台管理员可通过数据库/日志采集或 Webhook 订阅审计事件；完整审计检索/导出页面仍为后续项。
 
 ## 7. 管理后台当前边界
 
@@ -116,11 +119,13 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - API Token 管理 UI 中管理员查看他人 Token（当前仅本人管理自己的 Token）
 - 计费/套餐/账单管理
 
-## 7.1 v0.8 规划中的管理能力（待实施）
+## 7.1 已实现的管理能力
 
-- **版本策略**：全局默认保留最近 10 个版本/90 天（环境变量配置）；后续空间级策略覆盖/版本固定；管理员关注版本占用配额与清理任务（见 [文件版本架构](../file-versions-architecture.md)）。
-- **WebDAV 管理（首期已实现）**：独立 `cloudfile-dav` 服务（生产 Compose 的 `dav` 服务/ `cloudfile-dav` 二进制），反代 `/dav/` 并关闭缓冲，API 通过 `CLOUDFILE_DAV_ENABLED` + `CLOUDFILE_DAV_INTERNAL_URL` 探测真实就绪状态；复用 API Token（`spaces:read`/`spaces:write`）与空间角色、配额、版本、回收站，`dav_lock` 持久化锁并在 Worker sweep 清理过期锁；`CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`、`CLOUDFILE_DAV_MAX_UPLOAD_BYTES` 等可调。Web `/settings/webdav` 显示真实状态、Token 创建、连接检查与客户端引导（见 [共享与 WebDAV 架构](../sharing-webdav-architecture.md)）。当前只做 WebDAV，不做 S3/SFTP/FTP/SMB/NFS 网关。
-- **共享/文件请求/搜索/活动**：`/shares` 管理、分享增强（密码/次数/固定版本）、`/r/{token}` 文件请求审核/限额、搜索索引、活动/Webhook 通知；需配套审计/权限/限流。
+- **版本策略**：全局默认保留最近 10 个/90 天，超量/超期由 Worker 清理；被活跃公开分享固定的版本会跳过删除/清理；空间级策略覆盖/版本标签仍为后续项。
+- **WebDAV 管理**：独立 `cloudfile-dav` 服务，反代 `/dav/` 并关闭缓冲，API 通过 `CLOUDFILE_DAV_ENABLED` + `CLOUDFILE_DAV_INTERNAL_URL` 探测真实就绪状态；复用 API Token 与空间角色、配额、版本、回收站，`dav_lock` 持久化锁并在 Worker sweep 清理过期锁；`CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`、`CLOUDFILE_DAV_MAX_UPLOAD_BYTES` 等可调。
+- **共享安全**：公开分享支持密码解锁（Argon2id + 30 分钟访问会话）、最大访问/下载次数、固定版本、访问/下载计数与最近访问、manifest/aria2；管理页 `/shares?tab=public` 可查看计数并撤销；水印/二维码与访问分析图表后续。
+- **异步任务/队列**：`cleanup`（`worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）、`preview`（`preview-worker`）；平台管理员在 `/admin/overview` 查看摘要与死信，`/metrics` 观察队列/复制/回收站指标；任务重放 UI 仍为后续项。
+- **待后续**：文件请求管理 UI/审核、Webhook 管理 UI、邮件/IM/站内通知渠道、搜索 trigram/全文索引、审计检索/导出页与任务重放。
 
 ## 8. 管理操作检查清单
 
@@ -132,7 +137,8 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - [ ] 定期检查 `/metrics` 告警与备份恢复演练结果
 
 
-### WebDAV、Webhook 与异步任务管理（首期）
+### WebDAV、Webhook、共享安全与异步任务管理（首期）
+- 公开分享安全：密码只存 Argon2id 哈希；访问会话只存哈希并 30 分钟过期，随链接撤销/密码更新失效；访问/下载次数原子校验，耗尽与失效统一 404；固定版本在版本删除/自动清理中受保护；相关操作写 `share_link.*` 审计并受分类限流。
 - 平台管理员可通过 API 管理租户 Webhook：`POST /api/v1/webhooks`（返回一次性签名 secret）、`GET /api/v1/webhooks`、`DELETE /api/v1/webhooks/{id}`、`GET /api/v1/webhooks/{id}/deliveries`；事件匹配支持 `*`、精确 action 或 `file.*` 类别前缀，投递使用 HMAC-SHA256 签名（`X-Cloudfile-Signature`）并由 `worker-scan` 消费 `scan` 队列重试至多 5 次。
 - `worker-copy` 消费 `copy` 队列（文件夹异步复制）；主 `worker` 消费 `cleanup` 队列（上传/文件清理、回收站单条与批量 purge/restore、版本清理、sweep 调度）；`preview-worker` 消费 `preview` 队列。
 - 文件请求 Token 仅存哈希，可随时通过 `DELETE /api/v1/file-requests/{id}` 撤销；公开上传复用标准上传会话与空间配额，默认单文件上限 100 MiB（`CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES`）。

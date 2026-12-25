@@ -1,17 +1,17 @@
-# cloudfile 当前状态与任务规划（v0.8）
+# cloudfile 当前状态与任务规划（v0.9）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.7 规划基线，随架构 v0.7 生效 |
-| 日期 | 2026-12-24 |
-| 对应架构 | [架构设计 v0.7](architecture.md) |
-| 对应决策 | [决策记录 v0.7](decisions.md) |
+| 文档状态 | 当前有效状态与任务规划（v0.8 首批实现收敛，M11 开启） |
+| 日期 | 2026-12-26 |
+| 对应架构 | [架构设计 v0.9](architecture.md) |
+| 对应决策 | [决策记录 v0.9](decisions.md) |
+| 接口契约 | [API 契约与接口规范](api-contract.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
 | 实施与操作文档 | [项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[成本与价格](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md)、[生产部署](deployment.md)、[运维手册](operations.md) |
-| v0.8 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 已交付基线 | `main`（含 `stage10-sync`、`stage9-web`、`stage7e-pack`、`stage8-hardening`、`stage11-collab`；2026-12-25 全量 74 Rust + 30 Web 测试通过） |
-| 说明 | 本文档记录阶段 0-7 首期的实际交付状态、已确认的架构收敛决策，以及阶段 8-13（含 Web 界面优化与阶段 10 增量同步协议）的任务规划与验收标准 |
+| 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
+| 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 下一步 M11 共享安全与授权管理，以及阶段 12-13 后续规划与验收标准 |
 
 ## 1. 当前状态总览
 
@@ -26,43 +26,46 @@
 | 阶段 4 | 已完成 | 代理流式下载、单区间 Range/416、预签名下载、原始文件名 `Content-Disposition`、读取权限校验与下载审计 |
 | 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
-| 阶段 7（首期 + 7E） | 已完成 | 预览数据模型与单对象 `PreviewStore`、独立 `cloudfile-preview` 预览 Worker（图片 `sm`/`md`、WebP/JPEG、EXIF 处理与输入限制）、预览状态/内容 API、上传异步触发、删除后 stale 与 `preview.cleanup`、Web 缩略图与预览弹窗；7E 增加 `preview.pack.seal` 阈值封口任务、pack Range 读取、`preview.pack.gc` 空包回收与可选 API 进程 LRU 预览缓存 |
-| 阶段 10（首期） | 已完成 | 持久化 `sync_change`/`space_sync_state`、写路径同事务变更追加与 `pg_notify`、快照/增量游标 API、`410 sync_reset_required`、SSE 通知、`compact_space`/`prune_expired_changes` 维护任务、Web SSE Query 失效联动；同节点折叠/分区等按指标后续优化 |
-| 阶段 9（Phase 1-3） | 已完成 | Phase 1：TanStack Router 应用壳、稳定 ID 目录路由、Fluent 主题、文件列表/网格、上传抽屉/下载/预览；Phase 2：重命名/移动/删除确认、文件详情抽屉、灯箱上一张/下一张与键盘、拖拽上传覆盖层、操作菜单、Toast、视图偏好；Phase 3：API Token 创建（一次性明文）/撤销、上传偏好、管理员配额/应急模式页面与空间配额列表 API |
-| 阶段 11（首期） | 已完成（部分） | 回收站（软删除/恢复/永久删除/保留期清理、文件夹子树批量、保留期配额语义、审计）、只读公开分享链接（仅存 SHA-256 哈希、过期/撤销、文件/文件夹公开只读 API 与 `/s/{token}` 页面）、文件复制（同租户目标目录/空间、配额与 blob 复制）；文件版本、回收站清空全部/UI 批量、跨租户分享仍待后续 |
-| 阶段 8（首期） | 已完成 | Prometheus `/metrics` 端点（HTTP/限流/配额计数 + 任务/上传/预览/pack/同步/配额数据库 gauge）、`x-request-id` 请求 ID 与 tracing span、请求限流与并发保护（429/503 + Retry-After）、管理员空间配额读写 API（`/api/v1/admin/spaces/{id}/quota` + 审计）、运维手册 `docs/operations.md`；OTel OTLP 导出、Playwright E2E 与多实例共享限流仍为后续项 |
+| 阶段 7（首期 + 7E） | 已完成 | 独立 `cloudfile-preview` Worker（图片 sm/md、WebP/JPEG、EXIF、输入限制）、状态/内容 API、pack 阈值封口/Range 读取/空包 GC、LRU 缓存；视频/PDF/Office 预览仍待后续 |
+| 阶段 8（首期） | 已完成 | `/metrics`、`x-request-id`、分类限流/并发保护（429/503）、管理员配额读写与审计、运维摘要、统一错误与契约门禁；OTel、多实例共享限流与自动化告警仍后续 |
+| 阶段 9（Phase 1-3 + v0.9 收敛） | 已完成 | 应用壳/稳定 ID 路由/Fluent 主题、文件列表/网格/预览/上传/详情/移动/复制/回收站、设置/API Token/上传偏好、管理员配额/应急模式、`upload-core` workspace 包、位置栏融合/长文件名/搜索/登录/移动端体验收敛 |
+| 阶段 10（首期） | 已完成 | `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒、`compact_space`/`prune_expired_changes`、Web SSE Query 失效联动 |
+| 阶段 11 / v0.8 首批（M6-M10） | 首期已实现 | 回收站（含批量/清空）、公开只读分享与统一 `/s/{token}/download`、内部共享列表/授权边界、文件多版本、WebDAV 网关、Rust CLI、异步文件夹复制、高性能清理、文件请求 `/r/{token}`、搜索 `/search`、活动 `/activity`、Webhook；Web M9/M10 页面；仍待公开分享增强与授权管理 UI |
+| M11 共享安全与授权管理（7.1/7.2 首期） | 进行中（当前大进程） | 公开分享密码解锁/访问与下载次数/固定版本/访问统计/manifest+aria2；目录查找、节点授权编辑与管理页、团队空间成员管理 UI；水印/二维码、审核与通知渠道后续 |
 
 ### 1.2 代码与数据结构现状
 
-- 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker）与 `crates/cloudfile-storage`（S3 适配、流式上传/下载、预签名与 RustFS 兼容测试）。
-- 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix + Tailwind CSS + lucide + Vitest）。
-- 数据库迁移：
+- 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker、OpenAPI）、`crates/cloudfile-storage`（S3 适配/流式/预签名/RustFS 兼容）、`crates/cloudfile-preview`（预览 Worker）、`crates/cloudfile-dav`（WebDAV 网关）。
+- 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix + Tailwind + lucide + Vitest）。
+- 数据库迁移（`crates/cloudfile/migrations/`）：
   - `0001_task_queue.sql`：`task`
-  - `0002_identity_and_spaces.sql`：租户、用户、团队、空间、目录/文件、blob、grant、API Token、审计
+  - `0002_identity_and_spaces.sql`：租户、用户、团队、空间、目录/文件、blob、授权、API Token、审计
   - `0003_oidc_login_flow.sql`：OIDC 登录流程
   - `0004_upload_sessions.sql`：`space_quota`、`upload_session`、`quota_ledger`
-  - `0005_preview_assets.sql`：`preview_pack`、`preview_asset`
+  - `0005_preview_assets.sql`：预览 pack/asset
   - `0006_sync_changes.sql`：`space_sync_state`、`sync_change`
-  - `0007_trash.sql`：回收站 `trash_batch`/`deleted_by` 与索引
+  - `0007_trash.sql`：回收站字段与索引
   - `0008_share_links.sql`：`share_link` 哈希令牌、过期/撤销索引
-- 后台任务：`cargo run -p cloudfile -- worker`（生命周期）与 `cargo run -p cloudfile-preview -- worker`（预览）；Compose `app` profile 提供 `worker` 与 `preview-worker` 服务，均支持 `--once`。
-- 运维摘要：`GET /api/v1/admin/ops/summary`（平台管理员）返回任务状态计数、死信任务、活跃/过期上传会话。
-- 预览：`0005_preview_assets.sql` + `preview.rs` + 独立 `cloudfile-preview` Worker + 预览状态/内容 API + Web 缩略图/预览弹窗；支持静态图片单对象预览首期；7E 已支持阈值 pack 封口、Range 读取、空 pack GC 与 API 进程 LRU 热缓存。
-- 当前验证基线：2026-12-25 全量验证通过——`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --all-targets`（74 passed / 0 failed / 1 ignored，需覆盖 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`）、RustFS 兼容套件（1 passed）、OpenAPI/Web schema 无漂移、Web 类型检查/构建/30 个 Vitest 测试、生产 Compose 配置与生产 Web 镜像 SPA/headers 冒烟。详见 [Wiki 发布说明](wiki/Release-Notes.md)。
+  - `0009_file_versions.sql`：`file_version`、当前版本指针、上传版本目标
+  - `0010_dav_locks.sql`：WebDAV 锁
+  - `0011_async_copy_trash.sql`：`copy_job`、`folder.staging_job_id`、`trash_batch`/`trash_batch_item`
+  - `0012_file_requests_search_activity_webhooks.sql`：`file_request`/`file_request_upload`、`webhook`/`webhook_delivery`、搜索索引
+  - `0013_share_security_authorization.sql`（M11）：分享密码/次数/固定版本/访问会话、目录与成员查询支持索引
+- 后台队列与 Worker：`cleanup`（`worker`）、`preview`（`preview-worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）；均支持 `--once` 与任务归档/死信。
+- 运维：`GET /api/v1/admin/ops/summary`、`/metrics` 覆盖 HTTP/限流/配额/上传/预览/pack/同步/任务/copy/trash 指标；运维手册与 Runbook 已更新。
+- 契约：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 由 Rust DTO 生成并检查漂移；跨模块约定见 [API 契约与接口规范](api-contract.md)。
+- 验证基线：2026-12-26 定向回归（`async_jobs`、`worker`、`m10_features`、Web 48 tests）与 `cargo fmt`/`clippy` 通过；开发栈真实 HTTP 冒烟通过（文件夹复制、回收站批量永久删除、搜索/活动/版本/路径解析等）。全量测试命令与已知资源约束见 §6。
 
 ### 1.3 当前边界与已知缺口
 
-- 预览支持静态图片（JPEG/PNG/WebP/GIF）；单对象 + 阈值 pack 后端与 LRU 热缓存已实现，视频首帧/PDF 首页/Office 预览尚未实现；pack 当前为顺序拼接且无压缩/索引头。
-- 阶段 11 首期已实现回收站、分享链接与文件复制；文件版本（`file_version`/上传新版本）、回收站“清空全部”、跨空间移动与公开文件夹分享的密码保护等尚未实现。
-- Web Phase 1-3 已交付：除基础应用壳/路由/主题/文件列表外，已补齐重命名/移动/删除、详情抽屉、预览灯箱导航、拖拽上传覆盖层、API Token/上传偏好/配额/应急模式页面，`upload-core` 已抽为 `web/packages/upload-core` workspace 包 `@cloudfile/upload-core`；尚未完成批量选择、文件版本 UI、TanStack Virtual、Zod/RHF 表单及 IndexedDB 续传持久化。Web 需求与实施拆分见 [web-ui-guide.md](web-ui-guide.md)。
-- 认证采用服务端 HttpOnly 会话 Cookie + 后端 OIDC PKCE，未使用浏览器端 `oidc-client-ts` 令牌存储；这是有意的安全收敛。
-- 生命周期 Worker 与 API 共用同一 Rust 二进制和镜像；预览处理尚未拆分独立 Worker 镜像。
-- 可观测性已有结构化 `tracing` 日志、请求/任务 ID、管理员摘要 API 与 Prometheus `/metrics`；OpenTelemetry OTLP 导出、告警规则部署与多实例共享限流仍为后续项，详见 [operations.md](operations.md)。
-- 删除文件当前会立即释放配额并在无引用时标记 blob 删除、排队清理对象；尚未引入回收站或延迟删除保留期。
-- 对象存储当前为单配置 bucket + 可选公开签名 endpoint；尚无数据库中的多后端/能力矩阵表。
-- 阶段 10 首期已实现核心变更流/游标同步/SSE 通知/compaction/prune；后续优化项（同节点变更折叠、分区表/旧分区清理、快照物化、桌面/移动端完整本地同步库）按指标推进，设计见 [sync-protocol.md](sync-protocol.md)。
-- 尚未实现分享链接、文件版本、复制、回收站恢复、未知大小流式上传上限、字节级断点续传、内容扫描、去重与 Office 预览。
-- 自动化测试已有 GitHub Actions CI（fmt/clippy/test/RustFS 兼容/契约/Web 测试与构建）；尚无 Playwright E2E、`cargo nextest` 与 `cargo deny`。
+- 预览仅静态图片；视频首帧、PDF 首页、Office 预览尚未实现；pack 为顺序拼接。
+- 公开分享水印/二维码、访问分析图表、文件请求可选审核/隔离目录与更强匿名限流、Webhook 管理 UI、邮件/IM/站内通知渠道尚未实现（M11 仅覆盖密码/次数/固定版本/统计/manifest 与内部授权管理）。
+- Web 尚无批量选择/批量操作、TanStack Virtual 大目录、RHF/Zod 表单体系、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；E2E 按决定暂缓。
+- WebDAV 暂不支持 `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT；桌面客户端手工验收待补。
+- 搜索为名称元数据 `LIKE` 查询，未启用 trigram/全文索引；活动/搜索/共享列表为 `limit/offset`，暂无游标分页。
+- 跨空间移动未开放；复制跨空间已支持且目标冲突支持 `fail`/`rename`；移动仍限同空间。
+- 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OTel OTLP、多实例共享限流、OpenAPI SDK、Tauri 桌面端与 PWA。
+- 自动化门禁为 Rust 测试 + OpenAPI/Web schema + Web Vitest + 容器冒烟；Playwright E2E 暂不纳入当前路线。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
 
@@ -253,13 +256,13 @@ Web SPA / CLI / 后续客户端
 
 | 优先项 | 内容 | 专项设计 | 状态 |
 | --- | --- | --- | --- |
-| 共享与下载契约（1-2/7.1/7.2） | 内部共享 `/shares` received/outgoing/public + 授权边界面包屑/授权列表 API/成员 UI；公开 `/s/{token}` 默认 Web、`/s/{token}/download` 文件/归档（zip/tar.gz、`entry`/`path`）、`?download=1` 兼容 302、manifest/aria2、安全限流；7.1 密码保护/次数限制/固定版本/管理页/水印增强 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 首期已实现；7.1 增强/限流/manifest 待续 |
-| 文件版本（3） | `file_version` 表（含当前版本）、新版本上传复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额、默认保留 10 个/90 天、`version.cleanup` 分批清理、Web 版本历史 UI | [文件版本架构](file-versions-architecture.md) | 待实施 |
+| 共享与下载契约（1-2/7.1/7.2） | 内部共享 `/shares` received/outgoing/public + 授权边界面包屑/授权列表 API/成员 UI；公开 `/s/{token}` 默认 Web、`/s/{token}/download` 文件/归档（zip/tar.gz、`entry`/`path`）、`?download=1` 兼容 302、manifest/aria2、安全限流；7.1 密码保护/次数限制/固定版本/管理页；水印/二维码后续 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 首期已实现；M11 正在补齐密码/次数/固定版本/统计/manifest 与内部授权 UI |
+| 文件版本（3） | `file_version` 表（含当前版本）、新版本上传复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额、默认保留 10 个/90 天、版本清理、Web 版本历史 UI | [文件版本架构](file-versions-architecture.md) | 首期已实现（空间级策略覆盖/标签待后续） |
 | WebDAV 网关（4/7.5） | 只做 WebDAV：独立 Rust `cloudfile-dav` 服务复用领域库，`/dav/spaces/{spaceId}`、`/dav/me`，API Token/应用密码认证，锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导；Rust CLI；暂不做 S3/SFTP/FTP/SMB/NFS 网关 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | WebDAV 网关/Web 引导/反代与 Rust CLI 首期已实现；PROPPATCH/跨空间 MOVE/COPY/客户端手工验收待续 |
-| 异步复制与清理（6） | 文件夹异步复制 job（202+进度/临时根原子改名/配额预占/S3 CopyObject/失败清理）；回收站清空/批量 purge/restore（batch/job、逐项结果、sweep 只入队）；高性能清理（拆批短事务、S3 批量删除、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) | 待实施 |
+| 异步复制与清理（6） | 文件夹异步复制 job（202+进度/临时根原子改名/配额预占/S3 CopyObject/失败清理）；回收站清空/批量 purge/restore（batch/job、逐项结果、sweep 只入队）；高性能清理（拆批短事务、S3 批量删除、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) | 首期已实现（含文件夹 purge 上传会话解绑修复） |
 | 文件请求/投递链接（7.3） | `/r/{token}` 匿名受限上传到指定目录（token 哈希、过期/撤销、限额/配额/审计/防滥用/可选审核） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 首期已实现（管理 UI/审核/更强匿名限流待续） |
-| 后端搜索（7.4） | 名称/类型/大小/时间/所有者/空间过滤 + PostgreSQL 索引；OCR/内容索引后续按需 | 实现前补充搜索 API 设计 | 待实施 |
-| 活动与通知（7.6） | 文件/共享/配额/版本活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 可插拔通知、权限过滤 | 实现前补充事件/通知 API 设计 | 待实施 |
+| 后端搜索（7.4） | 名称/类型/大小/时间/所有者/空间过滤 + PostgreSQL 索引；OCR/内容索引后续按需 | [API 契约与接口规范](api-contract.md) | 首期已实现（trigram/全文/OCR 待后续） |
+| 活动与通知（7.6） | 文件/共享/配额/版本活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 可插拔通知、权限过滤 | [API 契约与接口规范](api-contract.md) | 活动与 Webhook 首期已实现；通知渠道/管理 UI 待后续 |
 | E2E（5） | Playwright 等 E2E 暂不纳入当前路线，按用户决定后续恢复排期 | — | 暂缓 |
 
 > 实施顺序建议：共享与下载契约 → 文件版本 → WebDAV 网关/Web 引导/CLI → 文件夹复制/回收站批量/高性能清理 → 文件请求 → 搜索 → 活动/通知；所有实现遵循 [设计与工程标准](design-standards.md)。

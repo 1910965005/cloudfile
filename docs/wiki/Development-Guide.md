@@ -13,11 +13,13 @@
 crates/
   cloudfile/             API、领域模块、migrations、后台 Worker、OpenAPI
     src/
-      http/              axum 路由与 DTO（auth/spaces/metadata/upload/download/preview/sync/trash/share/copy/ops/quota/metrics/middleware...）
+      http/              axum 路由与 DTO（auth/spaces/metadata/upload/download/preview/sync/trash/share/copy_job/version/file_request/search/activity/webhook/ops/quota/metrics/middleware...）
       preview.rs         预览生成/读取/pack/缓存元数据
-      trash.rs           回收站软删除/恢复/永久删除/过期清理
-      share.rs           分享链接与公开访问解析
-      copy.rs            文件复制与配额/对象复制
+      trash.rs / trash_batch.rs 回收站软删除/恢复/永久删除/批量与过期清理
+      share.rs           分享链接/公开访问/密码解锁/次数/固定版本/manifest/共享与授权查询
+      copy.rs / copy_job.rs 文件复制/文件夹异步复制
+      version.rs         文件版本/配额/清理/恢复
+      file_request.rs / search.rs / activity.rs / webhook.rs  文件请求/搜索/活动/Webhook
       sync.rs            变更日志/游标/compaction
       task.rs            持久化任务队列
       worker.rs          生命周期 Worker/sweep
@@ -25,10 +27,11 @@ crates/
       metrics.rs         Prometheus 指标注册/渲染
       rate_limit.rs      令牌桶限流/并发槽
       state.rs           AppState（DB/Storage/OIDC/Metrics/RateLimiter/PreviewCache/SyncHub）
-    migrations/          0001..0008 SQLx 迁移
-    tests/               SQLx 集成测试（api/auth/metadata/upload/download/preview/sync/worker/ops_metrics/trash/share_links/copy...）
+    migrations/          0001..0013 SQLx 迁移
+    tests/               SQLx 集成测试（api/auth/metadata/upload/download/preview/sync/worker/ops_metrics/trash/share_links/shares_internal/copy/async_jobs/versions/file_requests/m10_features/m11_sharing...）
   cloudfile-storage/     S3 适配与 RustFS 兼容套件
   cloudfile-preview/     独立预览 Worker crate（图片解码缩放/清理/pack 封口）
+  cloudfile-dav/         独立 WebDAV 网关 crate（Token 认证/锁/流式）
 web/
   src/
     app/                路由、AppShell、Context、ToastProvider、router.tsx
@@ -89,7 +92,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
   3. 运行 `cargo test -p cloudfile --test <相关测试>`；
   4. 确认 dev 栈重启 API 时迁移成功；
   5. 生产遵循 expand/contract，不修改已提交的历史迁移。
-- 当前迁移：0001 任务队列、0002 身份/空间/元数据/授权/审计、0003 OIDC、0004 上传/配额、0005 预览、0006 同步、0007 回收站、0008 分享链接。
+- 当前迁移：0001 任务队列、0002 身份/空间/元数据/授权/审计、0003 OIDC、0004 上传/配额、0005 预览、0006 同步、0007 回收站、0008 分享链接、0009 文件版本、0010 WebDAV 锁、0011 异步复制/回收站批量、0012 文件请求/搜索/活动/Webhook、0013 分享安全与授权管理（M11）。
 - SQLx 0.9 要求 `query_as` 使用静态 SQL 字符串（动态 SQL 会编译报错）；避免用 `format!` 拼接查询。
 
 ## 5. 新增后端能力的流程
@@ -116,7 +119,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 - 写路径（创建/重命名/移动/移入回收站/恢复/复制/上传提交等）在业务事务中调用 `sync::append_*`，不要在事务外补发。
 - 后台任务通过 `task::enqueue` 在业务事务中入队并设置唯一幂等键；Worker 执行需幂等、可重试、失败按租约重试直至死信。
 - 预览由独立 `cloudfile-preview` Worker 解码；API 进程不运行图片解码；预览缓存仅缓存，不是真相源。
-- 公开分享只存 token 哈希；敏感日志避免输出 token/密码/密钥。
+- 公开分享只存 token 哈希与分享密码 Argon2id 哈希；访问会话 token 仅存哈希；敏感日志避免输出 token/密码/密钥；公开响应设置 no-store/nosniff/禁止索引。
 
 ## 8. 测试与质量门禁
 
@@ -126,10 +129,10 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 
 ## 9. 扩展方向指引
 
-> v0.8 已确认优先方向：共享/公开下载契约、文件版本、WebDAV 网关 + `/settings/webdav` 引导 + CLI、文件夹异步复制/回收站批量/清理高性能、文件请求、搜索、活动/Webhook；E2E 暂缓。详见 [项目详细规划](../project-planning.md) 与专项设计文档。
+> 当前路线：v0.8 首批 M6-M10 已实现；M11 正在实现共享安全（密码/次数/固定版本/统计/manifest）与内部授权/成员管理；之后按优先级推进 OTel/告警、媒体预览、内容服务与客户端生态；E2E 暂缓。详见 [项目详细规划](../project-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
 
 
-- 文件版本：参考 [项目详细规划](../project-planning.md) 11-F1~F3；需新增 `file_version` 迁移、上传会话目标文件语义、配额/清理/同步/Web 版本 UI。
+- 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。
 - 媒体/Office 预览：放独立 Worker 或转换进程，严格输入/资源/超时限制，按部署开关启用，不阻塞上传下载。
 - CLI/桌面端：Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)），复用 OpenAPI 契约与 API Token；`@cloudfile/upload-core` 已抽为独立包，后续升级 IndexedDB 可同时服务 Web 与 Tauri。
 - 新增部署组件：更新 `compose.prod.yaml`、`.env.production.example`、`docs/deployment.md` 与 Wiki 部署/运维页。
