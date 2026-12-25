@@ -1,0 +1,24 @@
+timestamp=2026-12-25T08:33:08.0893247Z
+runner_name=长久
+runner_os=Windows
+runner_arch=X64
+runner_environment=self-hosted
+runner_labels=
+hostname=长久
+nproc=16
+os=Microsoft Windows NT 10.0.26200.0
+docker=术语 'docker' 不会被识别为 cmdlet、函数、脚本文件或可执行程序的名称。
+请检查名称的拼写或验证路径是否正确(如果包含路径)，然后重试。
+docker_compose=术语 'docker compose' 不会被识别为 cmdlet、函数、脚本文件或可执行程序的名称。
+请检查名称的拼写或验证路径是否正确(如果包含路径)，然后重试。
+git=git version 2.55.0.windows.5
+cargo=info: syncing channel updates for 1.100.1-x86_64-pc-windows-msvc
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 5 components
+warn: the missing active toolchain `1.100.1-x86_64-pc-windows-msvc` has been auto-installed
+warn: this might cause rustup commands to take longer time to finish than expected
+info: you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc=rustc 1.100.1 (20ddd0171 2026-11-25)
+node=v26.13.1
+pnpm=12.21.0
