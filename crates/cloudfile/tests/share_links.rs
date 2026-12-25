@@ -329,6 +329,33 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
+    // Unified download endpoint: file share returns raw bytes.
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{token}/download"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(bytes_body(response).await, b"hello share");
+
+    // File shares reject entry/path selection.
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{token}/download?path=hello.txt"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
     // Revoke the first link; public access stops immediately.
     let response = send(
         &app,
@@ -502,6 +529,163 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     )
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // Folder share download: whole-folder ZIP (streaming store), path/entry
+    // selection, tar.gz archive, traversal rejection and descendant checks.
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{folder_token}/download"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/zip")
+    );
+    assert!(
+        response
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.contains("SharedDocs.zip"))
+    );
+    let zip_bytes = bytes_body(response).await;
+    assert!(zip_bytes.starts_with(b"PK\x03\x04"));
+    let has = |haystack: &[u8], needle: &[u8]| {
+        haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+    };
+    assert!(has(&zip_bytes, b"SharedDocs/Nested/"));
+    assert!(has(&zip_bytes, b"root-child.txt"));
+    assert!(zip_bytes.windows(4).any(|window| window == b"PK\x01\x02"));
+    assert!(zip_bytes.windows(4).any(|window| window == b"PK\x05\x06"));
+
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{folder_token}/download?path=Nested/deep.txt"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(bytes_body(response).await, b"deep");
+
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!(
+                "/api/v1/public/shares/{folder_token}/download?entry={}",
+                deep_file.id
+            ),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(bytes_body(response).await, b"deep");
+
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{folder_token}/download?format=tar.gz"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/gzip")
+    );
+    let gz_bytes = bytes_body(response).await;
+    assert!(gz_bytes.starts_with(&[0x1f, 0x8b]));
+    let mut tar_bytes = Vec::new();
+    {
+        use std::io::Read;
+        let mut decoder = flate2::read::GzDecoder::new(gz_bytes.as_slice());
+        decoder.read_to_end(&mut tar_bytes).expect("tar.gz decodes");
+    }
+    assert!(
+        tar_bytes
+            .windows(b"root-child.txt".len())
+            .any(|window| window == b"root-child.txt")
+    );
+    assert!(
+        tar_bytes
+            .windows(b"SharedDocs/Nested/deep.txt".len())
+            .any(|window| window == b"SharedDocs/Nested/deep.txt")
+    );
+    assert!(tar_bytes.windows(5).any(|window| window == b"deep\0"));
+
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{folder_token}/download?path=../outside.txt"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!(
+                "/api/v1/public/shares/{folder_token}/download?entry={}",
+                outside_file.id
+            ),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!(
+                "/api/v1/public/shares/{folder_token}/download?entry={}&path=Nested",
+                inside_file.id
+            ),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{folder_token}/download?format=rar"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     for blob_id in [file_blob, outside_blob, inside_blob, deep_blob] {
         let _ = storage.delete_object(&format!("blobs/{blob_id}")).await;

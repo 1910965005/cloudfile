@@ -1313,3 +1313,42 @@ pub async fn remove_grant(
 pub fn validate_folder_description(description: &str) -> Result<(), MetadataError> {
     validate_description(description)
 }
+
+/// Return the accessible folder path from the highest visible/shared root to
+/// the requested folder. For space members this reaches the space root; for a
+/// node grant it stops at the granted folder (the shared boundary) without
+/// disclosing inaccessible ancestors.
+pub async fn folder_path(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+) -> Result<Vec<Folder>, MetadataError> {
+    let mut conn = pool.acquire().await?;
+    let mut chain = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut current = Some(folder_id);
+    let mut first = true;
+    while let Some(id) = current {
+        if !seen.insert(id) || chain.len() >= 128 {
+            break;
+        }
+        match effective_role_conn(&mut conn, actor_id, NodeRef::Folder(id)).await {
+            Ok(role) if role >= SpaceRole::Viewer => {
+                let folder = fetch_folder_conn(&mut conn, id).await?;
+                current = folder.parent_id;
+                chain.push(folder);
+            }
+            Ok(_) | Err(MetadataError::NotFound) | Err(MetadataError::Forbidden) if !first => {
+                break;
+            }
+            Ok(_) => return Err(MetadataError::Forbidden),
+            Err(error) => return Err(error),
+        }
+        first = false;
+    }
+    if chain.is_empty() {
+        return Err(MetadataError::NotFound);
+    }
+    chain.reverse();
+    Ok(chain)
+}

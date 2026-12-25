@@ -147,6 +147,8 @@ export function FilesPage() {
   });
 
   const currentSpace = spacesQuery.data?.find((space) => space.id === spaceId) ?? null;
+  const path = pathQuery.data ?? [];
+  const sharedBoundary = !currentSpace && path.length > 0;
   const canEdit = currentSpace ? canEditSpace(currentSpace.role) : false;
 
   const createFolderMutation = useMutation({
@@ -325,7 +327,7 @@ export function FilesPage() {
     );
   }
 
-  if (!currentSpace) {
+  if (!currentSpace && !sharedBoundary) {
     return (
       <div className="empty-state">
         <h2>找不到当前空间</h2>
@@ -337,7 +339,7 @@ export function FilesPage() {
     );
   }
 
-  const path = pathQuery.data ?? [];
+  const displaySpaceName = currentSpace?.name ?? "共享目录";
   const liveDetails = detailsEntry
     ? entries.find((entry) => entry.id === detailsEntry.id) ?? detailsEntry
     : null;
@@ -355,16 +357,22 @@ export function FilesPage() {
         <div className="file-drop-overlay" aria-hidden="true">
           <Upload size={28} />
           <strong>释放以上传到当前目录</strong>
-          <span>{currentSpace.name}</span>
+          <span>{displaySpaceName}</span>
         </div>
       ) : null}
 
       <div className="files-toolbar">
         <div className="files-toolbar-left">
           <nav className="breadcrumbs" aria-label="目录路径">
-            <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
-              {currentSpace.name}
-            </Link>
+            {currentSpace ? (
+              <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                {currentSpace.name}
+              </Link>
+            ) : (
+              <Link className="crumb" to="/shares">
+                共享
+              </Link>
+            )}
             {path.map((folder) => (
               <span className="crumb-wrap" key={folder.id}>
                 <ChevronRight size={14} aria-hidden="true" />
@@ -378,7 +386,11 @@ export function FilesPage() {
               </span>
             ))}
           </nav>
-          <span className="role-pill">{roleLabel(currentSpace.role)}</span>
+          {currentSpace ? (
+            <span className="role-pill">{roleLabel(currentSpace.role)}</span>
+          ) : (
+            <span className="role-pill">共享目录</span>
+          )}
         </div>
       </div>
 
@@ -709,7 +721,7 @@ export function FilesPage() {
       {liveDetails ? (
         <FileDetailsDrawer
           entry={liveDetails}
-          spaceName={currentSpace.name}
+          spaceName={displaySpaceName}
           path={path}
           canEdit={canEdit}
           downloading={downloadingId === liveDetails.id}

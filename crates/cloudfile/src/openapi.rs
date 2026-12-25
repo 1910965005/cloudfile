@@ -18,8 +18,9 @@ use crate::http::{
     preview::{PreviewStatusDto, PreviewStatusQuery},
     quota::{AdminSpaceListQuery, AdminSpaceQuotaDto, SpaceQuotaDto, UpdateSpaceQuotaRequest},
     share::{
-        CreateShareLinkRequest, CreatedShareLinkResponse, PublicShareDto, PublicShareEntryDto,
-        ShareLinkDto,
+        CreateShareLinkRequest, CreatedShareLinkResponse, NodeGrantDto, OutgoingShareDto,
+        PublicDownloadQuery, PublicLinkItemDto, PublicShareDto, PublicShareEntryDto,
+        ReceivedShareDto, ShareLinkDto, ShareListQuery,
     },
     spaces::{CreateTeamRequest, CreateTeamSpaceRequest, SetRoleRequest, SpaceDto, TeamDto},
     sync::{
@@ -73,6 +74,7 @@ use crate::http::{
         crate::http::metadata::create_folder,
         crate::http::metadata::create_file,
         crate::http::metadata::get_folder,
+        crate::http::metadata::get_folder_path,
         crate::http::metadata::list_folder_entries,
         crate::http::metadata::rename_folder,
         crate::http::metadata::move_folder,
@@ -114,6 +116,11 @@ use crate::http::{
         crate::http::share::list_public_share_entries,
         crate::http::share::get_public_share_content,
         crate::http::share::get_public_shared_file_content,
+        crate::http::share::download_public_share,
+        crate::http::share::list_received_shares,
+        crate::http::share::list_outgoing_shares,
+        crate::http::share::list_my_public_links,
+        crate::http::share::list_node_grants,
     ),
     components(schemas(
         HealthResponse,
@@ -178,6 +185,12 @@ use crate::http::{
         ShareLinkDto,
         PublicShareDto,
         PublicShareEntryDto,
+        PublicDownloadQuery,
+        ShareListQuery,
+        ReceivedShareDto,
+        OutgoingShareDto,
+        PublicLinkItemDto,
+        NodeGrantDto,
     ))
 )]
 pub struct ApiDoc;

@@ -70,6 +70,16 @@ pub fn router(state: AppState) -> Router {
             get(sync::get_sync_changes),
         )
         .route("/api/v1/sync/events", get(sync::stream_sync_events))
+        .route("/api/v1/shares/received", get(share::list_received_shares))
+        .route("/api/v1/shares/outgoing", get(share::list_outgoing_shares))
+        .route(
+            "/api/v1/shares/public-links",
+            get(share::list_my_public_links),
+        )
+        .route(
+            "/api/v1/grants/{node_type}/{node_id}",
+            get(share::list_node_grants),
+        )
         .route(
             "/api/v1/nodes/{node_type}/{node_id}/share-links",
             get(share::list_share_links).post(share::create_share_link),
@@ -89,6 +99,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/public/shares/{token}/content",
             get(share::get_public_share_content),
+        )
+        .route(
+            "/api/v1/public/shares/{token}/download",
+            get(share::download_public_share),
         )
         .route(
             "/api/v1/public/shares/{token}/entries/{file_id}/content",
@@ -161,6 +175,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/spaces/{space_id}/files",
             post(metadata::create_file),
+        )
+        .route(
+            "/api/v1/folders/{folder_id}/path",
+            get(metadata::get_folder_path),
         )
         .route(
             "/api/v1/folders/{folder_id}",

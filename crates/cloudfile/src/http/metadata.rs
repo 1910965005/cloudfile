@@ -328,6 +328,32 @@ pub async fn list_folder_entries(
     Ok(Json(entries.into_iter().map(EntryDto::from).collect()))
 }
 
+/// Return the accessible folder path (breadcrumb). Stops at a shared-root
+/// boundary for node grants without exposing inaccessible ancestors.
+#[utoipa::path(
+    get,
+    path = "/api/v1/folders/{folder_id}/path",
+    tag = "metadata",
+    operation_id = "getFolderPath",
+    params(("folder_id" = Uuid, Path, description = "Folder ID")),
+    responses(
+        (status = 200, description = "Accessible folder chain from root/shared root", body = Vec<FolderDto>),
+        (status = 403, description = "Permission denied", body = ErrorResponse),
+        (status = 404, description = "Folder not found", body = ErrorResponse)
+    )
+)]
+pub async fn get_folder_path(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(folder_id): Path<Uuid>,
+) -> Result<Json<Vec<FolderDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let path = metadata::folder_path(db, context.user.id, folder_id).await?;
+    Ok(Json(path.into_iter().map(FolderDto::from).collect()))
+}
+
 /// Rename a folder.
 #[utoipa::path(
     patch,

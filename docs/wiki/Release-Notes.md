@@ -2,6 +2,14 @@
 
 当前版本：`0.1.0`（文档架构基线 v0.8）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 设计/标准/规划文档已落地，相关新功能待实施（见 [项目详细规划](../project-planning.md)）。
 
+## 0.1 v0.8 首批实现进展（进行中）
+
+- 已实现公开分享统一下载端点 `GET /api/v1/public/shares/{token}/download`：文件字节/文件夹流式 ZIP（默认）/tar.gz；支持 `entry`、`path`（严格防越界，与 entry 互斥）、`format`；限制最大条目/大小；生产 Web Nginx 与 Vite 开发代理支持 `/s/{token}/download` 转发及 `/s/{token}?download=1` 302 兼容重定向（生产配置）。
+- 已实现内部共享基础 API：`GET /api/v1/shares/received`、`/api/v1/shares/outgoing`、`/api/v1/shares/public-links`、`GET /api/v1/grants/{node_type}/{node_id}`；新增 `GET /api/v1/folders/{folder_id}/path` 返回授权边界内可达面包屑（共享根截断，不暴露无权祖先）。
+- Web 新增 `/shares` 共享总览页面（与我共享/我共享的/公开链接 tabs、团队共享空间、共享节点打开/下载、撤销授权与公开链接确认）；分享对话框增加 CLI 下载链接；`/s/{token}` 页面使用统一 `/s/{token}/download`（含目录内文件/子目录/当前目录 ZIP/tar.gz 下载）；文件页支持以共享授权根浏览（只读显示共享目录边界）。
+- 测试：`share_links`（下载 zip/tar.gz/entry/path/越界/格式/文件分享）、`shares_internal`（received/outgoing/public-links/grants/path 边界/权限）新增通过；Web 33 个 Vitest 通过。
+- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、文件版本、WebDAV 网关、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook。
+
 ## 0. v0.8 设计与文档基线（2026-12-25）
 
 已确认并文档化（**尚未实现**）：

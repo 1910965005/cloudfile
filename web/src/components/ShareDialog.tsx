@@ -25,6 +25,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
   const nodeType = entry.kind === "folder" ? "folder" : "file";
   const [expires, setExpires] = useState("");
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
+  const [createdDownloadUrl, setCreatedDownloadUrl] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ShareLinkDto | null>(null);
 
   const linksQuery = useQuery({
@@ -48,6 +49,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
     onSuccess: async (created) => {
       const url = `${window.location.origin}/s/${created.token}`;
       setCreatedUrl(url);
+      setCreatedDownloadUrl(`${window.location.origin}/s/${created.token}/download`);
       setExpires("");
       toast.notify("分享链接已创建", "success");
       await queryClient.invalidateQueries({
@@ -146,6 +148,29 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                     复制
                   </button>
                 </div>
+                {createdDownloadUrl ? (
+                  <>
+                    <p className="field-label">CLI / aria2 下载链接</p>
+                    <div className="token-reveal-wrap">
+                      <code className="token-reveal" data-testid="share-download-url">
+                        {createdDownloadUrl}
+                      </code>
+                      <button
+                        className="button secondary"
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(createdDownloadUrl)
+                            .then(() => toast.notify("已复制下载链接", "success"))
+                            .catch(() => toast.notify("复制失败，请手动选择复制", "error"));
+                        }}
+                      >
+                        <Copy size={16} />
+                        复制
+                      </button>
+                    </div>
+                  </>
+                ) : null}
               </div>
             ) : null}
 

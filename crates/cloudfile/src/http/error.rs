@@ -369,6 +369,9 @@ impl From<ShareError> for ApiError {
                 tracing::error!(error = %message, "share token generation failed");
                 Self::internal("internal server error")
             }
+            ShareError::TooLarge(message) => {
+                Self::new(StatusCode::PAYLOAD_TOO_LARGE, "archive_too_large", message)
+            }
         }
     }
 }

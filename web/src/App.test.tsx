@@ -141,6 +141,49 @@ interface ApiOptions {
     contentType: string | null;
     updatedAt: string;
   }>;
+  receivedShares?: Array<{
+    nodeType: string;
+    nodeId: string;
+    name: string;
+    spaceId: string;
+    spaceName: string;
+    parentId: string | null;
+    sizeBytes: number | null;
+    contentType: string | null;
+    permission: string;
+    granteeType: string;
+    granteeId: string;
+    updatedAt: string;
+  }>;
+  outgoingShares?: Array<{
+    grantId: string;
+    nodeType: string;
+    nodeId: string;
+    name: string;
+    spaceId: string;
+    spaceName: string;
+    parentId: string | null;
+    granteeType: string;
+    granteeId: string;
+    granteeName: string | null;
+    permission: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  publicLinks?: Array<{
+    id: string;
+    nodeType: string;
+    nodeId: string;
+    name: string;
+    spaceId: string | null;
+    spaceName: string | null;
+    tokenPrefix: string;
+    permission: string;
+    expiresAt: string | null;
+    revokedAt: string | null;
+    createdAt: string;
+    lastAccessedAt: string | null;
+  }>;
   trash?: Array<{
     nodeType: "file" | "folder";
     nodeId: string;
@@ -176,6 +219,9 @@ function mockApi(options: ApiOptions = {}) {
     emergencyReason: "test emergency",
     trash: (options.trash ?? []).map((entry) => ({ ...entry })),
     shareLinks: (options.shareLinks ?? []).map((link) => ({ ...link })),
+    receivedShares: (options.receivedShares ?? []).map((item) => ({ ...item })),
+    outgoingShares: (options.outgoingShares ?? []).map((item) => ({ ...item })),
+    publicLinks: (options.publicLinks ?? []).map((item) => ({ ...item })),
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -299,6 +345,24 @@ function mockApi(options: ApiOptions = {}) {
           state.entries[index] = { ...state.entries[index], parentId: body.parentId };
           return jsonResponse(state.entries[index]);
         }
+      }
+      const folderPathMatch = path.match(/^\/api\/v1\/folders\/([^/]+)\/path$/);
+      if (folderPathMatch && state.loggedIn) {
+        if (folderPathMatch[1] === "019b0000-0000-7000-8000-000000000201") {
+          return jsonResponse([
+            {
+              id: "019b0000-0000-7000-8000-000000000201",
+              tenantId: adminUser.tenantId,
+              spaceId: "019b0000-0000-7000-8000-000000000101",
+              parentId: null,
+              name: "项目资料",
+              createdBy: adminUser.id,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]);
+        }
+        return jsonResponse({ error: { code: "not_found", message: "folder not found" } }, 404);
       }
       if (path === "/api/v1/folders/019b0000-0000-7000-8000-000000000201") {
         return jsonResponse({
@@ -428,6 +492,32 @@ function mockApi(options: ApiOptions = {}) {
           });
         }
       }
+      if (path === "/api/v1/shares/received" && state.loggedIn && request.method === "GET") {
+        return jsonResponse(state.receivedShares);
+      }
+      if (path === "/api/v1/shares/outgoing" && state.loggedIn && request.method === "GET") {
+        return jsonResponse(state.outgoingShares);
+      }
+      if (path === "/api/v1/shares/public-links" && state.loggedIn && request.method === "GET") {
+        return jsonResponse(
+          state.publicLinks.filter((link) => link.revokedAt === null),
+        );
+      }
+      const revokeGrant = path.match(
+        /^\/api\/v1\/grants\/(file|folder)\/([^/]+)\/(user|team)\/([^/]+)$/,
+      );
+      if (revokeGrant && state.loggedIn && request.method === "DELETE") {
+        state.outgoingShares = state.outgoingShares.filter(
+          (item) =>
+            !(
+              item.nodeType === revokeGrant[1] &&
+              item.nodeId === revokeGrant[2] &&
+              item.granteeType === revokeGrant[3] &&
+              item.granteeId === revokeGrant[4]
+            ),
+        );
+        return new Response(null, { status: 204 });
+      }
       if (path === "/api/v1/trash" && state.loggedIn && request.method === "GET") {
         return jsonResponse(state.trash);
       }
@@ -484,6 +574,8 @@ function mockApi(options: ApiOptions = {}) {
       if (revokeShare && state.loggedIn && request.method === "DELETE") {
         const link = state.shareLinks.find((item) => item.id === revokeShare[1]);
         if (link) link.revokedAt = now;
+        const publicLink = state.publicLinks.find((item) => item.id === revokeShare[1]);
+        if (publicLink) publicLink.revokedAt = now;
         return new Response(null, { status: 204 });
       }
       if (path === "/api/v1/public/shares/test-token" && request.method === "GET") {
@@ -982,6 +1074,9 @@ describe("App shell and routes", () => {
     expect(await screen.findByText("分享链接已创建")).toBeInTheDocument();
     const url = await screen.findByTestId("share-url");
     expect(url).toHaveTextContent("/s/cfsh_test_token_plaintext");
+    expect(await screen.findByTestId("share-download-url")).toHaveTextContent(
+      "/s/cfsh_test_token_plaintext/download",
+    );
     expect(await screen.findByText("cfsh_test…", { exact: false })).toBeInTheDocument();
   });
 
@@ -1002,7 +1097,7 @@ describe("App shell and routes", () => {
     expect(await screen.findByRole("heading", { name: "共享文件.txt" })).toBeInTheDocument();
     expect(screen.getByText("公开只读分享")).toBeInTheDocument();
     const download = screen.getByRole("link", { name: "下载文件" });
-    expect(download).toHaveAttribute("href", "/api/v1/public/shares/test-token/content");
+    expect(download).toHaveAttribute("href", "/s/test-token/download");
   });
 
   it("shows an unavailable state for expired or unknown public shares", async () => {
@@ -1027,6 +1122,108 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByText("已复制")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "副本.txt" })).toBeInTheDocument();
+  });
+
+
+  it("lists received internal shares and links to the shared folder", async () => {
+    mockApi({
+      receivedShares: [
+        {
+          nodeType: "folder",
+          nodeId: "019b0000-0000-7000-8000-000000000801",
+          name: "协作文档",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "Alice 的空间",
+          parentId: "019b0000-0000-7000-8000-000000000800",
+          sizeBytes: null,
+          contentType: null,
+          permission: "viewer",
+          granteeType: "user",
+          granteeId: adminUser.id,
+          updatedAt: now,
+        },
+      ],
+    });
+
+    renderAppAt("/shares");
+
+    expect(await screen.findByRole("heading", { name: "共享" })).toBeInTheDocument();
+    expect(await screen.findByText("协作文档")).toBeInTheDocument();
+    expect(screen.getByText("Alice 的空间")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "打开" })).toHaveAttribute(
+      "href",
+      "/files/space/019b0000-0000-7000-8000-000000000101/folder/019b0000-0000-7000-8000-000000000801",
+    );
+    expect(screen.getByRole("link", { name: "共享" })).toBeInTheDocument();
+  });
+
+  it("revokes an outgoing internal share grant from the shares page", async () => {
+    mockApi({
+      outgoingShares: [
+        {
+          grantId: "grant-1",
+          nodeType: "folder",
+          nodeId: "019b0000-0000-7000-8000-000000000801",
+          name: "协作文档",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          parentId: null,
+          granteeType: "user",
+          granteeId: "019b0000-0000-7000-8000-000000000099",
+          granteeName: "Bob",
+          permission: "viewer",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    });
+
+    renderAppAt("/shares");
+    await screen.findByRole("heading", { name: "共享" });
+    fireEvent.click(screen.getByRole("tab", { name: "我共享的" }));
+
+    expect(await screen.findByText("协作文档")).toBeInTheDocument();
+    expect(screen.getByText(/Bob/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(await screen.findByRole("heading", { name: "撤销共享授权" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+
+    expect(await screen.findByText("已撤销共享授权")).toBeInTheDocument();
+    expect(await screen.findByText("尚未向其他用户或团队授权节点。")).toBeInTheDocument();
+  });
+
+  it("lists and revokes public share links from the shares page", async () => {
+    mockApi({
+      publicLinks: [
+        {
+          id: "link-1",
+          nodeType: "file",
+          nodeId: "019b0000-0000-7000-8000-000000000801",
+          name: "公开文件.txt",
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          tokenPrefix: "cfsh_abcde",
+          permission: "read",
+          expiresAt: null,
+          revokedAt: null,
+          createdAt: now,
+          lastAccessedAt: null,
+        },
+      ],
+    });
+
+    renderAppAt("/shares");
+    await screen.findByRole("heading", { name: "共享" });
+    fireEvent.click(screen.getByRole("tab", { name: "公开链接" }));
+
+    expect(await screen.findByText("公开文件.txt")).toBeInTheDocument();
+    expect(screen.getByText("有效")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(await screen.findByRole("heading", { name: "撤销分享链接" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
+
+    expect(await screen.findByText("分享链接已撤销")).toBeInTheDocument();
+    expect(await screen.findByText("尚未创建公开分享链接。")).toBeInTheDocument();
   });
 
 });

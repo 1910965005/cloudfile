@@ -5,6 +5,10 @@ export type ShareLinkDto = components["schemas"]["ShareLinkDto"];
 export type CreatedShareLinkResponse = components["schemas"]["CreatedShareLinkResponse"];
 export type PublicShareDto = components["schemas"]["PublicShareDto"];
 export type PublicShareEntryDto = components["schemas"]["PublicShareEntryDto"];
+export type ReceivedShareDto = components["schemas"]["ReceivedShareDto"];
+export type OutgoingShareDto = components["schemas"]["OutgoingShareDto"];
+export type PublicLinkItemDto = components["schemas"]["PublicLinkItemDto"];
+export type NodeGrantDto = components["schemas"]["NodeGrantDto"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -92,4 +96,81 @@ export function publicShareContentUrl(token: string): string {
 
 export function publicSharedFileContentUrl(token: string, fileId: string): string {
   return `/api/v1/public/shares/${encodeURIComponent(token)}/entries/${encodeURIComponent(fileId)}/content`;
+}
+
+
+export async function fetchReceivedShares(): Promise<ReceivedShareDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/shares/received", {
+    params: { query: { limit: 100, offset: 0 } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "收到的共享请求失败"));
+  }
+  return data;
+}
+
+export async function fetchOutgoingShares(): Promise<OutgoingShareDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/shares/outgoing", {
+    params: { query: { limit: 100, offset: 0 } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "共享授权请求失败"));
+  }
+  return data;
+}
+
+export async function fetchMyPublicLinks(): Promise<PublicLinkItemDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/shares/public-links", {
+    params: { query: { limit: 100, offset: 0 } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "公开链接列表请求失败"));
+  }
+  return data;
+}
+
+export async function revokeNodeGrant(
+  nodeType: string,
+  nodeId: string,
+  granteeType: string,
+  granteeId: string,
+): Promise<void> {
+  const { error, response } = await api.DELETE(
+    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    {
+      params: {
+        path: {
+          node_type: nodeType,
+          node_id: nodeId,
+          grantee_type: granteeType,
+          grantee_id: granteeId,
+        },
+      },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "撤销共享授权失败"));
+  }
+}
+
+export interface PublicDownloadOptions {
+  entry?: string | null;
+  path?: string | null;
+  format?: "zip" | "tar.gz";
+}
+
+export function publicShareDownloadUrl(
+  token: string,
+  options: PublicDownloadOptions = {},
+): string {
+  const params = new URLSearchParams();
+  if (options.entry) params.set("entry", options.entry);
+  else if (options.path) params.set("path", options.path);
+  if (options.format === "tar.gz") params.set("format", "tar.gz");
+  const suffix = params.toString();
+  return `/s/${encodeURIComponent(token)}/download${suffix ? `?${suffix}` : ""}`;
+}
+
+export function publicShareCompatibleDownloadUrl(token: string): string {
+  return `/s/${encodeURIComponent(token)}?download=1`;
 }

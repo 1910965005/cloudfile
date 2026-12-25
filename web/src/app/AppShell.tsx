@@ -106,7 +106,9 @@ export function AppShell() {
       ? "管理后台"
       : pathname.startsWith("/trash")
         ? "回收站"
-        : "文件";
+        : pathname.startsWith("/shares")
+          ? "共享"
+          : "文件";
 
   const modeIcon = useMemo(() => {
     if (mode === "system") return <Monitor size={16} />;
@@ -176,11 +178,14 @@ export function AppShell() {
               <Files size={18} />
               <span>文件</span>
             </Link>
-            <button className="side-link disabled" type="button" disabled title="规划中：共享视图">
+            <Link
+              className={`side-link${pathname.startsWith("/shares") ? " active" : ""}`}
+              to="/shares"
+              onClick={() => setSidebarOpen(false)}
+            >
               <Share2 size={18} />
               <span>共享</span>
-              <span className="side-badge">稍后</span>
-            </button>
+            </Link>
             <Link
               className={`side-link${pathname.startsWith("/trash") ? " active" : ""}`}
               to="/trash"

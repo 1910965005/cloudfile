@@ -1,3 +1,9 @@
+use std::{
+    io::Write,
+    pin::Pin,
+    task::{Context, Poll},
+};
+
 use axum::{
     Json,
     body::Body,
@@ -5,7 +11,10 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::Response,
 };
+use bytes::Bytes;
 use chrono::{DateTime, Utc};
+use flate2::{Compression, write::GzEncoder};
+use http_body::{Body as HttpBody, Frame};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -18,7 +27,10 @@ use crate::{
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
-    share::{self, PublicShare, PublicShareEntry, PublicShareFile, ShareError, ShareLink},
+    share::{
+        self, ArchiveFormat, PublicArchiveEntry, PublicDownload, PublicShare, PublicShareEntry,
+        PublicShareFile, ShareError, ShareLink,
+    },
     state::AppState,
 };
 
@@ -118,6 +130,293 @@ impl From<PublicShareEntry> for PublicShareEntryDto {
 #[serde(rename_all = "camelCase")]
 pub struct PublicEntriesQuery {
     pub parent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicDownloadQuery {
+    /// Entry ID inside a folder share (mutually exclusive with path).
+    pub entry: Option<Uuid>,
+    /// Path relative to the shared folder root (mutually exclusive with entry).
+    pub path: Option<String>,
+    /// Archive format for folders: zip (default) or tar.gz.
+    pub format: Option<String>,
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+struct ArchiveBody {
+    rx: tokio::sync::mpsc::Receiver<Result<Bytes, BoxError>>,
+}
+
+impl HttpBody for ArchiveBody {
+    type Data = Bytes;
+    type Error = BoxError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        match self.rx.poll_recv(cx) {
+            Poll::Ready(Some(Ok(bytes))) => Poll::Ready(Some(Ok(Frame::data(bytes)))),
+            Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(error))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+async fn write_chunk(
+    tx: &tokio::sync::mpsc::Sender<Result<Bytes, BoxError>>,
+    bytes: impl Into<Bytes>,
+) -> Result<(), BoxError> {
+    let bytes = bytes.into();
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    tx.send(Ok(bytes))
+        .await
+        .map_err(|error| Box::new(error) as BoxError)
+}
+
+fn archive_path(root_name: &str, relative: &str) -> String {
+    format!("{root_name}/{relative}")
+}
+
+struct ZipCentralEntry {
+    name: Vec<u8>,
+    crc: u32,
+    size: u32,
+    offset: u32,
+}
+
+async fn write_zip_archive(
+    storage: &cloudfile_storage::S3Storage,
+    tx: &tokio::sync::mpsc::Sender<Result<Bytes, BoxError>>,
+    root_name: &str,
+    entries: &[PublicArchiveEntry],
+) -> Result<(), BoxError> {
+    let mut central = Vec::with_capacity(entries.len());
+    let mut total_written: u64 = 0;
+    let dos_date: u16 = 0x0021;
+    let dos_time: u16 = 0;
+    for entry in entries {
+        let full_path = archive_path(root_name, &entry.path);
+        let name = full_path.into_bytes();
+        if name.len() > u16::MAX as usize {
+            return Err(Box::new(std::io::Error::other(
+                "archive entry name is too long",
+            )));
+        }
+        let offset = u32::try_from(total_written)
+            .map_err(|_| Box::new(std::io::Error::other("zip archive exceeds 4 GiB")))?;
+        let mut header = Vec::with_capacity(30 + name.len());
+        push_u32(&mut header, 0x0403_4b50);
+        push_u16(&mut header, 20);
+        push_u16(&mut header, 0x0808);
+        push_u16(&mut header, 0);
+        push_u16(&mut header, dos_time);
+        push_u16(&mut header, dos_date);
+        push_u32(&mut header, 0);
+        push_u32(&mut header, 0);
+        push_u32(&mut header, 0);
+        push_u16(&mut header, u16::try_from(name.len()).unwrap_or(0));
+        push_u16(&mut header, 0);
+        header.extend_from_slice(&name);
+        write_chunk(tx, header.clone()).await?;
+        total_written += header.len() as u64;
+
+        let mut hasher = crc32fast::Hasher::new();
+        let mut written: u64 = 0;
+        if let Some(key) = entry.object_key.as_deref() {
+            let bucket = entry.bucket.as_deref().ok_or_else(|| {
+                Box::new(std::io::Error::other("missing archive bucket")) as BoxError
+            })?;
+            if bucket != storage.bucket() {
+                return Err(Box::new(std::io::Error::other(
+                    "archive entry is stored in a different bucket",
+                )));
+            }
+            let mut stream = storage.get_object_stream(key, None).await?;
+            while let Some(chunk) = stream.next_chunk().await {
+                let chunk = chunk?;
+                if chunk.is_empty() {
+                    continue;
+                }
+                hasher.update(&chunk);
+                written += chunk.len() as u64;
+                total_written += chunk.len() as u64;
+                write_chunk(tx, chunk).await?;
+            }
+        }
+        if written != entry.size_bytes.max(0) as u64 {
+            return Err(Box::new(std::io::Error::other(
+                "archive entry size mismatch",
+            )));
+        }
+        let crc = hasher.finalize();
+        let size = u32::try_from(written)
+            .map_err(|_| Box::new(std::io::Error::other("zip entry exceeds 4 GiB")))?;
+        let mut descriptor = Vec::with_capacity(16);
+        push_u32(&mut descriptor, 0x0807_4b50);
+        push_u32(&mut descriptor, crc);
+        push_u32(&mut descriptor, size);
+        push_u32(&mut descriptor, size);
+        write_chunk(tx, descriptor).await?;
+        total_written += 16;
+        central.push(ZipCentralEntry {
+            name,
+            crc,
+            size,
+            offset,
+        });
+    }
+    let central_offset = u32::try_from(total_written)
+        .map_err(|_| Box::new(std::io::Error::other("zip archive exceeds 4 GiB")))?;
+    let mut central_bytes = Vec::new();
+    for entry in &central {
+        push_u32(&mut central_bytes, 0x0201_4b50);
+        push_u16(&mut central_bytes, 20);
+        push_u16(&mut central_bytes, 20);
+        push_u16(&mut central_bytes, 0x0808);
+        push_u16(&mut central_bytes, 0);
+        push_u16(&mut central_bytes, dos_time);
+        push_u16(&mut central_bytes, dos_date);
+        push_u32(&mut central_bytes, entry.crc);
+        push_u32(&mut central_bytes, entry.size);
+        push_u32(&mut central_bytes, entry.size);
+        push_u16(
+            &mut central_bytes,
+            u16::try_from(entry.name.len()).unwrap_or(0),
+        );
+        push_u16(&mut central_bytes, 0);
+        push_u16(&mut central_bytes, 0);
+        push_u16(&mut central_bytes, 0);
+        push_u16(&mut central_bytes, 0);
+        push_u32(&mut central_bytes, 0);
+        push_u32(&mut central_bytes, entry.offset);
+        central_bytes.extend_from_slice(&entry.name);
+    }
+    let central_len = central_bytes.len();
+    write_chunk(tx, central_bytes).await?;
+    let mut end = Vec::with_capacity(22);
+    push_u32(&mut end, 0x0605_4b50);
+    push_u16(&mut end, 0);
+    push_u16(&mut end, 0);
+    push_u16(&mut end, u16::try_from(central.len()).unwrap_or(u16::MAX));
+    push_u16(&mut end, u16::try_from(central.len()).unwrap_or(u16::MAX));
+    push_u32(&mut end, u32::try_from(central_len).unwrap_or(u32::MAX));
+    push_u32(&mut end, central_offset);
+    push_u16(&mut end, 0);
+    write_chunk(tx, end).await?;
+    Ok(())
+}
+
+fn push_u16(buffer: &mut Vec<u8>, value: u16) {
+    buffer.extend_from_slice(&value.to_le_bytes());
+}
+
+fn push_u32(buffer: &mut Vec<u8>, value: u32) {
+    buffer.extend_from_slice(&value.to_le_bytes());
+}
+
+fn tar_path_fields(path: &str) -> (Vec<u8>, Vec<u8>) {
+    let bytes = path.as_bytes();
+    if bytes.len() <= 100 {
+        return (bytes.to_vec(), Vec::new());
+    }
+    if let Some(split) = path.rfind('/')
+        && split <= 155
+        && bytes.len() - split - 1 <= 100
+    {
+        return (bytes[split + 1..].to_vec(), bytes[..split].to_vec());
+    }
+    let mut end = 100;
+    while end > 0 && !path.is_char_boundary(end) {
+        end -= 1;
+    }
+    (bytes[..end].to_vec(), Vec::new())
+}
+
+fn tar_header(name: &str, size: u64) -> [u8; 512] {
+    let mut header = [0u8; 512];
+    let (name_bytes, prefix_bytes) = tar_path_fields(name);
+    let copy_len = name_bytes.len().min(100);
+    header[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+    let prefix_len = prefix_bytes.len().min(155);
+    header[345..345 + prefix_len].copy_from_slice(&prefix_bytes[..prefix_len]);
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    let size_field = format!("{size:011o}\0");
+    header[124..136].copy_from_slice(size_field.as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].copy_from_slice(b"        ");
+    header[156] = b'0';
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let checksum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+    let checksum_field = format!("{checksum:06o}\0 ");
+    header[148..156].copy_from_slice(checksum_field.as_bytes());
+    header
+}
+
+async fn flush_gzip(
+    encoder: &mut GzEncoder<Vec<u8>>,
+    tx: &tokio::sync::mpsc::Sender<Result<Bytes, BoxError>>,
+) -> Result<(), BoxError> {
+    let inner = std::mem::take(encoder.get_mut());
+    write_chunk(tx, inner).await
+}
+
+async fn write_tar_gz_archive(
+    storage: &cloudfile_storage::S3Storage,
+    tx: &tokio::sync::mpsc::Sender<Result<Bytes, BoxError>>,
+    root_name: &str,
+    entries: &[PublicArchiveEntry],
+) -> Result<(), BoxError> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    for entry in entries {
+        let full_path = archive_path(root_name, &entry.path);
+        let header = tar_header(&full_path, entry.size_bytes.max(0) as u64);
+        encoder.write_all(&header)?;
+        flush_gzip(&mut encoder, tx).await?;
+        let mut written: u64 = 0;
+        if let Some(key) = entry.object_key.as_deref() {
+            let bucket = entry.bucket.as_deref().ok_or_else(|| {
+                Box::new(std::io::Error::other("missing archive bucket")) as BoxError
+            })?;
+            if bucket != storage.bucket() {
+                return Err(Box::new(std::io::Error::other(
+                    "archive entry is stored in a different bucket",
+                )));
+            }
+            let mut stream = storage.get_object_stream(key, None).await?;
+            while let Some(chunk) = stream.next_chunk().await {
+                let chunk = chunk?;
+                if chunk.is_empty() {
+                    continue;
+                }
+                written += chunk.len() as u64;
+                encoder.write_all(&chunk)?;
+                flush_gzip(&mut encoder, tx).await?;
+            }
+        }
+        if written != entry.size_bytes.max(0) as u64 {
+            return Err(Box::new(std::io::Error::other(
+                "archive entry size mismatch",
+            )));
+        }
+        let padding = ((512 - (written % 512)) % 512) as usize;
+        if padding > 0 {
+            encoder.write_all(&vec![0u8; padding])?;
+            flush_gzip(&mut encoder, tx).await?;
+        }
+    }
+    encoder.write_all(&[0u8; 1024])?;
+    let tail = encoder.finish()?;
+    write_chunk(tx, tail).await?;
+    Ok(())
 }
 
 /// Create a read-only public share link for an active file or folder.
@@ -305,6 +604,88 @@ pub async fn get_public_shared_file_content(
     shared_file_response(&state, file).await
 }
 
+/// Download a public share. Files stream their bytes; folders stream a ZIP
+/// (default) or tar.gz archive. `entry`/`path` select a descendant within a
+/// folder share; `?download=1` on the page URL redirects here at the edge.
+#[utoipa::path(
+    get,
+    path = "/api/v1/public/shares/{token}/download",
+    tag = "shares",
+    operation_id = "downloadPublicShare",
+    params(
+        ("token" = String, Path, description = "Share token"),
+        ("entry" = Option<Uuid>, Query, description = "Entry ID inside folder share"),
+        ("path" = Option<String>, Query, description = "Relative path inside folder share"),
+        ("format" = Option<String>, Query, description = "Folder archive format: zip or tar.gz")
+    ),
+    responses(
+        (status = 200, description = "File bytes or archive stream", body = String, content_type = "application/octet-stream"),
+        (status = 400, description = "Invalid selection/format", body = ErrorResponse),
+        (status = 404, description = "Share or entry not found", body = ErrorResponse),
+        (status = 413, description = "Archive exceeds limits", body = ErrorResponse)
+    )
+)]
+pub async fn download_public_share(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Query(query): Query<PublicDownloadQuery>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let storage = state
+        .storage()
+        .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
+    match share::resolve_public_download(
+        db,
+        &token,
+        query.entry,
+        query.path.as_deref(),
+        query.format.as_deref(),
+    )
+    .await?
+    {
+        PublicDownload::File(file) => shared_file_response(&state, file).await,
+        PublicDownload::Folder {
+            name,
+            format,
+            entries,
+        } => {
+            let filename = format!("{name}.{}", format.extension());
+            let content_type = match format {
+                ArchiveFormat::Zip => "application/zip",
+                ArchiveFormat::TarGz => "application/gzip",
+            };
+            let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, BoxError>>(8);
+            let storage = storage.clone();
+            let root_name = name.clone();
+            tokio::spawn(async move {
+                let result = match format {
+                    ArchiveFormat::Zip => {
+                        write_zip_archive(&storage, &tx, &root_name, &entries).await
+                    }
+                    ArchiveFormat::TarGz => {
+                        write_tar_gz_archive(&storage, &tx, &root_name, &entries).await
+                    }
+                };
+                if let Err(error) = result {
+                    let _ = tx
+                        .send(Err(
+                            Box::new(std::io::Error::other(error.to_string())) as BoxError
+                        ))
+                        .await;
+                }
+            });
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, content_type)
+                .header(header::CONTENT_DISPOSITION, content_disposition(&filename))
+                .header(header::CACHE_CONTROL, "private, no-store")
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .body(Body::new(ArchiveBody { rx }))
+                .map_err(|_| ApiError::internal("failed to build public archive response"))
+        }
+    }
+}
+
 async fn shared_file_response(
     state: &AppState,
     file: PublicShareFile,
@@ -356,6 +737,284 @@ async fn shared_file_response(
     builder
         .body(body)
         .map_err(|_| ApiError::internal("failed to build shared file response"))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareListQuery {
+    /// Page size (1-200, default 50).
+    pub limit: Option<i64>,
+    /// Offset (default 0).
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceivedShareDto {
+    pub node_type: String,
+    pub node_id: Uuid,
+    pub name: String,
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub parent_id: Option<Uuid>,
+    pub size_bytes: Option<i64>,
+    pub content_type: Option<String>,
+    pub permission: String,
+    pub grantee_type: String,
+    pub grantee_id: Uuid,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<share::ReceivedShareItem> for ReceivedShareDto {
+    fn from(item: share::ReceivedShareItem) -> Self {
+        Self {
+            node_type: item.node_type,
+            node_id: item.node_id,
+            name: item.name,
+            space_id: item.space_id,
+            space_name: item.space_name,
+            parent_id: item.parent_id,
+            size_bytes: item.size_bytes,
+            content_type: item.content_type,
+            permission: item.permission,
+            grantee_type: item.grantee_type,
+            grantee_id: item.grantee_id,
+            updated_at: item.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OutgoingShareDto {
+    pub grant_id: Uuid,
+    pub node_type: String,
+    pub node_id: Uuid,
+    pub name: String,
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub parent_id: Option<Uuid>,
+    pub grantee_type: String,
+    pub grantee_id: Uuid,
+    pub grantee_name: Option<String>,
+    pub permission: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<share::OutgoingShareItem> for OutgoingShareDto {
+    fn from(item: share::OutgoingShareItem) -> Self {
+        Self {
+            grant_id: item.grant_id,
+            node_type: item.node_type,
+            node_id: item.node_id,
+            name: item.name,
+            space_id: item.space_id,
+            space_name: item.space_name,
+            parent_id: item.parent_id,
+            grantee_type: item.grantee_type,
+            grantee_id: item.grantee_id,
+            grantee_name: item.grantee_name,
+            permission: item.permission,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicLinkItemDto {
+    pub id: Uuid,
+    pub node_type: String,
+    pub node_id: Uuid,
+    pub name: String,
+    pub space_id: Option<Uuid>,
+    pub space_name: Option<String>,
+    pub token_prefix: String,
+    pub permission: String,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub last_accessed_at: Option<DateTime<Utc>>,
+}
+
+impl From<share::PublicLinkItem> for PublicLinkItemDto {
+    fn from(item: share::PublicLinkItem) -> Self {
+        Self {
+            id: item.id,
+            node_type: item.node_type,
+            node_id: item.node_id,
+            name: item.name,
+            space_id: item.space_id,
+            space_name: item.space_name,
+            token_prefix: item.token_prefix,
+            permission: item.permission,
+            expires_at: item.expires_at,
+            revoked_at: item.revoked_at,
+            created_at: item.created_at,
+            last_accessed_at: item.last_accessed_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeGrantDto {
+    pub id: Uuid,
+    pub node_type: String,
+    pub node_id: Uuid,
+    pub grantee_type: String,
+    pub grantee_id: Uuid,
+    pub grantee_name: Option<String>,
+    pub permission: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl From<share::NodeGrantItem> for NodeGrantDto {
+    fn from(item: share::NodeGrantItem) -> Self {
+        Self {
+            id: item.id,
+            node_type: item.node_type,
+            node_id: item.node_id,
+            grantee_type: item.grantee_type,
+            grantee_id: item.grantee_id,
+            grantee_name: item.grantee_name,
+            permission: item.permission,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+        }
+    }
+}
+
+/// List direct node grants received by the current user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/shares/received",
+    tag = "shares",
+    operation_id = "listReceivedShares",
+    params(
+        ("limit" = Option<i64>, Query, description = "Page size (1-200, default 50)"),
+        ("offset" = Option<i64>, Query, description = "Offset (default 0)")
+    ),
+    responses(
+        (status = 200, description = "Received share roots", body = Vec<ReceivedShareDto>),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse)
+    )
+)]
+pub async fn list_received_shares(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ShareListQuery>,
+) -> Result<Json<Vec<ReceivedShareDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = share::list_received_shares(
+        db,
+        context.user.id,
+        query.limit.unwrap_or(50),
+        query.offset.unwrap_or(0),
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(ReceivedShareDto::from).collect()))
+}
+
+/// List node grants managed by the current user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/shares/outgoing",
+    tag = "shares",
+    operation_id = "listOutgoingShares",
+    params(
+        ("limit" = Option<i64>, Query, description = "Page size (1-200, default 50)"),
+        ("offset" = Option<i64>, Query, description = "Offset (default 0)")
+    ),
+    responses(
+        (status = 200, description = "Outgoing share grants", body = Vec<OutgoingShareDto>),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse)
+    )
+)]
+pub async fn list_outgoing_shares(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ShareListQuery>,
+) -> Result<Json<Vec<OutgoingShareDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = share::list_outgoing_shares(
+        db,
+        context.user.id,
+        query.limit.unwrap_or(50),
+        query.offset.unwrap_or(0),
+    )
+    .await?;
+    Ok(Json(rows.into_iter().map(OutgoingShareDto::from).collect()))
+}
+
+/// List the current user's active public share links (metadata only).
+#[utoipa::path(
+    get,
+    path = "/api/v1/shares/public-links",
+    tag = "shares",
+    operation_id = "listMyPublicLinks",
+    params(
+        ("limit" = Option<i64>, Query, description = "Page size (1-200, default 50)"),
+        ("offset" = Option<i64>, Query, description = "Offset (default 0)")
+    ),
+    responses(
+        (status = 200, description = "Public share links created by current user", body = Vec<PublicLinkItemDto>),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse)
+    )
+)]
+pub async fn list_my_public_links(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ShareListQuery>,
+) -> Result<Json<Vec<PublicLinkItemDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = share::list_my_public_links(
+        db,
+        context.user.id,
+        query.limit.unwrap_or(50),
+        query.offset.unwrap_or(0),
+    )
+    .await?;
+    Ok(Json(
+        rows.into_iter().map(PublicLinkItemDto::from).collect(),
+    ))
+}
+
+/// List grants on a node (space owner/admin).
+#[utoipa::path(
+    get,
+    path = "/api/v1/grants/{node_type}/{node_id}",
+    tag = "shares",
+    operation_id = "listNodeGrants",
+    params(
+        ("node_type" = String, Path, description = "Node type: file or folder"),
+        ("node_id" = Uuid, Path, description = "Node ID")
+    ),
+    responses(
+        (status = 200, description = "Node grants", body = Vec<NodeGrantDto>),
+        (status = 403, description = "Insufficient permission", body = ErrorResponse),
+        (status = 404, description = "Node not found", body = ErrorResponse)
+    )
+)]
+pub async fn list_node_grants(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((node_type, node_id)): Path<(String, Uuid)>,
+) -> Result<Json<Vec<NodeGrantDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = share::list_node_grants(db, context.user.id, &node_type, node_id).await?;
+    Ok(Json(rows.into_iter().map(NodeGrantDto::from).collect()))
 }
 
 #[allow(dead_code)]

@@ -1392,6 +1392,127 @@
         }
       }
     },
+    "/api/v1/folders/{folder_id}/path": {
+      "get": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Return the accessible folder path (breadcrumb). Stops at a shared-root\nboundary for node grants without exposing inaccessible ancestors.",
+        "operationId": "getFolderPath",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "description": "Folder ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accessible folder chain from root/shared root",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Folder not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/grants/{node_type}/{node_id}": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List grants on a node (space owner/admin).",
+        "operationId": "listNodeGrants",
+        "parameters": [
+          {
+            "name": "node_type",
+            "in": "path",
+            "description": "Node type: file or folder",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Node grants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NodeGrantDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}": {
       "put": {
         "tags": [
@@ -1757,6 +1878,96 @@
         }
       }
     },
+    "/api/v1/public/shares/{token}/download": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Download a public share. Files stream their bytes; folders stream a ZIP\n(default) or tar.gz archive. `entry`/`path` select a descendant within a\nfolder share; `?download=1` on the page URL redirects here at the edge.",
+        "operationId": "downloadPublicShare",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "description": "Entry ID inside folder share",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Relative path inside folder share",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Folder archive format: zip or tar.gz",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes or archive stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection/format",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share or entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Archive exceeds limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/shares/{token}/entries": {
       "get": {
         "tags": [
@@ -1899,6 +2110,174 @@
           },
           "404": {
             "description": "Share link not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shares/outgoing": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List node grants managed by the current user.",
+        "operationId": "listOutgoingShares",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-200, default 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset (default 0)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Outgoing share grants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OutgoingShareDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shares/public-links": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List the current user's active public share links (metadata only).",
+        "operationId": "listMyPublicLinks",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-200, default 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset (default 0)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public share links created by current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicLinkItemDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shares/received": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "List direct node grants received by the current user.",
+        "operationId": "listReceivedShares",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-200, default 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset (default 0)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Received share roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceivedShareDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
             "content": {
               "application/json": {
                 "schema": {
@@ -4334,6 +4713,56 @@
           }
         }
       },
+      "NodeGrantDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nodeType",
+          "nodeId",
+          "granteeType",
+          "granteeId",
+          "permission",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OidcProviderDto": {
         "type": "object",
         "required": [
@@ -4379,6 +4808,76 @@
           },
           "tasks": {
             "$ref": "#/components/schemas/TaskStatusCounts"
+          }
+        }
+      },
+      "OutgoingShareDto": {
+        "type": "object",
+        "required": [
+          "grantId",
+          "nodeType",
+          "nodeId",
+          "name",
+          "spaceId",
+          "spaceName",
+          "granteeType",
+          "granteeId",
+          "permission",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4506,6 +5005,105 @@
           }
         }
       },
+      "PublicDownloadQuery": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Entry ID inside a folder share (mutually exclusive with path)."
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Archive format for folders: zip (default) or tar.gz."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path relative to the shared folder root (mutually exclusive with entry)."
+          }
+        }
+      },
+      "PublicLinkItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nodeType",
+          "nodeId",
+          "name",
+          "tokenPrefix",
+          "permission",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastAccessedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "spaceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tokenPrefix": {
+            "type": "string"
+          }
+        }
+      },
       "PublicShareDto": {
         "type": "object",
         "required": [
@@ -4605,6 +5203,73 @@
           }
         }
       },
+      "ReceivedShareDto": {
+        "type": "object",
+        "required": [
+          "nodeType",
+          "nodeId",
+          "name",
+          "spaceId",
+          "spaceName",
+          "permission",
+          "granteeType",
+          "granteeId",
+          "updatedAt"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeType": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "RenameRequest": {
         "type": "object",
         "required": [
@@ -4690,6 +5355,27 @@
           },
           "tokenPrefix": {
             "type": "string"
+          }
+        }
+      },
+      "ShareListQuery": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Page size (1-200, default 50)."
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Offset (default 0)."
           }
         }
       },

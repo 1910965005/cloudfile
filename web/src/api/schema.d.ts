@@ -402,6 +402,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/folders/{folder_id}/path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return the accessible folder path (breadcrumb). Stops at a shared-root
+         *     boundary for node grants without exposing inaccessible ancestors.
+         */
+        get: operations["getFolderPath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grants/{node_type}/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List grants on a node (space owner/admin). */
+        get: operations["listNodeGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}": {
         parameters: {
             query?: never;
@@ -472,6 +509,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/shares/{token}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a public share. Files stream their bytes; folders stream a ZIP
+         *     (default) or tar.gz archive. `entry`/`path` select a descendant within a
+         *     folder share; `?download=1` on the page URL redirects here at the edge.
+         */
+        get: operations["downloadPublicShare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/shares/{token}/entries": {
         parameters: {
             query?: never;
@@ -518,6 +576,57 @@ export interface paths {
         post?: never;
         /** Revoke a share link. */
         delete: operations["revokeShareLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List node grants managed by the current user. */
+        get: operations["listOutgoingShares"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/public-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the current user's active public share links (metadata only). */
+        get: operations["listMyPublicLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List direct node grants received by the current user. */
+        get: operations["listReceivedShares"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1254,6 +1363,22 @@ export interface components {
             /** Format: uuid */
             parentId?: string | null;
         };
+        NodeGrantDto: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            granteeId: string;
+            granteeName?: string | null;
+            granteeType: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            permission: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         OidcProviderDto: {
             issuer: string;
             slug: string;
@@ -1267,6 +1392,28 @@ export interface components {
             /** Format: int64 */
             staleUploadSessions: number;
             tasks: components["schemas"]["TaskStatusCounts"];
+        };
+        OutgoingShareDto: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            grantId: string;
+            /** Format: uuid */
+            granteeId: string;
+            granteeName?: string | null;
+            granteeType: string;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            permission: string;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         PresignContentRequest: {
             /** @description Optional base64 checksum bound into the signed request header. */
@@ -1305,6 +1452,38 @@ export interface components {
             /** @description Retry a failed or stale preview by resetting it to pending. */
             retry?: boolean | null;
         };
+        PublicDownloadQuery: {
+            /**
+             * Format: uuid
+             * @description Entry ID inside a folder share (mutually exclusive with path).
+             */
+            entry?: string | null;
+            /** @description Archive format for folders: zip (default) or tar.gz. */
+            format?: string | null;
+            /** @description Path relative to the shared folder root (mutually exclusive with entry). */
+            path?: string | null;
+        };
+        PublicLinkItemDto: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            lastAccessedAt?: string | null;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            permission: string;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            /** Format: uuid */
+            spaceId?: string | null;
+            spaceName?: string | null;
+            tokenPrefix: string;
+        };
         PublicShareDto: {
             contentType?: string | null;
             name: string;
@@ -1336,6 +1515,26 @@ export interface components {
             /** @description `ok`, `unavailable` or `not_configured`. */
             storage: string;
         };
+        ReceivedShareDto: {
+            contentType?: string | null;
+            /** Format: uuid */
+            granteeId: string;
+            granteeType: string;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeType: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            permission: string;
+            /** Format: int64 */
+            sizeBytes?: number | null;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         RenameRequest: {
             name: string;
         };
@@ -1361,6 +1560,18 @@ export interface components {
             /** Format: date-time */
             revokedAt?: string | null;
             tokenPrefix: string;
+        };
+        ShareListQuery: {
+            /**
+             * Format: int64
+             * @description Page size (1-200, default 50).
+             */
+            limit?: number | null;
+            /**
+             * Format: int64
+             * @description Offset (default 0).
+             */
+            offset?: number | null;
         };
         SpaceDto: {
             /** Format: date-time */
@@ -2636,6 +2847,90 @@ export interface operations {
             };
         };
     };
+    getFolderPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Folder ID */
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accessible folder chain from root/shared root */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDto"][];
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listNodeGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node type: file or folder */
+                node_type: string;
+                /** @description Node ID */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Node grants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeGrantDto"][];
+                };
+            };
+            /** @description Insufficient permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Node not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setNodeGrant: {
         parameters: {
             query?: never;
@@ -2875,6 +3170,63 @@ export interface operations {
             };
         };
     };
+    downloadPublicShare: {
+        parameters: {
+            query?: {
+                /** @description Entry ID inside folder share */
+                entry?: string;
+                /** @description Relative path inside folder share */
+                path?: string;
+                /** @description Folder archive format: zip or tar.gz */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Share token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File bytes or archive stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Invalid selection/format */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Share or entry not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Archive exceeds limits */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPublicShareEntries: {
         parameters: {
             query?: {
@@ -2974,6 +3326,108 @@ export interface operations {
             };
             /** @description Share link not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOutgoingShares: {
+        parameters: {
+            query?: {
+                /** @description Page size (1-200, default 50) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Outgoing share grants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingShareDto"][];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyPublicLinks: {
+        parameters: {
+            query?: {
+                /** @description Page size (1-200, default 50) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public share links created by current user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLinkItemDto"][];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReceivedShares: {
+        parameters: {
+            query?: {
+                /** @description Page size (1-200, default 50) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Received share roots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedShareDto"][];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

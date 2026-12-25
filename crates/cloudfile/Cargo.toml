@@ -18,6 +18,8 @@ axum = "0.8"
 base64 = "0.22.1"
 bytes = "1.12.2"
 chrono = { version = "0.4", features = ["serde"] }
+crc32fast = "1.5.6"
+flate2 = "1.1.11"
 cloudfile-storage = { path = "../cloudfile-storage" }
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.2.17"

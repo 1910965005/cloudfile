@@ -206,7 +206,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 
 | 优先项 | 内容 | 设计文档 |
 | --- | --- | --- |
-| 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path` 选择内部条目；`?download=1` 兼容 302；manifest/aria2 规划）；安全限流/审计；后续密码保护、次数限制、固定版本、管理页、水印等增强 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path` 选择内部条目；`?download=1` 兼容 302；manifest/aria2 规划）；安全限流/审计；后续密码保护、次数限制、固定版本、管理页、水印等增强（**首期共享下载契约、内部共享列表/页面与边界路径已实现；增强待续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试 | [文件版本架构](file-versions-architecture.md) |
 | 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |

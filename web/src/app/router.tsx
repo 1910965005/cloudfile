@@ -20,6 +20,7 @@ import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
 import { PublicSharePage } from "../pages/PublicSharePage";
 import { SettingsPage } from "../pages/SettingsPage";
+import { SharesPage } from "../pages/SharesPage";
 import { TrashPage } from "../pages/TrashPage";
 import { AppShell } from "./AppShell";
 
@@ -170,6 +171,20 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const sharesRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "shares",
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tab?: "received" | "outgoing" | "public" } => ({
+    tab:
+      search.tab === "outgoing" || search.tab === "public" || search.tab === "received"
+        ? search.tab
+        : undefined,
+  }),
+  component: SharesPage,
+});
+
 const trashRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "trash",
@@ -209,6 +224,7 @@ const routeTree = rootRoute.addChildren([
     spaceRoute,
     folderRoute,
     settingsRoute,
+    sharesRoute,
     trashRoute,
     adminRoute,
     adminOverviewRoute,

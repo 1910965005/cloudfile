@@ -60,16 +60,13 @@ export async function fetchFolder(folderId: string): Promise<FolderDto> {
 }
 
 export async function fetchFolderPath(folderId: string): Promise<FolderDto[]> {
-  const chain: FolderDto[] = [];
-  const seen = new Set<string>();
-  let current: string | null = folderId;
-  while (current && !seen.has(current) && chain.length < 64) {
-    seen.add(current);
-    const folder = await fetchFolder(current);
-    chain.unshift(folder);
-    current = folder.parentId ?? null;
+  const { data, error, response } = await api.GET("/api/v1/folders/{folder_id}/path", {
+    params: { path: { folder_id: folderId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "目录路径请求失败"));
   }
-  return chain;
+  return data;
 }
 
 export async function fetchOpsSummary(): Promise<OpsSummaryResponse> {

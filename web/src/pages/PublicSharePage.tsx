@@ -5,8 +5,8 @@ import { useState } from "react";
 import {
   fetchPublicShare,
   fetchPublicShareEntries,
-  publicShareContentUrl,
-  publicSharedFileContentUrl,
+  publicShareCompatibleDownloadUrl,
+  publicShareDownloadUrl,
 } from "../api/share";
 import { formatBytes, formatDate } from "../format";
 
@@ -89,23 +89,45 @@ export function PublicSharePage({ token }: { token: string }) {
 
             {isFolder ? (
               <>
-                <nav className="breadcrumbs" aria-label="共享目录路径">
-                  <button className="crumb" type="button" onClick={() => setCrumbs([])}>
-                    {shareQuery.data?.name}
-                  </button>
-                  {crumbs.map((crumb, index) => (
-                    <span className="crumb-wrap" key={crumb.id}>
-                      <ChevronRight size={14} aria-hidden="true" />
-                      <button
-                        className="crumb"
-                        type="button"
-                        onClick={() => setCrumbs((previous) => previous.slice(0, index + 1))}
-                      >
-                        {crumb.name}
-                      </button>
-                    </span>
-                  ))}
-                </nav>
+                <div className="public-share-toolbar">
+                  <nav className="breadcrumbs" aria-label="共享目录路径">
+                    <button className="crumb" type="button" onClick={() => setCrumbs([])}>
+                      {shareQuery.data?.name}
+                    </button>
+                    {crumbs.map((crumb, index) => (
+                      <span className="crumb-wrap" key={crumb.id}>
+                        <ChevronRight size={14} aria-hidden="true" />
+                        <button
+                          className="crumb"
+                          type="button"
+                          onClick={() => setCrumbs((previous) => previous.slice(0, index + 1))}
+                        >
+                          {crumb.name}
+                        </button>
+                      </span>
+                    ))}
+                  </nav>
+                  <div className="public-share-download-links">
+                    <a
+                      className="button secondary compact"
+                      href={publicShareDownloadUrl(token, {
+                        entry: currentFolderId ?? undefined,
+                      })}
+                    >
+                      <Download size={14} />
+                      下载当前目录 ZIP
+                    </a>
+                    <a
+                      className="button ghost compact"
+                      href={publicShareDownloadUrl(token, {
+                        entry: currentFolderId ?? undefined,
+                        format: "tar.gz",
+                      })}
+                    >
+                      tar.gz
+                    </a>
+                  </div>
+                </div>
                 {entriesQuery.isPending ? (
                   <div className="route-loading">
                     <span className="spinner" aria-hidden="true" />
@@ -144,6 +166,14 @@ export function PublicSharePage({ token }: { token: string }) {
                             {entry.name}
                           </button>
                           <span className="file-meta">文件夹</span>
+                          <a
+                            className="button secondary compact"
+                            href={publicShareDownloadUrl(token, { entry: entry.id })}
+                            aria-label={`下载 ${entry.name}`}
+                          >
+                            <Download size={14} />
+                            下载
+                          </a>
                         </div>
                       ) : (
                         <div className="public-share-row" key={entry.id}>
@@ -156,7 +186,7 @@ export function PublicSharePage({ token }: { token: string }) {
                           </span>
                           <a
                             className="button secondary compact"
-                            href={publicSharedFileContentUrl(token, entry.id)}
+                            href={publicShareDownloadUrl(token, { entry: entry.id })}
                             download={entry.name}
                           >
                             <Download size={14} />
@@ -170,10 +200,22 @@ export function PublicSharePage({ token }: { token: string }) {
               </>
             ) : (
               <div className="public-share-actions">
-                <a className="button primary" href={publicShareContentUrl(token)} download={shareQuery.data?.name}>
-                  <Download size={16} />
-                  下载文件
-                </a>
+                <div className="public-share-actions-row">
+                  <a
+                    className="button primary"
+                    href={publicShareDownloadUrl(token)}
+                    download={shareQuery.data?.name}
+                  >
+                    <Download size={16} />
+                    下载文件
+                  </a>
+                  <a
+                    className="button ghost compact"
+                    href={publicShareCompatibleDownloadUrl(token)}
+                  >
+                    ?download=1
+                  </a>
+                </div>
                 <p className="settings-note">
                   该链接为只读访问；如果无法访问，请联系分享者确认链接是否已过期或撤销。
                 </p>

@@ -2653,3 +2653,90 @@ code {
     display: none;
   }
 }
+
+
+/* Shares overview & public download links */
+.shares-tabs {
+  display: inline-flex;
+  overflow: hidden;
+  width: fit-content;
+  padding: 4px;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  backdrop-filter: blur(var(--blur-surface));
+}
+
+.shares-tab {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+  font-weight: 550;
+}
+
+.shares-tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.shares-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.shared-space-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.shared-space-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.shared-space-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.shared-space-card > svg {
+  color: var(--warning);
+}
+
+.shared-space-card strong {
+  font-size: 0.86rem;
+}
+
+.compact-empty {
+  padding: 22px 12px;
+}
+
+.public-share-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.public-share-download-links,
+.public-share-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

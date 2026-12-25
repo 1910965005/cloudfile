@@ -13,6 +13,15 @@ export default defineConfig({
       "/healthz": { target: apiTarget, changeOrigin: true },
       "/readyz": { target: apiTarget, changeOrigin: true },
       "/metrics": { target: apiTarget, changeOrigin: true },
+      "^/s/[^/]+/download": {
+        target: apiTarget,
+        changeOrigin: true,
+        rewrite: (path) =>
+          path.replace(
+            /^\/s\/([^/]+)\/download/,
+            "/api/v1/public/shares/$1/download",
+          ),
+      },
     },
   },
   test: {
