@@ -6,7 +6,7 @@
 
 | 读者 | 推荐阅读顺序 |
 | --- | --- |
-| 新用户 | [Wiki 快速开始](wiki/Getting-Started.md) → [用户操作手册](wiki/User-Guide.md) → [共享指南](wiki/Sharing-Guide.md) → [WebDAV 连接指南](wiki/WebDAV-Guide.md)（规划） |
+| 新用户 | [项目概览](PROJECT.md) → [Wiki 快速开始](wiki/Getting-Started.md) → [用户操作手册](wiki/User-Guide.md) → [共享指南](wiki/Sharing-Guide.md) → [WebDAV 连接指南](wiki/WebDAV-Guide.md) |
 | 管理员 | [管理员手册](wiki/Admin-Guide.md) → [运维 Runbook](wiki/Operations-Runbook.md) → [生产部署指南](deployment.md) |
 | 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
 | 开发者 | [设计与工程标准](design-standards.md) → [架构设计 v0.8](architecture.md) → [决策记录 v0.8](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |

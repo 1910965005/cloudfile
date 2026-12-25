@@ -26,9 +26,9 @@
 
 Web 后续阶段与协作能力已继续落地：Web 完成 Phase 2/3（重命名/移动/删除、文件详情抽屉、预览灯箱序列导航、拖拽上传覆盖层、Toast、API Token 管理、上传偏好、配额管理/应急模式管理页）；新增回收站（软删除/恢复/永久删除/保留期清理，回收站期间保留配额与内容）、只读公开分享链接（哈希存储、过期/撤销、文件与文件夹公开只读页面）、文件复制（同租户跨目录/空间、配额与对象复制）以及管理员空间配额列表 API；`upload-core` 已抽离为 `web` 内的 workspace 包 `@cloudfile/upload-core`。文件版本、视频/PDF/Office 预览、OTel 与 Playwright E2E 仍为后续项。
 
-阶段 8 首期已完成：新增 Prometheus `GET /metrics`（HTTP 请求/耗时、限流拒绝、配额调整计数，以及任务队列、上传会话、预览资产、preview pack、同步日志、空间配额的数据库抓取 gauge）、`x-request-id` 请求 ID 与 tracing span、按客户端/类别的令牌桶限流（支持 `Retry-After`）与并发槽保护、平台管理员空间配额读写 API（`GET/PUT /api/v1/admin/spaces/{space_id}/quota`，带 `quota.updated` 审计）以及运维手册 [docs/operations.md](docs/operations.md)。OpenTelemetry OTLP 导出、多实例共享限流与 Playwright E2E 列为后续项。
+阶段 8 首期已完成：新增 Prometheus `GET /metrics`（HTTP 请求/耗时、限流拒绝、配额调整计数，以及任务队列、上传会话、预览资产、preview pack、同步日志、空间配额的数据库抓取 gauge）、`x-request-id` 请求 ID 与 tracing span、按客户端/类别的令牌桶限流（支持 `Retry-After`）与并发槽保护、平台管理员空间配额读写 API（`GET/PUT /api/v1/admin/spaces/{space_id}/quota`，带 `quota.updated` 审计）以及运维手册 [docs/operations.md](operations.md)。OpenTelemetry OTLP 导出、多实例共享限流与 Playwright E2E 列为后续项。
 
-架构规划已升级至 **v0.7**：在 v0.6 Web 应用壳/稳定 ID 路由/主题系统之外，新增全客户端**变更流与增量同步协议**——持久化空间变更日志、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 唤醒通知、checkpoint/compaction 分代快照与日志清理，以及统一客户端同步状态机。Web 指南见 [Web 界面需求与开发指南](docs/web-ui-guide.md)，同步协议见 [变更流与增量同步协议](docs/sync-protocol.md)，整体阶段与下一步候选见 [当前状态与任务规划](docs/roadmap.md)。
+架构规划已升级至 **v0.7**：在 v0.6 Web 应用壳/稳定 ID 路由/主题系统之外，新增全客户端**变更流与增量同步协议**——持久化空间变更日志、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 唤醒通知、checkpoint/compaction 分代快照与日志清理，以及统一客户端同步状态机。Web 指南见 [Web 界面需求与开发指南](web-ui-guide.md)，同步协议见 [变更流与增量同步协议](sync-protocol.md)，整体阶段与下一步候选见 [当前状态与任务规划](roadmap.md)。
 
 开发环境 API 启动时会幂等创建本地管理员（Compose 默认用户名 `admin`，密码 `cloudfile-dev-admin-password`，仅用于本地开发）；OIDC 使用 Dex 测试账号 `admin@cloudfile.local` / `password`。
 
@@ -59,7 +59,7 @@ make down
 
 如果当前用户没有 Docker 权限，可覆盖 Compose 命令，例如：`make up COMPOSE="sudo docker compose"`。
 
-生产部署使用独立的 `compose.prod.yaml`（生产 Web 静态镜像 + Nginx SPA fallback/反代、生产 Rust 镜像、独立凭据与健康检查），变量模板见 `.env.production.example`，完整步骤、TLS 反代示例、同源中转/受控直传模式与备份恢复见 [生产部署指南](docs/deployment.md)。
+生产部署使用独立的 `compose.prod.yaml`（生产 Web 静态镜像 + Nginx SPA fallback/反代、生产 Rust 镜像、独立凭据与健康检查），变量模板见 `.env.production.example`，完整步骤、TLS 反代示例、同源中转/受控直传模式与备份恢复见 [生产部署指南](deployment.md)。
 
 ```bash
 cp .env.production.example .env   # 修改强密码/公网 URL
@@ -104,22 +104,22 @@ Compose 默认提供以下开发服务：
 
 ## 文档
 
-- [架构设计（当前 v0.7）](docs/architecture.md)：总体架构、身份与空间模型、上传下载体系、预览缩略图、Web 界面与主题架构、变更流与增量同步、数据模型、任务生命周期、技术选型与演进路线。
-- [当前状态与任务规划（v0.7）](docs/roadmap.md)：阶段 0-7 首期交付基线、架构收敛决策、阶段 8-13（含阶段 10 同步协议）与 Web 界面优化任务拆分、验收标准与下一步候选。
-- [决策记录（v0.7）](docs/decisions.md)：D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 S1-S6 决策、Web/同步架构取舍、缩略图存储分析、方案对比与参考资料。
-- [Web 界面需求与开发指南（v0.7）](docs/web-ui-guide.md)：Web 信息架构、稳定 ID 路由、文件主界面、设置/管理后台、Windows Fluent 主题系统、前端工程规范与 Phase 1-4 实施计划。
-- [生产部署指南](docs/deployment.md)：`compose.prod.yaml` 生产栈、生产 Web 静态镜像与 SPA fallback、反向代理 TLS 示例、上传/下载部署模式、备份恢复与验证清单。
-- [运维、可观测性与生产加固指南](docs/operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
-- [变更流与增量同步协议（v0.7）](docs/sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
-- [文档中心](docs/README.md)：按角色/用途索引全部设计、标准、规划、部署、运维与 Wiki 文档。
-- [项目详细规划](docs/project-planning.md)：当前基线、v0.8 确认优先范围、系统结构、详细路线图与任务拆分、里程碑、质量门禁、风险与决策事项。
-- [设计与工程标准（v0.8）](docs/design-standards.md)：架构/API/数据库/任务/安全/前端/测试/文档统一标准与评审检查清单。
-- [共享与 WebDAV 架构](docs/sharing-webdav-architecture.md)：内部/公开共享、`/shares`/`/s/{token}`/下载契约、WebDAV 网关与 `/settings/webdav` 引导。
-- [文件版本架构](docs/file-versions-architecture.md)：`file_version`、恢复语义、配额口径、策略与清理、Web 版本历史。
-- [异步复制与清理架构](docs/async-copy-cleanup-architecture.md)：文件夹异步复制、回收站批量清空、高性能异步清理与任务治理。
-- [价格、成本与资源预算](docs/pricing-and-cost.md)：部署成本公式、档位资源预算、假设参数下的成本示例、可选商业化定价模型与采购检查清单。
-- [Wiki 操作手册](docs/wiki/Home.md)：快速开始、用户/管理员手册、共享与 WebDAV 指南、部署指南、运维 Runbook、开发指南、API 指南、故障排查 FAQ、发布说明。
-- [RustFS 兼容性测试记录](docs/rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
+- [架构设计（当前 v0.7）](architecture.md)：总体架构、身份与空间模型、上传下载体系、预览缩略图、Web 界面与主题架构、变更流与增量同步、数据模型、任务生命周期、技术选型与演进路线。
+- [当前状态与任务规划（v0.7）](roadmap.md)：阶段 0-7 首期交付基线、架构收敛决策、阶段 8-13（含阶段 10 同步协议）与 Web 界面优化任务拆分、验收标准与下一步候选。
+- [决策记录（v0.7）](decisions.md)：D1-D10、O1-O8、T1-T8、P1-P7、W1-W8 与 S1-S6 决策、Web/同步架构取舍、缩略图存储分析、方案对比与参考资料。
+- [Web 界面需求与开发指南（v0.7）](web-ui-guide.md)：Web 信息架构、稳定 ID 路由、文件主界面、设置/管理后台、Windows Fluent 主题系统、前端工程规范与 Phase 1-4 实施计划。
+- [生产部署指南](deployment.md)：`compose.prod.yaml` 生产栈、生产 Web 静态镜像与 SPA fallback、反向代理 TLS 示例、上传/下载部署模式、备份恢复与验证清单。
+- [运维、可观测性与生产加固指南](operations.md)：Prometheus 指标、请求 ID、限流/并发保护配置、管理员配额 API、预览 pack/缓存配置、备份恢复与故障排查。
+- [变更流与增量同步协议（v0.7）](sync-protocol.md)：变更日志数据模型、游标/快照/增量 API、SSE 通知、checkpoint/compaction、高性能策略、客户端同步状态机与阶段 10 实施验收。
+- [文档中心](INDEX.md)：按角色/用途索引全部设计、标准、规划、部署、运维与 Wiki 文档。
+- [项目详细规划](project-planning.md)：当前基线、v0.8 确认优先范围、系统结构、详细路线图与任务拆分、里程碑、质量门禁、风险与决策事项。
+- [设计与工程标准（v0.8）](design-standards.md)：架构/API/数据库/任务/安全/前端/测试/文档统一标准与评审检查清单。
+- [共享与 WebDAV 架构](sharing-webdav-architecture.md)：内部/公开共享、`/shares`/`/s/{token}`/下载契约、WebDAV 网关与 `/settings/webdav` 引导。
+- [文件版本架构](file-versions-architecture.md)：`file_version`、恢复语义、配额口径、策略与清理、Web 版本历史。
+- [异步复制与清理架构](async-copy-cleanup-architecture.md)：文件夹异步复制、回收站批量清空、高性能异步清理与任务治理。
+- [价格、成本与资源预算](pricing-and-cost.md)：部署成本公式、档位资源预算、假设参数下的成本示例、可选商业化定价模型与采购检查清单。
+- [Wiki 操作手册](wiki/Home.md)：快速开始、用户/管理员手册、共享与 WebDAV 指南、部署指南、运维 Runbook、开发指南、API 指南、故障排查 FAQ、发布说明。
+- [RustFS 兼容性测试记录](rustfs-compatibility.md)：RustFS 1.1.0、CRC64NVME、预签名与 CORS 的实测结果。
 
 ## 架构版本
 

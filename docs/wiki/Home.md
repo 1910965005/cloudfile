@@ -29,7 +29,7 @@
 | [API 指南](API-Guide.md) | 集成开发者 | 认证、错误格式、接口分组、curl 示例、公开分享与同步 |
 | [故障排查与 FAQ](Troubleshooting-FAQ.md) | 所有人 | 常见问题、日志定位、环境重置、已知限制 |
 | [发布说明与里程碑](Release-Notes.md) | 所有人 | 阶段/标签、迁移、破坏性变更、测试与验证记录 |
-| [文档中心](../README.md) | 所有人 | 全部文档导航与状态说明 |
+| [文档中心](../INDEX.md) | 所有人 | 全部文档导航与状态说明 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.8 确认优先范围、详细路线图、任务拆分、里程碑、风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | v0.8 详细设计 |
