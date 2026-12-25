@@ -9,6 +9,18 @@ export type ReceivedShareDto = components["schemas"]["ReceivedShareDto"];
 export type OutgoingShareDto = components["schemas"]["OutgoingShareDto"];
 export type PublicLinkItemDto = components["schemas"]["PublicLinkItemDto"];
 export type NodeGrantDto = components["schemas"]["NodeGrantDto"];
+export type PublicShareUnlockResponse = components["schemas"]["PublicShareUnlockResponse"];
+export type DirectoryUserDto = components["schemas"]["DirectoryUserDto"];
+export type DirectoryTeamDto = components["schemas"]["DirectoryTeamDto"];
+export type SpaceMemberDto = components["schemas"]["SpaceMemberDto"];
+
+function errorCode(error: unknown): string | null {
+  if (typeof error === "object" && error !== null && "error" in error) {
+    const detail = (error as { error?: { code?: string } }).error;
+    return detail?.code ?? null;
+  }
+  return null;
+}
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -20,16 +32,42 @@ function errorMessage(error: unknown, status: number, prefix: string): string {
   return `${prefix}（HTTP ${status}）`;
 }
 
+export class PublicShareError extends Error {
+  status: number;
+  code: string | null;
+
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = "PublicShareError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface CreateShareLinkInput {
+  expiresAt?: string | null;
+  password?: string | null;
+  maxDownloads?: number | null;
+  maxViews?: number | null;
+  pinnedVersionId?: string | null;
+}
+
 export async function createShareLink(
   nodeType: "file" | "folder",
   nodeId: string,
-  expiresAt: string | null,
+  input: CreateShareLinkInput,
 ): Promise<CreatedShareLinkResponse> {
   const { data, error, response } = await api.POST(
     "/api/v1/nodes/{node_type}/{node_id}/share-links",
     {
       params: { path: { node_type: nodeType, node_id: nodeId } },
-      body: { expiresAt },
+      body: {
+        expiresAt: input.expiresAt ?? null,
+        password: input.password ?? null,
+        maxDownloads: input.maxDownloads ?? null,
+        maxViews: input.maxViews ?? null,
+        pinnedVersionId: input.pinnedVersionId ?? null,
+      },
     },
   );
   if (!response.ok || !data) {
@@ -66,7 +104,32 @@ export async function fetchPublicShare(token: string): Promise<PublicShareDto> {
     params: { path: { token } },
   });
   if (!response.ok || !data) {
-    throw new Error(errorMessage(error, response.status, "分享链接不可用"));
+    throw new PublicShareError(
+      errorMessage(error, response.status, "分享链接不可用"),
+      response.status,
+      errorCode(error),
+    );
+  }
+  return data;
+}
+
+export async function unlockPublicShare(
+  token: string,
+  password: string,
+): Promise<PublicShareUnlockResponse> {
+  const { data, error, response } = await api.POST(
+    "/api/v1/public/shares/{token}/unlock",
+    {
+      params: { path: { token } },
+      body: { password },
+    },
+  );
+  if (!response.ok || !data) {
+    throw new PublicShareError(
+      errorMessage(error, response.status, "解锁失败"),
+      response.status,
+      errorCode(error),
+    );
   }
   return data;
 }
@@ -85,7 +148,11 @@ export async function fetchPublicShareEntries(
     },
   );
   if (!response.ok || !data) {
-    throw new Error(errorMessage(error, response.status, "共享目录请求失败"));
+    throw new PublicShareError(
+      errorMessage(error, response.status, "共享目录请求失败"),
+      response.status,
+      errorCode(error),
+    );
   }
   return data;
 }
@@ -98,6 +165,9 @@ export function publicSharedFileContentUrl(token: string, fileId: string): strin
   return `/api/v1/public/shares/${encodeURIComponent(token)}/entries/${encodeURIComponent(fileId)}/content`;
 }
 
+export function publicShareManifestUrl(token: string, format: "json" | "aria2"): string {
+  return `/api/v1/public/shares/${encodeURIComponent(token)}/manifest?format=${format}`;
+}
 
 export async function fetchReceivedShares(): Promise<ReceivedShareDto[]> {
   const { data, error, response } = await api.GET("/api/v1/shares/received", {
@@ -150,6 +220,104 @@ export async function revokeNodeGrant(
   );
   if (!response.ok) {
     throw new Error(errorMessage(error, response.status, "撤销共享授权失败"));
+  }
+}
+
+export async function fetchNodeGrants(
+  nodeType: string,
+  nodeId: string,
+): Promise<NodeGrantDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/grants/{node_type}/{node_id}", {
+    params: { path: { node_type: nodeType, node_id: nodeId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "节点授权列表请求失败"));
+  }
+  return data;
+}
+
+export async function setNodeGrant(
+  nodeType: string,
+  nodeId: string,
+  granteeType: string,
+  granteeId: string,
+  permission: string,
+): Promise<void> {
+  const { error, response } = await api.PUT(
+    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    {
+      params: {
+        path: {
+          node_type: nodeType,
+          node_id: nodeId,
+          grantee_type: granteeType,
+          grantee_id: granteeId,
+        },
+      },
+      body: { permission },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "设置共享授权失败"));
+  }
+}
+
+export async function searchDirectoryUsers(query: string): Promise<DirectoryUserDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/directory/users", {
+    params: { query: { q: query, limit: 20 } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "用户查找失败"));
+  }
+  return data;
+}
+
+export async function searchDirectoryTeams(query: string): Promise<DirectoryTeamDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/directory/teams", {
+    params: { query: { q: query, limit: 20 } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "团队查找失败"));
+  }
+  return data;
+}
+
+export async function fetchSpaceMembers(spaceId: string): Promise<SpaceMemberDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/spaces/{space_id}/members", {
+    params: { path: { space_id: spaceId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "空间成员请求失败"));
+  }
+  return data;
+}
+
+export async function setSpaceMemberRole(
+  spaceId: string,
+  userId: string,
+  role: string,
+): Promise<void> {
+  const { error, response } = await api.PUT(
+    "/api/v1/spaces/{space_id}/members/{user_id}",
+    {
+      params: { path: { space_id: spaceId, user_id: userId } },
+      body: { role },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "设置成员角色失败"));
+  }
+}
+
+export async function removeSpaceMember(spaceId: string, userId: string): Promise<void> {
+  const { error, response } = await api.DELETE(
+    "/api/v1/spaces/{space_id}/members/{user_id}",
+    {
+      params: { path: { space_id: spaceId, user_id: userId } },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "移除空间成员失败"));
   }
 }
 

@@ -10,6 +10,25 @@
 - 文档体系重构：`docs/INDEX.md`、`docs/wiki/Home.md`、项目规划、路线图、API 指南、共享/用户/管理员/开发/快速开始/运维/FAQ/发布说明统一到 v0.9 基线与 M11 状态；根目录与 `docs/` 不保留 `README.md`。
 - 接口定义与质量门禁：所有 API 端点统一登记在 `openapi/openapi.json`、`crates/cloudfile/src/openapi.rs` 与契约测试；后续 M11 新端点必须同步生成 OpenAPI/Web schema 并更新 API 契约文档。
 
+## 0.2.1 M11 共享安全与内部授权管理首期（2026-12-26）
+
+- 数据库迁移 `0013_share_security_authorization.sql`：`share_link` 增加 `password_hash`、`max_downloads/download_count`、`max_views/view_count`、`pinned_version_id`（外键 `ON DELETE SET NULL`）；新增 `share_access_session`（仅存访问会话 token 哈希、过期时间）；增加用户/团队/授权/成员查询索引。
+- 公开分享安全（7.1 首期）：
+  - 创建分享支持 `password`（4–128 字符，Argon2id 哈希）、`maxDownloads`、`maxViews`、`pinnedVersionId`（仅文件分享且版本必须属于该文件）。
+  - 新增 `POST /api/v1/public/shares/{token}/unlock`：校验密码后创建默认 30 分钟访问会话（`CLOUDFILE_SHARE_ACCESS_MINUTES`，5–1440），返回一次性访问 token 并设置按分享区分的 HttpOnly Cookie `cf_share_<prefix>`；非浏览器客户端可用 `X-Share-Access`。密码错误返回 401 `invalid_share_password` 并写审计；未带有效会话返回 401 `share_password_required`；撤销链接清除会话。
+  - 访问次数在元数据读取时原子校验/递增；下载次数在文件内容/子项目/归档请求开始时原子校验/递增；次数耗尽、过期、撤销、节点不可用统一 404（不泄露原因）。
+  - 固定版本分享按固定版本的大小/类型/blob 返回；手工删除被活跃分享固定的历史版本返回 409 `conflict`，`version.cleanup` 自动清理跳过固定版本；撤销后即可删除。
+  - `GET /api/v1/shares/public-links` 与单节点链接列表返回 `passwordProtected`、`maxDownloads/downloadCount`、`maxViews/viewCount`、`pinnedVersionId/pinnedVersionNo`、`lastAccessedAt`，不返回密码哈希/明文。
+  - 新增 `GET /api/v1/public/shares/{token}/manifest?format=json|aria2`：递归文件清单（路径/大小/类型/下载 URL）或 aria2 输入文本（`out=相对路径`），仅文件夹分享、受条目/字节上限、密码访问会话与限流约束；不读取对象内容。
+- 内部共享与成员管理（7.2 首期）：
+  - 新增最小目录查找 `GET /api/v1/directory/users?q=&limit=`（同租户活跃用户）与 `GET /api/v1/directory/teams?q=&limit=`（当前用户所属团队）；新增 `GET /api/v1/spaces/{space_id}/members`（空间成员可见）。
+  - `/shares?tab=outgoing`：节点授权支持内联调整权限（viewer/editor/admin）；新增“添加节点授权”表单（目录查找选择用户/团队）；“团队空间成员”区支持选择可管理的团队空间、列出成员、通过用户查找添加、调整角色、移除，至少保留一名所有者的冲突按错误提示。
+  - 文件详情分享对话框新增公开分享密码/次数/固定版本选项与内部节点授权区（列出/添加/调整/移除，非管理员显示无权限说明）。
+  - `/shares?tab=public` 显示密码保护、访问/下载计数与上限、固定版本、最近访问；`/s/{token}` 支持密码解锁表单（错误密码提示、解锁后自动加载内容）和文件夹清单链接。
+- 安全/审计：新增 `share_link.unlocked`、`share_link.unlock_failed` 审计；`share_link.downloaded` 记录固定版本信息；公开响应 `Cache-Control: private, no-store`/`nosniff`；权限/成员写入沿用领域函数并发送 `access_changed`。
+- 真实验证：迁移 `0013` 应用成功，API/Worker 重启后 `/readyz=ready`；真实 HTTP 冒烟覆盖未解锁 401/错误密码 401/解锁成功/元数据与下载计数/固定版本大小/下载次数耗尽 404/固定版本删除 409/撤销后版本可删 204/文件夹 manifest JSON+aria2/目录用户（含无邮箱本地管理员）/空间成员/回收站清理/Vite 公开页代理 200。
+- 暂未实现：水印/二维码、访问分析图表、分享设置修改 API、文件请求管理 UI/审核、Webhook 管理 UI 与通知渠道。
+
 ## 0.1 v0.8 首批实现进展（已完成首期）
 
 ## 0.1 v0.8 首批实现进展（进行中）
@@ -123,9 +142,10 @@
 ## 6. 验证记录
 
 ### 2026-12-26 当前验证基线
-- [x] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`（通过；v0.9 文档提交前）
-- [x] 定向 Rust 回归：`async_jobs`（含文件夹 purge 解绑上传会话回归）、`worker`、`m10_features` 通过
-- [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：48 passed，2 个测试文件）
+- [x] `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`（通过）
+- [x] M11 后端定向测试：`m11_sharing`（密码解锁/Count/固定版本/清单/目录与成员）、`share_links`、`shares_internal`、`versions`、`api` 全部通过
+- [x] M9/M10 定向回归：`async_jobs`（含文件夹 purge 解绑上传会话回归）、`worker`、`m10_features` 通过
+- [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：51 passed，2 个测试文件；新增密码分享/解锁/内部授权/成员管理测试）
 - [x] 开发栈真实 HTTP 冒烟：搜索/活动/共享/回收站/能力探测/目录路径解析/上传/版本 200；文件夹异步复制成功；回收站含上传文件文件夹批量永久删除 `succeeded`（4/4，释放 11 字节）
 - [ ] 全量 `cargo test --workspace --all-targets`（需 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`；低资源主机建议 CI 或阶段末后台执行）
 

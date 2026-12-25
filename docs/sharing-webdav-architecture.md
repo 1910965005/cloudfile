@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.9 设计与实现对齐（M6/M7/M8/M10 首期已实现；M11 7.1/7.2 首期增强推进中） |
+| 文档状态 | v0.9 设计与实现对齐（M6/M7/M8/M10/M11 首期已实现） |
 | 日期 | 2026-12-26 |
 | 关联文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[设计与工程标准](design-standards.md)、[API 契约与接口规范](api-contract.md)、[Web 指南](web-ui-guide.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 当前实现 | 已实现：只读公开分享链接与统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础与批量/异步复制、文件版本、独立 WebDAV 网关 `cloudfile-dav` + Web `/settings/webdav` + Rust CLI、文件请求 `/r/{token}`、元数据搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity` 与 Webhook 订阅/签名/重试。M11 正在补齐 7.1/7.2 首期：公开分享密码/访问与下载次数/固定版本/访问统计/manifest+aria2；内部目录查找/授权编辑/空间成员管理 UI；水印/二维码与通知渠道后续 |
+| 当前实现 | 已实现：只读公开分享链接与统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础与批量/异步复制、文件版本、独立 WebDAV 网关 `cloudfile-dav` + Web `/settings/webdav` + Rust CLI、文件请求 `/r/{token}`、元数据搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity` 与 Webhook 订阅/签名/重试。M11 首期已实现：公开分享密码/访问与下载次数/固定版本/访问统计/manifest+aria2；内部目录查找/授权编辑/空间成员管理 UI；水印/二维码与通知渠道后续 |
 
 ## 1. 共享模型总览
 
@@ -303,7 +303,7 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 | 7.5 WebDAV + CLI | WebDAV 网关（第 6 节）+ Web `/settings/webdav` 引导；Rust CLI 复用 API/Token/OpenAPI | 首期已实现；PROPPATCH/跨空间 MOVE/COPY/>5 GiB PUT/桌面手工验收待后续 |
 | 7.6 活动与通知 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内通知/邮件/IM（可插拔）、权限过滤 | 活动与 Webhook 首期已实现；通知渠道/管理 UI 待后续 |
 
-## 8. M11 分享安全与授权管理首期契约（设计）
+## 8. M11 分享安全与授权管理首期契约（已实现）
 
 ### 8.1 公开分享安全
 

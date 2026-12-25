@@ -815,7 +815,7 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 | 异步清理/复制/回收站批量（M9） | 首期已实现 | `copy_job` staging 隐藏根 + 配额预占/结算/释放 + S3 CopyObject/DeleteObjects；`trash_batch` 异步 purge/restore/clear 逐项结果；过期 sweep 只入队；`worker-copy`/任务归档/指标 |
 | 文件请求/搜索/活动/Webhook（M10） | 首期已实现 | `/r/{token}` 公开单文件提交 + `file_request` 哈希 Token/限额/撤销/审计；`/api/v1/search` 成员空间元数据搜索 + `/search`；`/api/v1/activity` 审计时间线 + `/activity`；平台管理员 Webhook + HMAC-SHA256 + `scan` 队列重试/死信 |
 | Web 交互收敛（v0.9） | 已完成 | 单一位置栏（可点击面包屑 + 编辑路径解析 `/a/c/dd`）；友好类型/父目录/文件或目录 ID；配额 KB/MB/GB 选择与 >100% 真实百分比；长文件名省略；搜索类型图标/详情直达；居中简化登录页；移动端 `100dvh` 侧边栏 |
-| 下一大进程（规划） | 待开启 | 7.1 公开分享增强（密码/次数/固定版本/访问统计/管理页/水印/manifest）、7.2 内部共享授权管理 UI 与成员/用户查找、通知渠道扩展；其后评估阶段 12 媒体/PDF/Office 预览、全文/trigram 搜索与 WebDAV 后续增强 |
+| 下一大进程 M11（7.1/7.2 首期） | 首期已实现 | 公开分享密码解锁/访问与下载次数/固定版本/计数统计/manifest+aria2；最小目录用户/团队查找、空间成员列表、`/shares` 节点授权调整/添加与团队空间成员管理 UI、文件详情节点授权区；水印/二维码、访问分析图表与通知渠道仍待后续 |
 
 ### 24.2 进程与队列拓扑（实现态）
 
@@ -859,13 +859,12 @@ CLI ─────────────> REST API（Bearer Token，不直连
 - **登录与移动端**：登录页居中单卡片、去除营销介绍，仅保留登录方式与紧凑“控制面/对象存储”状态；移动端侧边栏使用 `100dvh`/`max-height`、安全区 padding 与独立滚动，Android Chrome 地址栏显示状态不影响底部退出登录控件。
 - **文档入口**：根目录/`docs` 不保留 `README.md`，项目说明位于 `docs/PROJECT.md`，文档索引位于 `docs/INDEX.md`，Wiki 导航位于 `docs/wiki/Home.md`。
 
-### 24.6 下一大进程建议（7.1/7.2 分享与授权增强）
+### 24.6 下一大进程 M11：共享安全与内部授权管理首期（已落地）
 
-在进入阶段 12 媒体预览/全文搜索前，优先完成 v0.8 路线中的分享与内部授权收口：
+M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_share_security_authorization.sql`：
 
-1. 公开分享增强（7.1）：密码保护（哈希验证/短期会话）、下载次数与访问次数限制、固定版本分享（与版本清理的引用保护）、访问统计与分享管理页、递归 manifest/aria2 清单、可选水印/二维码。
-2. 内部共享管理（7.2）：`/shares` 成员与节点授权写入 UI、最小用户/团队查找 API、授权调整/撤销批量操作、共享根通知/审计完善。
-3. 通知渠道扩展（7.6 后续）：在现有审计/Webhook 基础上增加站内通知/邮件/IM 适配器，保持可插拔与权限过滤。
-4. 搜索与 WebDAV 增强（按需）：数据量增长后启用 trigram/全文索引；WebDAV `PROPPATCH`、跨空间 MOVE/COPY、>5 GiB 分片上传与桌面客户端手工验收。
+1. **公开分享安全（7.1 首期）**：`share_link` 增加密码 Argon2id 哈希、访问/下载次数上限与计数、固定版本外键；`POST /public/shares/{token}/unlock` 创建设默认 30 分钟（`CLOUDFILE_SHARE_ACCESS_MINUTES`）访问会话（`share_access_session` 仅存 token 哈希，按分享区分 HttpOnly Cookie `cf_share_<prefix>` 或 `X-Share-Access`）；次数耗尽/失效统一 404，密码错误 401 `invalid_share_password`；固定版本被活跃分享固定时禁止删除/清理；公开清单 `GET .../manifest?format=json|aria2` 只读元数据；管理列表返回 `passwordProtected/downloadCount/maxDownloads/viewCount/maxViews/pinnedVersionNo/lastAccessedAt`。
+2. **内部共享管理（7.2 首期）**：最小目录查找 `GET /api/v1/directory/users|teams`；`GET /api/v1/spaces/{space_id}/members`；`/shares?tab=outgoing` 支持权限调整、添加节点授权与团队空间成员增删改；文件详情分享对话框增加公开分享安全选项与内部节点授权区；后端继续复用既有领域权限/最后 owner 保护/`access_changed`/审计。
+3. **后续项（未实施）**：水印/二维码、访问分析图表、分享设置修改 API、文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道；其后评估阶段 12 媒体/PDF/Office 预览、全文/trigram 搜索与 WebDAV 后续增强。
 
-详细拆分与验收更新见 [项目详细规划](project-planning.md) 与 [当前状态与任务规划](roadmap.md)。
+详细契约见 [共享与 WebDAV 架构](sharing-webdav-architecture.md) 第 8 节与 [API 契约与接口规范](api-contract.md)，任务与验收见 [项目详细规划](project-planning.md) 与 [当前状态与任务规划](roadmap.md)。

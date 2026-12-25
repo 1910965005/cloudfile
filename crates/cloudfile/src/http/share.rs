@@ -8,8 +8,8 @@ use axum::{
     Json,
     body::Body,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode, header},
-    response::Response,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -38,6 +38,10 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareLinkRequest {
     pub expires_at: Option<DateTime<Utc>>,
+    pub password: Option<String>,
+    pub max_downloads: Option<i64>,
+    pub max_views: Option<i64>,
+    pub pinned_version_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -52,6 +56,12 @@ pub struct ShareLinkDto {
     pub revoked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub password_protected: bool,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub max_views: Option<i64>,
+    pub view_count: i64,
+    pub pinned_version_id: Option<Uuid>,
 }
 
 impl From<ShareLink> for ShareLinkDto {
@@ -66,6 +76,12 @@ impl From<ShareLink> for ShareLinkDto {
             revoked_at: link.revoked_at,
             created_at: link.created_at,
             last_accessed_at: link.last_accessed_at,
+            password_protected: link.password_hash.is_some(),
+            max_downloads: link.max_downloads,
+            download_count: link.download_count,
+            max_views: link.max_views,
+            view_count: link.view_count,
+            pinned_version_id: link.pinned_version_id,
         }
     }
 }
@@ -87,6 +103,7 @@ pub struct PublicShareDto {
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub updated_at: DateTime<Utc>,
+    pub password_protected: bool,
 }
 
 impl From<PublicShare> for PublicShareDto {
@@ -98,6 +115,7 @@ impl From<PublicShare> for PublicShareDto {
             size_bytes: value.size_bytes,
             content_type: value.content_type,
             updated_at: value.updated_at,
+            password_protected: value.password_protected,
         }
     }
 }
@@ -141,6 +159,110 @@ pub struct PublicDownloadQuery {
     pub path: Option<String>,
     /// Archive format for folders: zip (default) or tar.gz.
     pub format: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicUnlockRequest {
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicShareUnlockResponse {
+    /// Plaintext short-lived share access token; also set as an HttpOnly cookie.
+    pub access_token: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicManifestQuery {
+    /// json (default) or aria2.
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicManifestEntryDto {
+    pub path: String,
+    pub size_bytes: i64,
+    pub content_type: Option<String>,
+    pub download_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicManifestDto {
+    pub name: String,
+    pub generated_at: DateTime<Utc>,
+    pub entries: Vec<PublicManifestEntryDto>,
+}
+
+fn share_access_cookie(token: &str, access_token: &str, max_age_seconds: i64) -> String {
+    let secure = if crate::http::session::secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "{}={access_token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_seconds}{secure}",
+        share::share_access_cookie_name(token)
+    )
+}
+
+fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(value) = value.to_str() else {
+            continue;
+        };
+        for pair in value.split(';') {
+            let Some((cookie_name, raw)) = pair.trim().split_once('=') else {
+                continue;
+            };
+            if cookie_name.trim() == name {
+                let token = raw.trim();
+                if !token.is_empty() {
+                    return Some(token.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn public_access_token(headers: &HeaderMap, token: &str) -> Option<String> {
+    if let Some(value) = headers
+        .get("x-share-access")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Some(value.to_owned());
+    }
+    let cookie_name = share::share_access_cookie_name(token);
+    extract_cookie(headers, &cookie_name)
+}
+
+fn public_base_url(headers: &HeaderMap) -> String {
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let Some(host) = host else {
+        return String::new();
+    };
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| *value == "http" || *value == "https")
+        .unwrap_or("http");
+    format!("{scheme}://{host}")
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -446,9 +568,20 @@ pub async fn create_share_link(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let (link, token) =
-        share::create_share_link(db, context.user.id, &node_type, node_id, request.expires_at)
-            .await?;
+    let (link, token) = share::create_share_link(
+        db,
+        context.user.id,
+        &node_type,
+        node_id,
+        share::CreateShareLinkOptions {
+            expires_at: request.expires_at,
+            password: request.password,
+            max_downloads: request.max_downloads,
+            max_views: request.max_views,
+            pinned_version_id: request.pinned_version_id,
+        },
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         Json(CreatedShareLinkResponse {
@@ -525,11 +658,55 @@ pub async fn revoke_share_link(
 )]
 pub async fn get_public_share(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Result<Json<PublicShareDto>, ApiError> {
     let db = database(&state)?;
-    let share = share::resolve_public_share(db, &token).await?;
+    let access = public_access_token(&headers, &token);
+    let share = share::resolve_public_share(db, &token, access.as_deref()).await?;
     Ok(Json(PublicShareDto::from(share)))
+}
+
+/// Unlock a password-protected public share. Returns a short-lived access
+/// token and sets an HttpOnly cookie scoped to this share token.
+#[utoipa::path(
+    post,
+    path = "/api/v1/public/shares/{token}/unlock",
+    tag = "shares",
+    operation_id = "unlockPublicShare",
+    params(("token" = String, Path, description = "Share token")),
+    request_body = PublicUnlockRequest,
+    responses(
+        (status = 200, description = "Share unlocked", body = PublicShareUnlockResponse),
+        (status = 400, description = "Share is not password protected", body = ErrorResponse),
+        (status = 401, description = "Invalid share password", body = ErrorResponse),
+        (status = 404, description = "Share not found, expired or revoked", body = ErrorResponse)
+    )
+)]
+pub async fn unlock_public_share(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    Json(request): Json<PublicUnlockRequest>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let unlocked = share::unlock_share(db, &token, request.password.as_deref()).await?;
+    let max_age = (unlocked.expires_at - Utc::now()).num_seconds().max(0);
+    let cookie = share_access_cookie(&token, &unlocked.access_token, max_age);
+    let body = PublicShareUnlockResponse {
+        access_token: unlocked.access_token,
+        expires_at: unlocked.expires_at,
+    };
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie)
+            .map_err(|_| ApiError::internal("failed to build share access cookie"))?,
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
 }
 
 /// List one level of a shared folder. No authentication.
@@ -549,11 +726,14 @@ pub async fn get_public_share(
 )]
 pub async fn list_public_share_entries(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(token): Path<String>,
     Query(query): Query<PublicEntriesQuery>,
 ) -> Result<Json<Vec<PublicShareEntryDto>>, ApiError> {
     let db = database(&state)?;
-    let entries = share::list_public_folder_entries(db, &token, query.parent_id).await?;
+    let access = public_access_token(&headers, &token);
+    let entries =
+        share::list_public_folder_entries(db, &token, access.as_deref(), query.parent_id).await?;
     Ok(Json(
         entries.into_iter().map(PublicShareEntryDto::from).collect(),
     ))
@@ -573,10 +753,12 @@ pub async fn list_public_share_entries(
 )]
 pub async fn get_public_share_content(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(token): Path<String>,
 ) -> Result<Response, ApiError> {
     let db = database(&state)?;
-    let file = share::public_file_share(db, &token).await?;
+    let access = public_access_token(&headers, &token);
+    let file = share::public_file_share(db, &token, access.as_deref()).await?;
     shared_file_response(&state, file).await
 }
 
@@ -597,10 +779,12 @@ pub async fn get_public_share_content(
 )]
 pub async fn get_public_shared_file_content(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((token, file_id)): Path<(String, Uuid)>,
 ) -> Result<Response, ApiError> {
     let db = database(&state)?;
-    let file = share::public_folder_file_share(db, &token, file_id).await?;
+    let access = public_access_token(&headers, &token);
+    let file = share::public_folder_file_share(db, &token, access.as_deref(), file_id).await?;
     shared_file_response(&state, file).await
 }
 
@@ -627,6 +811,7 @@ pub async fn get_public_shared_file_content(
 )]
 pub async fn download_public_share(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(token): Path<String>,
     Query(query): Query<PublicDownloadQuery>,
 ) -> Result<Response, ApiError> {
@@ -634,9 +819,11 @@ pub async fn download_public_share(
     let storage = state
         .storage()
         .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
+    let access = public_access_token(&headers, &token);
     match share::resolve_public_download(
         db,
         &token,
+        access.as_deref(),
         query.entry,
         query.path.as_deref(),
         query.format.as_deref(),
@@ -683,6 +870,95 @@ pub async fn download_public_share(
                 .body(Body::new(ArchiveBody { rx }))
                 .map_err(|_| ApiError::internal("failed to build public archive response"))
         }
+    }
+}
+
+/// Recursive manifest for a folder share, as JSON or aria2 input text.
+#[utoipa::path(
+    get,
+    path = "/api/v1/public/shares/{token}/manifest",
+    tag = "shares",
+    operation_id = "getPublicShareManifest",
+    params(
+        ("token" = String, Path, description = "Share token"),
+        ("format" = Option<String>, Query, description = "Manifest format: json (default) or aria2")
+    ),
+    responses(
+        (status = 200, description = "Recursive manifest", body = PublicManifestDto),
+        (status = 400, description = "Invalid format or non-folder share", body = ErrorResponse),
+        (status = 404, description = "Share not found or unavailable", body = ErrorResponse),
+        (status = 413, description = "Manifest exceeds limits", body = ErrorResponse)
+    )
+)]
+pub async fn get_public_manifest(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(token): Path<String>,
+    Query(query): Query<PublicManifestQuery>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let access = public_access_token(&headers, &token);
+    let manifest = share::public_manifest(db, &token, access.as_deref()).await?;
+    let format = query
+        .format
+        .as_deref()
+        .unwrap_or("json")
+        .trim()
+        .to_ascii_lowercase();
+    let base = public_base_url(&headers);
+    match format.as_str() {
+        "" | "json" => {
+            let entries = manifest
+                .entries
+                .iter()
+                .map(|entry| {
+                    let encoded: String =
+                        url::form_urlencoded::byte_serialize(entry.path.as_bytes()).collect();
+                    PublicManifestEntryDto {
+                        path: entry.path.clone(),
+                        size_bytes: entry.size_bytes,
+                        content_type: entry.content_type.clone(),
+                        download_url: format!("{base}/s/{token}/download?path={encoded}"),
+                    }
+                })
+                .collect();
+            let body = PublicManifestDto {
+                name: manifest.name,
+                generated_at: Utc::now(),
+                entries,
+            };
+            let mut response = Json(body).into_response();
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            Ok(response)
+        }
+        "aria2" => {
+            let mut text = String::new();
+            for entry in &manifest.entries {
+                let encoded: String =
+                    url::form_urlencoded::byte_serialize(entry.path.as_bytes()).collect();
+                text.push_str(&format!(
+                    "{base}/s/{token}/download?path={encoded}\n  out={}\n",
+                    entry.path
+                ));
+            }
+            let mut response = Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .header(header::CACHE_CONTROL, "private, no-store")
+                .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+                .body(Body::from(text))
+                .map_err(|_| ApiError::internal("failed to build manifest response"))?;
+            response.headers_mut().insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&content_disposition(&format!("{}.aria2", manifest.name)))
+                    .map_err(|_| ApiError::internal("failed to build manifest response"))?,
+            );
+            Ok(response)
+        }
+        _ => Err(ApiError::bad_request("format must be json or aria2")),
     }
 }
 
@@ -837,6 +1113,13 @@ pub struct PublicLinkItemDto {
     pub revoked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub password_protected: bool,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub max_views: Option<i64>,
+    pub view_count: i64,
+    pub pinned_version_id: Option<Uuid>,
+    pub pinned_version_no: Option<i32>,
 }
 
 impl From<share::PublicLinkItem> for PublicLinkItemDto {
@@ -854,6 +1137,13 @@ impl From<share::PublicLinkItem> for PublicLinkItemDto {
             revoked_at: item.revoked_at,
             created_at: item.created_at,
             last_accessed_at: item.last_accessed_at,
+            password_protected: item.password_protected,
+            max_downloads: item.max_downloads,
+            download_count: item.download_count,
+            max_views: item.max_views,
+            view_count: item.view_count,
+            pinned_version_id: item.pinned_version_id,
+            pinned_version_no: item.pinned_version_no,
         }
     }
 }

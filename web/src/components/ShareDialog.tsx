@@ -1,36 +1,76 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Copy, Link2, Trash2, X } from "lucide-react";
+import { Copy, Link2, Trash2, Users, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import {
   createShareLink,
+  fetchNodeGrants,
   fetchShareLinks,
+  revokeNodeGrant,
   revokeShareLink,
+  setNodeGrant,
   type ShareLinkDto,
 } from "../api/share";
+import { fetchFileVersions } from "../api/versions";
 import type { EntryDto } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import { formatBytes, formatDate } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { formatDate } from "../format";
+import { DirectoryPicker, type DirectorySelection } from "./DirectoryPicker";
 
 interface ShareDialogProps {
   entry: EntryDto;
   onClose: () => void;
 }
 
+function optionalPositiveInt(value: string, label: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`${label}必须为正整数`);
+  }
+  return parsed;
+}
+
+const permissionOptions = [
+  { value: "viewer", label: "查看者" },
+  { value: "editor", label: "编辑者" },
+  { value: "admin", label: "管理员" },
+];
+
 export function ShareDialog({ entry, onClose }: ShareDialogProps) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const nodeType = entry.kind === "folder" ? "folder" : "file";
   const [expires, setExpires] = useState("");
+  const [password, setPassword] = useState("");
+  const [maxDownloads, setMaxDownloads] = useState("");
+  const [maxViews, setMaxViews] = useState("");
+  const [pinnedVersionId, setPinnedVersionId] = useState("");
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
   const [createdDownloadUrl, setCreatedDownloadUrl] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ShareLinkDto | null>(null);
+  const [grantSelection, setGrantSelection] = useState<DirectorySelection | null>(null);
+  const [grantPermission, setGrantPermission] = useState("viewer");
 
   const linksQuery = useQuery({
     queryKey: ["share-links", nodeType, entry.id],
     queryFn: () => fetchShareLinks(nodeType, entry.id),
+    retry: false,
+  });
+
+  const versionsQuery = useQuery({
+    queryKey: ["versions", entry.id],
+    queryFn: () => fetchFileVersions(entry.id),
+    enabled: nodeType === "file",
+    retry: false,
+  });
+
+  const grantsQuery = useQuery({
+    queryKey: ["node-grants", nodeType, entry.id],
+    queryFn: () => fetchNodeGrants(nodeType, entry.id),
     retry: false,
   });
 
@@ -44,13 +84,24 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
         }
         expiresAt = parsed.toISOString();
       }
-      return createShareLink(nodeType, entry.id, expiresAt);
+      return createShareLink(nodeType, entry.id, {
+        expiresAt,
+        password: password.trim() ? password : null,
+        maxDownloads: optionalPositiveInt(maxDownloads, "最大下载次数"),
+        maxViews: optionalPositiveInt(maxViews, "最大访问次数"),
+        pinnedVersionId:
+          nodeType === "file" && pinnedVersionId ? pinnedVersionId : null,
+      });
     },
     onSuccess: async (created) => {
       const url = `${window.location.origin}/s/${created.token}`;
       setCreatedUrl(url);
       setCreatedDownloadUrl(`${window.location.origin}/s/${created.token}/download`);
       setExpires("");
+      setPassword("");
+      setMaxDownloads("");
+      setMaxViews("");
+      setPinnedVersionId("");
       toast.notify("分享链接已创建", "success");
       await queryClient.invalidateQueries({
         queryKey: ["share-links", nodeType, entry.id],
@@ -70,6 +121,58 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
     onError: (error) => {
       toast.notify(error.message, "error");
     },
+  });
+
+  const addGrantMutation = useMutation({
+    mutationFn: () => {
+      if (!grantSelection) {
+        throw new Error("请先查找并选择用户或团队");
+      }
+      return setNodeGrant(
+        nodeType,
+        entry.id,
+        grantSelection.granteeType,
+        grantSelection.granteeId,
+        grantPermission,
+      );
+    },
+    onSuccess: async () => {
+      setGrantSelection(null);
+      toast.notify("已添加内部共享授权", "success");
+      await queryClient.invalidateQueries({ queryKey: ["node-grants", nodeType, entry.id] });
+      await queryClient.invalidateQueries({ queryKey: ["shares"] });
+      await queryClient.invalidateQueries({ queryKey: ["spaces"] });
+    },
+    onError: (error) => toast.notify(error.message, "error"),
+  });
+
+  const updateGrantMutation = useMutation({
+    mutationFn: (input: { granteeType: string; granteeId: string; permission: string }) =>
+      setNodeGrant(
+        nodeType,
+        entry.id,
+        input.granteeType,
+        input.granteeId,
+        input.permission,
+      ),
+    onSuccess: async () => {
+      toast.notify("已更新共享授权", "success");
+      await queryClient.invalidateQueries({ queryKey: ["node-grants", nodeType, entry.id] });
+      await queryClient.invalidateQueries({ queryKey: ["shares"] });
+    },
+    onError: (error) => toast.notify(error.message, "error"),
+  });
+
+  const removeGrantMutation = useMutation({
+    mutationFn: (input: { granteeType: string; granteeId: string }) =>
+      revokeNodeGrant(nodeType, entry.id, input.granteeType, input.granteeId),
+    onSuccess: async () => {
+      toast.notify("已移除共享授权", "success");
+      await queryClient.invalidateQueries({ queryKey: ["node-grants", nodeType, entry.id] });
+      await queryClient.invalidateQueries({ queryKey: ["shares"] });
+      await queryClient.invalidateQueries({ queryKey: ["spaces"] });
+    },
+    onError: (error) => toast.notify(error.message, "error"),
   });
 
   function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -108,7 +211,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
               </Dialog.Close>
             </div>
             <p className="dialog-description">
-              创建只读公开链接，任何获得链接的人都可以查看元数据并下载内容；可随时撤销，明文链接仅在创建后显示一次。
+              创建只读公开链接（可设访问密码、访问/下载次数与固定版本），或为空间成员/团队配置内部授权；明文链接仅在创建后显示一次。
             </p>
 
             <form className="token-create-form share-create-form" onSubmit={handleCreate}>
@@ -121,6 +224,57 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                   onChange={(event) => setExpires(event.target.value)}
                 />
               </label>
+              <label>
+                <span>访问密码（可选）</span>
+                <input
+                  aria-label="分享访问密码"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="至少 4 位；留空表示无密码"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>最大访问次数（可选）</span>
+                <input
+                  aria-label="最大访问次数"
+                  type="number"
+                  min={1}
+                  placeholder="不限"
+                  value={maxViews}
+                  onChange={(event) => setMaxViews(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>最大下载次数（可选）</span>
+                <input
+                  aria-label="最大下载次数"
+                  type="number"
+                  min={1}
+                  placeholder="不限"
+                  value={maxDownloads}
+                  onChange={(event) => setMaxDownloads(event.target.value)}
+                />
+              </label>
+              {nodeType === "file" ? (
+                <label>
+                  <span>固定版本（可选）</span>
+                  <select
+                    aria-label="固定版本"
+                    value={pinnedVersionId}
+                    onChange={(event) => setPinnedVersionId(event.target.value)}
+                  >
+                    <option value="">跟随最新版本</option>
+                    {(versionsQuery.data ?? []).map((version) => (
+                      <option key={version.id} value={version.id}>
+                        版本 v{version.versionNo} · {formatBytes(version.sizeBytes)} ·{" "}
+                        {version.isCurrent ? "当前" : formatDate(version.createdAt)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <button
                 className="button primary"
                 type="submit"
@@ -189,6 +343,8 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                     <div className="cell-stack">
                       <span>
                         <code>{link.tokenPrefix}…</code> · 只读
+                        {link.passwordProtected ? " · 密码保护" : " · 无密码"}
+                        {link.pinnedVersionId ? " · 固定版本" : ""}
                       </span>
                       <span className="cell-muted">
                         创建于 {formatDate(link.createdAt)}
@@ -196,6 +352,8 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                         {link.lastAccessedAt
                           ? ` · 最近访问 ${formatDate(link.lastAccessedAt)}`
                           : " · 尚未访问"}
+                        {` · 访问 ${link.viewCount ?? 0}/${link.maxViews ?? "∞"}`}
+                        {` · 下载 ${link.downloadCount ?? 0}/${link.maxDownloads ?? "∞"}`}
                       </span>
                     </div>
                     <button
@@ -212,6 +370,105 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                   </div>
                 ))}
               </div>
+            )}
+
+            <div className="share-section-divider" />
+            <div className="settings-card-head share-grant-head">
+              <div className="settings-icon">
+                <Users size={18} />
+              </div>
+              <div>
+                <h3>内部共享（节点授权）</h3>
+                <p>为同租户用户或团队授予该节点的查看/编辑/管理权限</p>
+              </div>
+            </div>
+
+            {grantsQuery.isPending ? (
+              <p className="settings-note">正在加载内部授权…</p>
+            ) : grantsQuery.isError ? (
+              <p className="settings-note">当前账号无法管理该节点的内部授权（需要空间管理员或所有者）。</p>
+            ) : (
+              <>
+                {(grantsQuery.data ?? []).length === 0 ? (
+                  <p className="workspace-notice">该节点尚未直接授权给其他用户或团队。</p>
+                ) : (
+                  <div className="share-link-list" aria-label="节点内部授权">
+                    {(grantsQuery.data ?? []).map((grant) => (
+                      <div
+                        className="share-link-row"
+                        key={`${grant.granteeType}-${grant.granteeId}`}
+                      >
+                        <div className="cell-stack">
+                          <span>
+                            {grant.granteeName ?? grant.granteeId} ·{" "}
+                            {grant.granteeType === "team" ? "团队" : "用户"}
+                          </span>
+                          <span className="cell-muted">
+                            更新于 {formatDate(grant.updatedAt)}
+                          </span>
+                        </div>
+                        <div className="share-grant-actions">
+                          <select
+                            aria-label={`调整 ${grant.granteeName ?? grant.granteeId} 的权限`}
+                            value={grant.permission}
+                            disabled={updateGrantMutation.isPending}
+                            onChange={(event) =>
+                              updateGrantMutation.mutate({
+                                granteeType: grant.granteeType,
+                                granteeId: grant.granteeId,
+                                permission: event.target.value,
+                              })
+                            }
+                          >
+                            {permissionOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            className="text-button danger-text"
+                            type="button"
+                            aria-label={`移除授权 ${grant.granteeName ?? grant.granteeId}`}
+                            disabled={removeGrantMutation.isPending}
+                            onClick={() =>
+                              removeGrantMutation.mutate({
+                                granteeType: grant.granteeType,
+                                granteeId: grant.granteeId,
+                              })
+                            }
+                          >
+                            <Trash2 size={14} />
+                            移除
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="share-grant-add">
+                  <DirectoryPicker value={grantSelection} onChange={setGrantSelection} />
+                  <select
+                    aria-label="节点授权权限"
+                    value={grantPermission}
+                    onChange={(event) => setGrantPermission(event.target.value)}
+                  >
+                    {permissionOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="button secondary compact"
+                    type="button"
+                    disabled={addGrantMutation.isPending}
+                    onClick={() => addGrantMutation.mutate()}
+                  >
+                    添加授权
+                  </button>
+                </div>
+              </>
             )}
           </Dialog.Content>
         </Dialog.Portal>

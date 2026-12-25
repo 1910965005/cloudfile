@@ -7,12 +7,12 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `main` / v0.9 文档与实现基线（v0.8 首批 M6-M10 已实现；M11 共享安全与授权管理推进中，见 [发布说明](Release-Notes.md)） |
+| 当前基线 | `main` / v0.9 文档与实现基线（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现，见 [发布说明](Release-Notes.md)） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
 | 开发账号 | 本地管理员 `admin` / `cloudfile-dev-admin-password`；Dex OIDC `admin@cloudfile.local` / `password`（仅开发环境） |
-| 契约 | [OpenAPI](../openapi/openapi.json)、[API 契约与接口规范](../api-contract.md) |
+| 契约 | [OpenAPI](../../openapi/openapi.json)、[API 契约与接口规范](../api-contract.md) |
 
 ## 2. 文档导航
 

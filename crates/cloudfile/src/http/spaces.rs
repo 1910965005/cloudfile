@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Utc};
@@ -332,4 +332,153 @@ pub async fn remove_space_member(
     require_scope(&context, SCOPE_SPACES_WRITE)?;
     spaces::remove_space_member(db, context.user.id, space_id, user_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryQuery {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryUserDto {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryTeamDto {
+    pub id: Uuid,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceMemberDto {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub role: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Search active users in the current tenant for sharing/member pickers.
+#[utoipa::path(
+    get,
+    path = "/api/v1/directory/users",
+    tag = "spaces",
+    operation_id = "searchDirectoryUsers",
+    params(
+        ("q" = Option<String>, Query, description = "Display name or email substring"),
+        ("limit" = Option<i64>, Query, description = "Page size (1-50, default 20)")
+    ),
+    responses(
+        (status = 200, description = "Matching active users", body = Vec<DirectoryUserDto>),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse)
+    )
+)]
+pub async fn search_directory_users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<Json<Vec<DirectoryUserDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = spaces::search_directory_users(
+        db,
+        context.user.id,
+        query.q.as_deref().unwrap_or(""),
+        query.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| DirectoryUserDto {
+                id: row.id,
+                display_name: row.display_name,
+                email: row.email,
+            })
+            .collect(),
+    ))
+}
+
+/// List teams the current user belongs to, for team grant pickers.
+#[utoipa::path(
+    get,
+    path = "/api/v1/directory/teams",
+    tag = "spaces",
+    operation_id = "searchDirectoryTeams",
+    params(
+        ("q" = Option<String>, Query, description = "Team name substring"),
+        ("limit" = Option<i64>, Query, description = "Page size (1-50, default 20)")
+    ),
+    responses(
+        (status = 200, description = "Matching teams", body = Vec<DirectoryTeamDto>),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse)
+    )
+)]
+pub async fn search_directory_teams(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<Json<Vec<DirectoryTeamDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = spaces::search_directory_teams(
+        db,
+        context.user.id,
+        query.q.as_deref().unwrap_or(""),
+        query.limit.unwrap_or(20),
+    )
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| DirectoryTeamDto {
+                id: row.id,
+                name: row.name,
+                role: row.role,
+            })
+            .collect(),
+    ))
+}
+
+/// List members of a space (visible to any current member).
+#[utoipa::path(
+    get,
+    path = "/api/v1/spaces/{space_id}/members",
+    tag = "spaces",
+    operation_id = "listSpaceMembers",
+    params(("space_id" = Uuid, Path, description = "Space ID")),
+    responses(
+        (status = 200, description = "Space members", body = Vec<SpaceMemberDto>),
+        (status = 404, description = "Space not found or not a member", body = ErrorResponse)
+    )
+)]
+pub async fn list_space_members(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(space_id): Path<Uuid>,
+) -> Result<Json<Vec<SpaceMemberDto>>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let rows = spaces::list_space_members(db, context.user.id, space_id).await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| SpaceMemberDto {
+                user_id: row.user_id,
+                display_name: row.display_name,
+                email: row.email,
+                role: row.role,
+                created_at: row.created_at,
+            })
+            .collect(),
+    ))
 }

@@ -276,6 +276,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/directory/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List teams the current user belongs to, for team grant pickers. */
+        get: operations["searchDirectoryTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search active users in the current tenant for sharing/member pickers. */
+        get: operations["searchDirectoryUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/file-requests/{request_id}": {
         parameters: {
             query?: never;
@@ -772,6 +806,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/shares/{token}/manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recursive manifest for a folder share, as JSON or aria2 input text. */
+        get: operations["getPublicShareManifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/shares/{token}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlock a password-protected public share. Returns a short-lived access
+         *     token and sets an HttpOnly cookie scoped to this share token.
+         */
+        post: operations["unlockPublicShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -984,6 +1055,23 @@ export interface paths {
         };
         /** Resolve a slash-separated folder path in a space (quick location jump). */
         get: operations["resolveFolderPath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{space_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List members of a space (visible to any current member). */
+        get: operations["listSpaceMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1653,6 +1741,13 @@ export interface components {
         CreateShareLinkRequest: {
             /** Format: date-time */
             expiresAt?: string | null;
+            /** Format: int64 */
+            maxDownloads?: number | null;
+            /** Format: int64 */
+            maxViews?: number | null;
+            password?: string | null;
+            /** Format: uuid */
+            pinnedVersionId?: string | null;
         };
         CreateTeamRequest: {
             description?: string | null;
@@ -1714,6 +1809,23 @@ export interface components {
         DeliveryListQuery: {
             /** Format: int64 */
             limit?: number | null;
+        };
+        DirectoryQuery: {
+            /** Format: int64 */
+            limit?: number | null;
+            q?: string | null;
+        };
+        DirectoryTeamDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            role: string;
+        };
+        DirectoryUserDto: {
+            displayName: string;
+            email?: string | null;
+            /** Format: uuid */
+            id: string;
         };
         DownloadRequest: {
             /** @description Whether the server may fall back to its default mode. */
@@ -2027,23 +2139,53 @@ export interface components {
         PublicLinkItemDto: {
             /** Format: date-time */
             createdAt: string;
+            /** Format: int64 */
+            downloadCount: number;
             /** Format: date-time */
             expiresAt?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             lastAccessedAt?: string | null;
+            /** Format: int64 */
+            maxDownloads?: number | null;
+            /** Format: int64 */
+            maxViews?: number | null;
             name: string;
             /** Format: uuid */
             nodeId: string;
             nodeType: string;
+            passwordProtected: boolean;
             permission: string;
+            /** Format: uuid */
+            pinnedVersionId?: string | null;
+            /** Format: int32 */
+            pinnedVersionNo?: number | null;
             /** Format: date-time */
             revokedAt?: string | null;
             /** Format: uuid */
             spaceId?: string | null;
             spaceName?: string | null;
             tokenPrefix: string;
+            /** Format: int64 */
+            viewCount: number;
+        };
+        PublicManifestDto: {
+            entries: components["schemas"]["PublicManifestEntryDto"][];
+            /** Format: date-time */
+            generatedAt: string;
+            name: string;
+        };
+        PublicManifestEntryDto: {
+            contentType?: string | null;
+            downloadUrl: string;
+            path: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
+        PublicManifestQuery: {
+            /** @description json (default) or aria2. */
+            format?: string | null;
         };
         PublicShareDto: {
             contentType?: string | null;
@@ -2051,6 +2193,7 @@ export interface components {
             /** Format: uuid */
             nodeId: string;
             nodeType: string;
+            passwordProtected: boolean;
             /** Format: int64 */
             sizeBytes?: number | null;
             /** Format: date-time */
@@ -2066,6 +2209,15 @@ export interface components {
             sizeBytes?: number | null;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PublicShareUnlockResponse: {
+            /** @description Plaintext short-lived share access token; also set as an HttpOnly cookie. */
+            accessToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        PublicUnlockRequest: {
+            password?: string | null;
         };
         /** @description Readiness response including the PostgreSQL and object storage checks. */
         ReadinessResponse: {
@@ -2162,19 +2314,30 @@ export interface components {
         ShareLinkDto: {
             /** Format: date-time */
             createdAt: string;
+            /** Format: int64 */
+            downloadCount: number;
             /** Format: date-time */
             expiresAt?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             lastAccessedAt?: string | null;
+            /** Format: int64 */
+            maxDownloads?: number | null;
+            /** Format: int64 */
+            maxViews?: number | null;
             /** Format: uuid */
             nodeId: string;
             nodeType: string;
+            passwordProtected: boolean;
             permission: string;
+            /** Format: uuid */
+            pinnedVersionId?: string | null;
             /** Format: date-time */
             revokedAt?: string | null;
             tokenPrefix: string;
+            /** Format: int64 */
+            viewCount: number;
         };
         ShareListQuery: {
             /**
@@ -2205,6 +2368,15 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        SpaceMemberDto: {
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string;
+            email?: string | null;
+            role: string;
+            /** Format: uuid */
+            userId: string;
         };
         SpaceQuotaDto: {
             /** Format: int64 */
@@ -3163,6 +3335,74 @@ export interface operations {
             };
             /** @description Job already completed */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    searchDirectoryTeams: {
+        parameters: {
+            query?: {
+                /** @description Team name substring */
+                q?: string;
+                /** @description Page size (1-50, default 20) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching teams */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryTeamDto"][];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    searchDirectoryUsers: {
+        parameters: {
+            query?: {
+                /** @description Display name or email substring */
+                q?: string;
+                /** @description Page size (1-50, default 20) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching active users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryUserDto"][];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4623,6 +4863,113 @@ export interface operations {
             };
         };
     };
+    getPublicShareManifest: {
+        parameters: {
+            query?: {
+                /** @description Manifest format: json (default) or aria2 */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Share token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recursive manifest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicManifestDto"];
+                };
+            };
+            /** @description Invalid format or non-folder share */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Share not found or unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Manifest exceeds limits */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlockPublicShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicUnlockRequest"];
+            };
+        };
+        responses: {
+            /** @description Share unlocked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicShareUnlockResponse"];
+                };
+            };
+            /** @description Share is not password protected */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid share password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Share not found, expired or revoked */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     searchFiles: {
         parameters: {
             query?: {
@@ -5166,6 +5513,38 @@ export interface operations {
                 };
             };
             /** @description Folder not found or inaccessible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listSpaceMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Space ID */
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceMemberDto"][];
+                };
+            };
+            /** @description Space not found or not a member */
             404: {
                 headers: {
                     [name: string]: unknown;

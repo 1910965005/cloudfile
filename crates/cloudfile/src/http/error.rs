@@ -367,6 +367,16 @@ impl From<ShareError> for ApiError {
             ShareError::Validation(message) => Self::bad_request(message),
             ShareError::NotFound => Self::not_found("resource not found"),
             ShareError::Forbidden => Self::forbidden("permission denied"),
+            ShareError::PasswordRequired => Self::new(
+                StatusCode::UNAUTHORIZED,
+                "share_password_required",
+                "share password is required",
+            ),
+            ShareError::InvalidPassword => Self::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_share_password",
+                "invalid share password",
+            ),
             ShareError::Random(message) => {
                 tracing::error!(error = %message, "share token generation failed");
                 Self::internal("internal server error")

@@ -59,7 +59,18 @@ const regularUser = { ...adminUser, displayName: "Dex User", isPlatformAdmin: fa
 
 const now = "2026-12-24T10:00:00Z";
 
-function makeSpace(role = "editor") {
+function makeSpace(role = "editor"): {
+  id: string;
+  tenantId: string;
+  name: string;
+  description: string;
+  kind: string;
+  role: string;
+  ownerUserId: string;
+  teamId: string | null;
+  createdAt: string;
+  updatedAt: string;
+} {
   return {
     id: "019b0000-0000-7000-8000-000000000101",
     tenantId: adminUser.tenantId,
@@ -134,6 +145,12 @@ interface ApiOptions {
     revokedAt: string | null;
     createdAt: string;
     lastAccessedAt: string | null;
+    passwordProtected?: boolean;
+    maxDownloads?: number | null;
+    downloadCount?: number;
+    maxViews?: number | null;
+    viewCount?: number;
+    pinnedVersionId?: string | null;
   }>;
   publicShare?: {
     nodeType: string;
@@ -142,6 +159,7 @@ interface ApiOptions {
     sizeBytes: number | null;
     contentType: string | null;
     updatedAt: string;
+    passwordProtected?: boolean;
   };
   publicEntries?: Array<{
     id: string;
@@ -193,6 +211,13 @@ interface ApiOptions {
     revokedAt: string | null;
     createdAt: string;
     lastAccessedAt: string | null;
+    passwordProtected?: boolean;
+    maxDownloads?: number | null;
+    downloadCount?: number;
+    maxViews?: number | null;
+    viewCount?: number;
+    pinnedVersionId?: string | null;
+    pinnedVersionNo?: number | null;
   }>;
   trash?: Array<{
     nodeType: "file" | "folder";
@@ -228,6 +253,33 @@ interface ApiOptions {
     }>
   >;
   webdavEnabled?: boolean;
+  spaces?: Array<ReturnType<typeof makeSpace>>;
+  nodeGrants?: Record<
+    string,
+    Array<{
+      id: string;
+      nodeType: string;
+      nodeId: string;
+      granteeType: string;
+      granteeId: string;
+      granteeName: string | null;
+      permission: string;
+      createdAt: string;
+      updatedAt: string;
+    }>
+  >;
+  directoryUsers?: Array<{ id: string; displayName: string; email: string }>;
+  directoryTeams?: Array<{ id: string; name: string; role: string }>;
+  spaceMembers?: Record<
+    string,
+    Array<{
+      userId: string;
+      displayName: string;
+      email: string;
+      role: string;
+      createdAt: string;
+    }>
+  >;
   operations?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }
 
@@ -264,6 +316,19 @@ function mockApi(options: ApiOptions = {}) {
     copyJobSeq: 0,
     trashBatches: {} as Record<string, Record<string, unknown>>,
     fileRequests: [] as Array<Record<string, unknown>>,
+    lastShareCreate: null as Record<string, unknown> | null,
+    nodeGrants: Object.fromEntries(
+      Object.entries(options.nodeGrants ?? {}).map(([nodeId, list]) => [
+        nodeId,
+        list.map((item) => ({ ...item })),
+      ]),
+    ) as NonNullable<ApiOptions["nodeGrants"]>,
+    spaceMembers: Object.fromEntries(
+      Object.entries(options.spaceMembers ?? {}).map(([spaceId, list]) => [
+        spaceId,
+        list.map((item) => ({ ...item })),
+      ]),
+    ) as NonNullable<ApiOptions["spaceMembers"]>,
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -317,7 +382,9 @@ function mockApi(options: ApiOptions = {}) {
         return new Response(null, { status: 204 });
       }
       if (path === "/api/v1/spaces" && state.loggedIn) {
-        return jsonResponse([makeSpace(options.role ?? "editor")]);
+        return jsonResponse(
+          options.spaces ?? [makeSpace(options.role ?? "editor")],
+        );
       }
       if (path === "/api/v1/spaces/019b0000-0000-7000-8000-000000000101/entries") {
         return jsonResponse(state.entries.filter((entry) => entry.parentId === null));
@@ -638,7 +705,119 @@ function mockApi(options: ApiOptions = {}) {
               item.granteeId === revokeGrant[4]
             ),
         );
+        const grants = state.nodeGrants[revokeGrant[2]!] ?? [];
+        state.nodeGrants[revokeGrant[2]!] = grants.filter(
+          (item) =>
+            !(
+              item.nodeType === revokeGrant[1] &&
+              item.granteeType === revokeGrant[3] &&
+              item.granteeId === revokeGrant[4]
+            ),
+        );
         return new Response(null, { status: 204 });
+      }
+      if (revokeGrant && state.loggedIn && request.method === "PUT") {
+        const body = (await request.json()) as { permission: string };
+        const grants = state.nodeGrants[revokeGrant[2]!] ?? [];
+        const existing = grants.find(
+          (item) =>
+            item.nodeType === revokeGrant[1] &&
+            item.granteeType === revokeGrant[3] &&
+            item.granteeId === revokeGrant[4],
+        );
+        if (existing) {
+          existing.permission = body.permission;
+          existing.updatedAt = now;
+        } else {
+          grants.push({
+            id: `grant-${grants.length + 1}`,
+            nodeType: revokeGrant[1]!,
+            nodeId: revokeGrant[2]!,
+            granteeType: revokeGrant[3]!,
+            granteeId: revokeGrant[4]!,
+            granteeName: "测试用户",
+            permission: body.permission,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        state.nodeGrants[revokeGrant[2]!] = grants;
+        return new Response(null, { status: 204 });
+      }
+      const nodeGrantsPath = path.match(/^\/api\/v1\/grants\/(file|folder)\/([^/]+)$/);
+      if (nodeGrantsPath && state.loggedIn && request.method === "GET") {
+        return jsonResponse(state.nodeGrants[nodeGrantsPath[2]!] ?? []);
+      }
+      if (path === "/api/v1/directory/users" && state.loggedIn && request.method === "GET") {
+        const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+        const users =
+          options.directoryUsers ??
+          [
+            { id: adminUser.id, displayName: adminUser.displayName, email: adminUser.email },
+            { id: "user-bob", displayName: "Bob", email: "bob@example.test" },
+          ];
+        return jsonResponse(
+          users.filter(
+            (user) =>
+              user.displayName.toLowerCase().includes(q) ||
+              user.email.toLowerCase().includes(q),
+          ),
+        );
+      }
+      if (path === "/api/v1/directory/teams" && state.loggedIn && request.method === "GET") {
+        const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+        return jsonResponse(
+          (options.directoryTeams ?? []).filter((team) =>
+            team.name.toLowerCase().includes(q),
+          ),
+        );
+      }
+      const spaceMembersPath = path.match(/^\/api\/v1\/spaces\/([^/]+)\/members$/);
+      if (spaceMembersPath && state.loggedIn) {
+        const spaceId = spaceMembersPath[1]!;
+        if (request.method === "GET") {
+          return jsonResponse(
+            state.spaceMembers[spaceId] ?? [
+              {
+                userId: adminUser.id,
+                displayName: adminUser.displayName,
+                email: adminUser.email,
+                role: "owner",
+                createdAt: now,
+              },
+            ],
+          );
+        }
+      }
+      const spaceMemberItem = path.match(
+        /^\/api\/v1\/spaces\/([^/]+)\/members\/([^/]+)$/,
+      );
+      if (spaceMemberItem && state.loggedIn) {
+        const spaceId = spaceMemberItem[1]!;
+        const userId = spaceMemberItem[2]!;
+        if (request.method === "PUT") {
+          const body = (await request.json()) as { role: string };
+          const list = state.spaceMembers[spaceId] ?? [];
+          const existing = list.find((member) => member.userId === userId);
+          if (existing) existing.role = body.role;
+          else {
+            list.push({
+              userId,
+              displayName: "Bob",
+              email: "bob@example.test",
+              role: body.role,
+              createdAt: now,
+            });
+          }
+          state.spaceMembers[spaceId] = list;
+          return new Response(null, { status: 204 });
+        }
+        if (request.method === "DELETE") {
+          state.spaceMembers[spaceId] = (state.spaceMembers[spaceId] ?? []).filter(
+            (member) => member.userId !== userId,
+          );
+          return new Response(null, { status: 204 });
+        }
       }
       const fileRequestCreate = path.match(/^\/api\/v1\/spaces\/([^/]+)\/file-requests$/);
       if (fileRequestCreate && state.loggedIn) {
@@ -879,7 +1058,14 @@ function mockApi(options: ApiOptions = {}) {
       if (shareLinksPath && state.loggedIn) {
         if (request.method === "GET") return jsonResponse(state.shareLinks);
         if (request.method === "POST") {
-          const body = (await request.json()) as { expiresAt?: string | null };
+          const body = (await request.json()) as {
+            expiresAt?: string | null;
+            password?: string | null;
+            maxDownloads?: number | null;
+            maxViews?: number | null;
+            pinnedVersionId?: string | null;
+          };
+          state.lastShareCreate = body;
           const link = {
             id: `share-${state.shareLinks.length + 1}`,
             nodeType: shareLinksPath[1]!,
@@ -890,6 +1076,12 @@ function mockApi(options: ApiOptions = {}) {
             revokedAt: null,
             createdAt: now,
             lastAccessedAt: null,
+            passwordProtected: Boolean(body.password),
+            maxDownloads: body.maxDownloads ?? null,
+            downloadCount: 0,
+            maxViews: body.maxViews ?? null,
+            viewCount: 0,
+            pinnedVersionId: body.pinnedVersionId ?? null,
           };
           state.shareLinks.push(link);
           return jsonResponse({ token: "cfsh_test_token_plaintext", link }, 201);
@@ -999,7 +1191,10 @@ function mockApi(options: ApiOptions = {}) {
         if (!options.publicShare) {
           return jsonResponse({ error: { code: "not_found", message: "share unavailable" } }, 404);
         }
-        return jsonResponse(options.publicShare);
+        return jsonResponse({
+          passwordProtected: false,
+          ...options.publicShare,
+        });
       }
       if (path === "/api/v1/public/shares/test-token/entries" && request.method === "GET") {
         return jsonResponse(options.publicEntries ?? []);
@@ -1497,6 +1692,221 @@ describe("App shell and routes", () => {
     expect(await screen.findByText("cfsh_test…", { exact: false })).toBeInTheDocument();
   });
 
+  it("creates a password-protected fixed-version share with limits", async () => {
+    const fileId = "019b0000-0000-7000-8000-000000000202";
+    const state = mockApi({
+      versions: {
+        [fileId]: [
+          {
+            id: "v2",
+            fileId,
+            versionNo: 2,
+            blobId: "blob-2",
+            sizeBytes: 4096,
+            contentType: "text/plain",
+            checksumAlgorithm: null,
+            checksumValue: null,
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            source: "upload",
+            restoredFromVersionId: null,
+            isPinned: false,
+            label: null,
+            isCurrent: true,
+          },
+          {
+            id: "v1",
+            fileId,
+            versionNo: 1,
+            blobId: "blob-1",
+            sizeBytes: 2048,
+            contentType: "text/plain",
+            checksumAlgorithm: null,
+            checksumValue: null,
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            source: "upload",
+            restoredFromVersionId: null,
+            isPinned: false,
+            label: null,
+            isCurrent: false,
+          },
+        ],
+      },
+    });
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "分享链接" }));
+    await screen.findByRole("heading", { name: "分享“说明.txt”" });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("固定版本")).toHaveTextContent("版本 v1");
+    });
+    fireEvent.change(screen.getByLabelText("分享访问密码"), {
+      target: { value: "share-secret" },
+    });
+    fireEvent.change(screen.getByLabelText("最大访问次数"), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByLabelText("最大下载次数"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("固定版本"), {
+      target: { value: "v1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+    expect(await screen.findByText("分享链接已创建")).toBeInTheDocument();
+    expect(state.lastShareCreate).toMatchObject({
+      password: "share-secret",
+      maxViews: 5,
+      maxDownloads: 2,
+      pinnedVersionId: "v1",
+    });
+    expect(screen.getByText(/密码保护/)).toBeInTheDocument();
+    expect(screen.getByText(/访问 0\/5/)).toBeInTheDocument();
+    expect(screen.getByText(/下载 0\/2/)).toBeInTheDocument();
+  });
+
+  it("unlocks a password-protected public share page", async () => {
+    let unlocked = false;
+    const publicShare = {
+      nodeType: "file",
+      nodeId: "019b0000-0000-7000-8000-000000000701",
+      name: "机密文件.txt",
+      sizeBytes: 1234,
+      contentType: "text/plain",
+      updatedAt: now,
+      passwordProtected: true,
+    };
+    mockApi({
+      publicShare,
+      operations: async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/api/v1/public/shares/test-token" && request.method === "GET") {
+          if (!unlocked) {
+            return jsonResponse(
+              {
+                error: {
+                  code: "share_password_required",
+                  message: "share password is required",
+                },
+              },
+              401,
+            );
+          }
+          return jsonResponse(publicShare);
+        }
+        if (
+          url.pathname === "/api/v1/public/shares/test-token/unlock" &&
+          request.method === "POST"
+        ) {
+          const body = (await request.json()) as { password: string };
+          if (body.password !== "secret-pass") {
+            return jsonResponse(
+              {
+                error: {
+                  code: "invalid_share_password",
+                  message: "invalid share password",
+                },
+              },
+              401,
+            );
+          }
+          unlocked = true;
+          return jsonResponse({
+            accessToken: "cfss_test_access",
+            expiresAt: "2026-12-26T12:00:00Z",
+          });
+        }
+        return undefined;
+      },
+    });
+
+    renderAppAt("/s/test-token");
+    expect(await screen.findByText("此分享已设置访问密码")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("访问密码"), {
+      target: { value: "wrong" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "解锁分享" }));
+    expect(await screen.findByText("密码错误，请重试。")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("访问密码"), {
+      target: { value: "secret-pass" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "解锁分享" }));
+    expect(await screen.findByRole("heading", { name: "机密文件.txt" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "下载文件" })).toHaveAttribute(
+      "href",
+      "/s/test-token/download",
+    );
+  });
+
+  it("adds internal node grants and manages team space members from shares page", async () => {
+    const teamSpace = {
+      ...makeSpace("owner"),
+      id: "019b0000-0000-7000-8000-000000000102",
+      name: "研发团队空间",
+      kind: "team",
+      teamId: "019b0000-0000-7000-8000-000000000103",
+    };
+    const state = mockApi({
+      spaces: [makeSpace("owner"), teamSpace],
+      directoryTeams: [{ id: "team-1", name: "研发团队", role: "owner" }],
+      directoryUsers: [
+        { id: "user-bob", displayName: "Bob", email: "bob@example.test" },
+      ],
+    });
+
+    renderAppAt("/shares?tab=outgoing");
+    expect(await screen.findByRole("heading", { name: "我共享出去的授权" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("授权节点 ID"), {
+      target: { value: "019b0000-0000-7000-8000-000000000201" },
+    });
+    const pickers = screen.getAllByLabelText("查找用户或团队");
+    fireEvent.change(pickers[0]!, { target: { value: "Bob" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "查找" })[0]!);
+    fireEvent.change(await screen.findByLabelText("选择被授权者或成员"), {
+      target: { value: "user-bob" },
+    });
+    fireEvent.change(screen.getByLabelText("授权权限"), {
+      target: { value: "editor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添加授权" }));
+
+    expect(await screen.findByText("已添加节点授权")).toBeInTheDocument();
+    expect(state.nodeGrants["019b0000-0000-7000-8000-000000000201"]).toHaveLength(1);
+    expect(state.nodeGrants["019b0000-0000-7000-8000-000000000201"]?.[0]?.permission).toBe(
+      "editor",
+    );
+
+    // Team space is selected automatically; add Bob as an editor member.
+    await waitFor(() => {
+      expect(screen.getByLabelText("选择团队空间")).toHaveValue(teamSpace.id);
+    });
+    fireEvent.change(screen.getByLabelText("查找空间成员"), {
+      target: { value: "Bob" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "搜索空间成员" }));
+    fireEvent.change(await screen.findByLabelText("选择空间成员"), {
+      target: { value: "user-bob" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添加成员" }));
+
+    await waitFor(() => {
+      expect(
+        state.spaceMembers[teamSpace.id]?.some((member) => member.userId === "user-bob"),
+      ).toBe(true);
+    });
+    expect(await screen.findByText("已更新空间成员")).toBeInTheDocument();
+    expect(await screen.findByText("bob@example.test")).toBeInTheDocument();
+  });
+
   it("renders a public read-only file share page", async () => {
     mockApi({
       publicShare: {
@@ -1625,6 +2035,13 @@ describe("App shell and routes", () => {
           revokedAt: null,
           createdAt: now,
           lastAccessedAt: null,
+          passwordProtected: true,
+          maxDownloads: 10,
+          downloadCount: 2,
+          maxViews: 5,
+          viewCount: 1,
+          pinnedVersionId: "v1",
+          pinnedVersionNo: 1,
         },
       ],
     });
@@ -1635,6 +2052,10 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByText("公开文件.txt")).toBeInTheDocument();
     expect(screen.getByText("有效")).toBeInTheDocument();
+    expect(screen.getByText("密码保护")).toBeInTheDocument();
+    expect(screen.getByText("访问 1/5")).toBeInTheDocument();
+    expect(screen.getByText("下载 2/10")).toBeInTheDocument();
+    expect(screen.getByText("固定 v1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     expect(await screen.findByRole("heading", { name: "撤销分享链接" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));

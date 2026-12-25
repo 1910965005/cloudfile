@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.9 当前状态与后续规划（v0.8 首批 M6-M10 已实现收敛；M11 共享安全与授权管理推进中） |
+| 文档状态 | v0.9 当前状态与后续规划（v0.8 首批 M6-M10 与 M11 共享安全与授权管理首期已实现） |
 | 日期 | 2026-12-26 |
 | 当前实现基线 | `main`（v0.9 文档基线；v0.8 首批实现提交 `ec9fa11` 及后续 M11 提交，见 `git log`） |
 | 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
@@ -93,10 +93,10 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 ### 2.4 已实现 API 能力分组
 
 - 系统/认证：`/healthz`、`/readyz`、`/api/v1/system/info|capabilities`、`/metrics`、`/api/v1/openapi.json`；认证配置、本地管理员登录/退出、当前用户、OIDC 登录/回调、API Token、应急模式。
-- 空间/团队/目录/授权：空间列表/获取、团队创建/成员角色、团队空间创建、空间成员角色、节点授权设置/移除/列表；共享列表与授权边界路径；M11 目录查找、空间成员列表、节点授权管理 UI。
+- 空间/团队/目录/授权：空间列表/获取、团队创建/成员角色、团队空间创建、空间成员角色、节点授权设置/移除/列表；共享列表与授权边界路径；M11 已实现目录查找、空间成员列表、节点授权/成员管理 UI。
 - 元数据/回收站/版本/复制：文件夹/文件创建/获取/重命名/移动/复制/下载/删除（回收站）；目录路径解析 `folders/resolve`；文件夹异步复制 job（202/查询/取消）；回收站列表/批量 purge/restore/清空（batch 查询）；版本列表/恢复/下载/删除。
 - 上传/下载/预览/同步：上传会话、单次/分片中转与直传预签名、分片列表/完成/取消；下载票证/代理 Range；预览状态/内容；同步快照/增量游标/SSE。
-- 共享/公开能力：分享链接创建/列表/撤销/公开链接列表；公开 `GET /api/v1/public/shares/{token}`、entries/content/download（统一文件/zip/tar.gz，`entry`/`path`、`HEAD`）与 manifest/aria2；M11 密码解锁/访问会话、次数限制、固定版本、访问统计。
+- 共享/公开能力：分享链接创建/列表/撤销/公开链接列表；公开 `GET /api/v1/public/shares/{token}`、unlock、entries/content/download（统一文件/zip/tar.gz，`entry`/`path`、`HEAD`）与 manifest/aria2；M11 已实现密码解锁/访问会话、次数限制、固定版本、访问统计。
 - 发现/集成：`GET /api/v1/search`、`GET /api/v1/activity`、文件请求管理/公开提交（`/r/{token}`）、Webhook（`/api/v1/webhooks`，平台管理员）。
 - 管理：运维摘要、空间配额列表/查询/更新、应急模式；详见 [API 契约与接口规范](api-contract.md)。
 
@@ -266,7 +266,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | M8 | WebDAV 网关 + `/settings/webdav` 引导 + Rust CLI（7.5） | 6-10 人日 | `cloudfile-dav` 服务/协议/锁/认证/反代/Web 引导（首期已实现）；CLI 待实施 |
 | M9 | 文件夹异步复制 + 回收站批量/清空 + 高性能清理（AJ1-AJ5） | 5-8 人日 | copy_job、批次清理、S3 批量/复制、队列/指标 |
 | M10 | 文件请求（7.3）+ 搜索（7.4）+ 活动/Webhook（7.6） | 5-9 人日 | `/r/{token}`、搜索 API/索引、活动/通知/Webhook |
-| M11 | 共享安全与授权管理首期（7.1/7.2 增强） | 4-7 人日 | 分享密码/访问与下载次数/固定版本/统计/manifest+aria2；目录查找、节点授权与空间成员管理 UI + 测试 |
+| M11（首期已实现） | 共享安全与授权管理首期（7.1/7.2 增强） | 4-7 人日 | 分享密码/访问与下载次数/固定版本/统计/manifest+aria2；目录查找、节点授权与空间成员管理 UI + 测试 |
 | M12 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
 | M13 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
 | M14 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |

@@ -865,3 +865,117 @@ pub async fn remove_space_member(
     tx.commit().await?;
     Ok(())
 }
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DirectoryUser {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DirectoryTeam {
+    pub id: Uuid,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct SpaceMemberView {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub role: String,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Minimal tenant-scoped user directory lookup for sharing/member pickers.
+pub async fn search_directory_users(
+    pool: &PgPool,
+    actor_id: Uuid,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<DirectoryUser>, SpaceError> {
+    let mut tx = pool.begin().await?;
+    let actor = active_actor(&mut tx, actor_id).await?;
+    let query = query.trim();
+    let rows = sqlx::query_as::<_, DirectoryUser>(
+        "SELECT id, display_name, email FROM app_user \
+         WHERE tenant_id = $1 AND status = 'active' \
+           AND ($2 = '' OR strpos(lower(display_name), lower($2)) > 0 \
+                OR strpos(lower(email), lower($2)) > 0) \
+         ORDER BY lower(display_name) ASC, id ASC \
+         LIMIT $3",
+    )
+    .bind(actor.tenant_id)
+    .bind(query)
+    .bind(limit.clamp(1, 50))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+
+/// Teams the current user belongs to, for team grant pickers.
+pub async fn search_directory_teams(
+    pool: &PgPool,
+    actor_id: Uuid,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<DirectoryTeam>, SpaceError> {
+    let mut tx = pool.begin().await?;
+    let actor = active_actor(&mut tx, actor_id).await?;
+    let query = query.trim();
+    let rows = sqlx::query_as::<_, DirectoryTeam>(
+        "SELECT t.id, t.name, tm.role \
+         FROM team_member tm \
+         JOIN team t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id \
+         WHERE tm.user_id = $1 AND tm.tenant_id = $2 \
+           AND ($3 = '' OR strpos(lower(t.name), lower($3)) > 0) \
+         ORDER BY lower(t.name) ASC, t.id ASC \
+         LIMIT $4",
+    )
+    .bind(actor_id)
+    .bind(actor.tenant_id)
+    .bind(query)
+    .bind(limit.clamp(1, 50))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows)
+}
+
+/// List members of a space visible to any current member.
+pub async fn list_space_members(
+    pool: &PgPool,
+    actor_id: Uuid,
+    space_id: Uuid,
+) -> Result<Vec<SpaceMemberView>, SpaceError> {
+    let mut tx = pool.begin().await?;
+    let actor = active_actor(&mut tx, actor_id).await?;
+    let space_tenant: Option<Uuid> =
+        sqlx::query_scalar("SELECT tenant_id FROM space WHERE id = $1")
+            .bind(space_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if space_tenant != Some(actor.tenant_id) {
+        return Err(SpaceError::NotFound);
+    }
+    space_role_for_user(&mut tx, space_id, actor_id)
+        .await?
+        .ok_or(SpaceError::NotFound)?;
+    let rows = sqlx::query_as::<_, SpaceMemberView>(
+        "SELECT sm.user_id, u.display_name, u.email, sm.role, sm.created_at \
+         FROM space_member sm \
+         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
+         WHERE sm.space_id = $1 AND sm.tenant_id = $2 AND u.status = 'active' \
+         ORDER BY CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 \
+                  WHEN 'editor' THEN 2 ELSE 3 END, lower(u.display_name) ASC, sm.user_id ASC",
+    )
+    .bind(space_id)
+    .bind(actor.tenant_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows)
+}

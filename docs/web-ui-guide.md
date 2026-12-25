@@ -1,15 +1,15 @@
-# Web 界面需求与开发指南（v0.8）
+# Web 界面需求与开发指南（v0.9）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.8 需求与开发指导基线 |
-| 日期 | 2026-12-25 |
-| 对应架构 | [架构设计 v0.8](architecture.md)、[设计与工程标准](design-standards.md) |
-| 对应决策 | [决策记录 v0.8](decisions.md)（W1-W8、S1-S6、SH/RV/GW/AJ/R） |
-| 任务规划 | [当前状态与任务规划 v0.8](roadmap.md)、[项目详细规划](project-planning.md) |
+| 文档状态 | v0.9 需求与实现指导基线（M6-M11 首期已实现） |
+| 日期 | 2026-12-26 |
+| 对应架构 | [架构设计 v0.9](architecture.md)、[设计与工程标准](design-standards.md)、[API 契约与接口规范](api-contract.md) |
+| 对应决策 | [决策记录 v0.9](decisions.md)（W1-W8、S1-S6、SH/RV/GW/AJ/R、C1-C7） |
+| 任务规划 | [当前状态与任务规划 v0.9](roadmap.md)、[项目详细规划](project-planning.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 当前实现基线 | Phase 1-3 已完成（应用外壳/路由/Fluent 主题、文件管理、设置/管理后台）；Phase 4 部分完成（回收站、公开分享链接、文件复制、upload-core workspace 包）；v0.8 规划的 `/shares`、`/s/{token}/download`、`/settings/webdav`、版本历史、文件请求、搜索、活动/通知等逐步实施 |
+| 当前实现基线 | Phase 1-3 与 v0.9 Web 收敛已完成：应用壳/Fluent 主题、文件页单一位置栏、版本/分享/搜索/活动/回收站批量/复制进度/文件请求/WebDAV 引导、居中登录页、移动端安全区侧边栏；M11 在分享对话框与 `/shares` 增加密码/次数/固定版本/统计、节点授权与团队空间成员管理 |
 | 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
 
 ## 1. 目标与设计原则
@@ -69,12 +69,12 @@ Web 端从当前的「单页功能展示 + 工作区卡片」升级为 Nextcloud
 | `/files/space/{spaceId}` | 空间根目录 | 空间 viewer+ | 显示空间根目录条目、面包屑与操作栏 |
 | `/files/space/{spaceId}/folder/{folderId}` | 文件夹内容 | 节点 viewer+ | 显示子目录内容与面包屑 |
 | `/trash` | 回收站 | 登录用户 | 已有：文件/文件夹子树恢复、永久删除 |
-| `/shares` | 共享总览（内部共享与公开链接管理） | 登录用户 | v0.8 规划：`?tab=received|outgoing|public`，授权根列表/管理/撤销；内容仍走 `/files/...` |
-| `/s/{token}` | 公开只读分享页 | 匿名（能力链接） | 已有：默认 Web 只读浏览；独立页面、无应用壳、不读 Cookie 身份；`?download=1` 兼容重定向到下载路径（规划） |
-| `/s/{token}/download` | 公开下载/归档入口 | 匿名（能力链接） | v0.8 规划：文件字节/文件夹 zip（支持 tar.gz）；`entry`/`path` 选择内部条目，`format`；不落 SPA |
-| `/r/{token}` | 文件请求/投递页 | 匿名（能力链接） | v0.8 规划：向指定目录受限上传（只写/不可浏览），过期/限额/审计 |
+| `/shares` | 共享总览（内部共享与公开链接管理） | 登录用户 | 已实现：`?tab=received|outgoing|public`，授权根列表/权限调整/撤销、添加节点授权、团队空间成员管理、公开链接统计；内容仍走 `/files/...` |
+| `/s/{token}` | 公开只读分享页 | 匿名（能力链接） | 已实现：默认 Web 只读浏览、可选密码解锁、访问/下载次数耗尽提示、清单链接；独立页面、无应用壳、不读登录 Cookie；`?download=1` 兼容重定向到下载路径 |
+| `/s/{token}/download` | 公开下载/归档入口 | 匿名（能力链接） | 已实现：文件字节/文件夹 zip（支持 tar.gz）；`entry`/`path` 选择内部条目，`format`；不落 SPA |
+| `/r/{token}` | 文件请求/投递页 | 匿名（能力链接） | 已实现：向指定目录受限上传（只写/不可浏览），过期/限额/类型/配额/审计 |
 | `/settings` | 个人设置 | 登录用户 | 账户、API Token、上传偏好、外观主题、WebDAV 引导入口 |
-| `/settings/webdav` | WebDAV 配置引导 | 登录用户 | v0.8 规划：读取 capabilities 真实状态；端点/Token/客户端示例/连接检查/安全提示；未启用不造假 |
+| `/settings/webdav` | WebDAV 配置引导 | 登录用户 | 已实现：读取 capabilities 真实状态；端点/Token/客户端示例/连接检查/安全提示；未启用不造假 |
 | `/admin` | 管理后台入口 | 平台管理员 | 重定向到 `/admin/overview` |
 | `/admin/overview` | 运维总览 | 平台管理员 | 任务/上传/死信摘要 |
 | `/admin/tasks` | 任务与死信 | 平台管理员 | 依赖扩展任务查询/重放 API |

@@ -86,10 +86,10 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 | `CLOUDFILE_PREVIEW_PACK_MAX_BYTES` | `67108864` | 单个 pack 目标字节上限（约 64 MiB） |
 | `CLOUDFILE_PREVIEW_CACHE_MAX_BYTES` | `16777216` | API 进程预览 LRU 缓存上限（约 16 MiB）；`0` 关闭 |
 
-## 4.1 回收站、分享链接与复制（阶段 11 首期）
+## 4.1 回收站、分享链接、授权管理与复制
 
 - 回收站：`DELETE /api/v1/files/{id}` / `/folders/{id}` 将文件或文件夹子树移入回收站；保留期内文件行、blob 与预览保留，空间配额继续占用。`GET /api/v1/trash` 列出回收站根条目，`POST /api/v1/trash/{file|folder}/{id}/restore` 恢复，`DELETE /api/v1/trash/{file|folder}/{id}` 永久删除并释放配额/清理无引用 blob 与预览；生命周期 Worker 按 `CLOUDFILE_TRASH_RETENTION_DAYS`（默认 30 天）自动清理过期条目。
-- 分享链接：只读公开分享，`share_link` 仅保存 token 的 SHA-256 哈希；支持过期时间与撤销，公开访问路由 `/api/v1/public/shares/{token}`、`/entries`、`/content`，Web 页面为 `/s/{token}`。公开下载走下载类限流，不携带用户 Cookie；创建/撤销/下载写审计。
+- 分享链接：只读公开分享，`share_link` 仅保存 token 的 SHA-256 哈希与分享密码 Argon2id 哈希；支持过期时间、访问/下载次数限制、固定文件版本（活跃分享固定的版本禁止删除/自动清理）、访问/下载计数与最近访问、manifest/aria2 清单与撤销。公开访问路由 `/api/v1/public/shares/{token}`、`/unlock`、`/entries`、`/content`、`/download`、`/manifest`，Web 页面为 `/s/{token}`。密码解锁生成 30 分钟（`CLOUDFILE_SHARE_ACCESS_MINUTES`）访问会话（`share_access_session` 仅存哈希，HttpOnly Cookie 或 `X-Share-Access`）；公开访问不读取登录 Cookie，走下载/解锁分类限流；创建/撤销/解锁/失败/下载写审计，次数耗尽/失效统一 404。
 - 复制：`POST /api/v1/files/{file_id}/copy` 在目标目录创建新文件并复制 blob、扣除/校验目标空间配额；文件名冲突或配额不足返回 409。
 - 指标抓取快照新增 `preview_*`/配额/任务 gauge；回收站与分享状态可在 `/api/v1/admin/ops/summary` 之外结合数据库/审计查询排障。
 
@@ -108,6 +108,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 - **文件版本**：`file_version` 清理任务/保留策略（默认最近 10 个/90 天）、版本配额与对账统计；需要监控历史版本占用、清理任务死信与存储增长（见 [文件版本架构](file-versions-architecture.md)）。
 - **WebDAV 网关**：独立 `cloudfile-dav` 容器，独立 `/healthz`/`/readyz`/`/metrics`、令牌认证（无 Cookie）、锁表 `dav_lock` 过期清理、独立限流与反向代理 `/dav/` 路由（不落 SPA）；未启用时 Web `/settings/webdav` 显示未启用（见 [共享与 WebDAV 架构](sharing-webdav-architecture.md)）。
+- **内部共享与成员管理**：`GET /api/v1/shares/{received,outgoing,public-links}`、`GET/PUT/DELETE /api/v1/grants/...`、`GET /api/v1/directory/{users,teams}`、`GET/PUT/DELETE /api/v1/spaces/{space_id}/members[/{user_id}]`；授权/成员变化发送 `access_changed` 并写审计，至少保留一名 owner/admin 边界由领域函数校验。
 - **异步复制/回收站批量/清理**：`copy_job`/batch 进度、`copy` 队列 Worker 并发、S3 批量 `delete_objects`/`copy_object`、任务表归档清理、清理失败/死信与最老任务年龄指标（见 [异步复制与清理架构](async-copy-cleanup-architecture.md)）。
 - **公开下载/文件请求**：下载类限流、归档 ZIP 条目/字节/时间上限、token 撤销/过期审计、`/r/{token}` 匿名上传限额与滥用控制。
 

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    identity,
     spaces::{self, SpaceError, SpaceRole},
 };
 
@@ -21,6 +22,8 @@ pub enum ShareError {
     Validation(String),
     NotFound,
     Forbidden,
+    PasswordRequired,
+    InvalidPassword,
     Random(String),
     TooLarge(String),
 }
@@ -45,6 +48,8 @@ impl std::fmt::Display for ShareError {
             Self::Validation(message) => f.write_str(message),
             Self::NotFound => f.write_str("resource not found"),
             Self::Forbidden => f.write_str("permission denied"),
+            Self::PasswordRequired => f.write_str("share password is required"),
+            Self::InvalidPassword => f.write_str("invalid share password"),
             Self::Random(message) => f.write_str(message),
             Self::TooLarge(message) => f.write_str(message),
         }
@@ -67,6 +72,44 @@ pub struct ShareLink {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub password_hash: Option<String>,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub max_views: Option<i64>,
+    pub view_count: i64,
+    pub pinned_version_id: Option<Uuid>,
+}
+
+pub const SHARE_LINK_COLUMNS: &str = "id, tenant_id, node_type, node_id, token_hash, token_prefix, \
+    permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
+    password_hash, max_downloads, download_count, max_views, view_count, pinned_version_id";
+
+#[derive(Debug, Clone)]
+pub struct CreateShareLinkOptions {
+    pub expires_at: Option<DateTime<Utc>>,
+    pub password: Option<String>,
+    pub max_downloads: Option<i64>,
+    pub max_views: Option<i64>,
+    pub pinned_version_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShareUnlock {
+    pub access_token: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PublicManifestEntry {
+    pub path: String,
+    pub size_bytes: i64,
+    pub content_type: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PublicManifest {
+    pub name: String,
+    pub entries: Vec<PublicManifestEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +122,7 @@ pub struct PublicShare {
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub updated_at: DateTime<Utc>,
+    pub password_protected: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +137,55 @@ pub struct PublicShareEntry {
 
 const PUBLIC_ARCHIVE_MAX_ENTRIES: usize = 10_000;
 const PUBLIC_ARCHIVE_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024 - 1;
+
+fn share_access_ttl_minutes() -> i64 {
+    std::env::var("CLOUDFILE_SHARE_ACCESS_MINUTES")
+        .ok()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .unwrap_or(30)
+        .clamp(5, 1440)
+}
+
+fn validate_limit(name: &str, value: Option<i64>) -> Result<Option<i64>, ShareError> {
+    match value {
+        None => Ok(None),
+        Some(value) if (1..=1_000_000).contains(&value) => Ok(Some(value)),
+        Some(_) => Err(ShareError::Validation(format!(
+            "{name} must be between 1 and 1000000"
+        ))),
+    }
+}
+
+fn validate_share_password(password: Option<&str>) -> Result<Option<&str>, ShareError> {
+    match password {
+        None => Ok(None),
+        Some(password) => {
+            let length = password.chars().count();
+            if !(4..=128).contains(&length) {
+                return Err(ShareError::Validation(
+                    "password must be between 4 and 128 characters".to_owned(),
+                ));
+            }
+            Ok(Some(password))
+        }
+    }
+}
+
+fn generate_access_token() -> Result<String, ShareError> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|error| ShareError::Random(format!("failed to generate access token: {error}")))?;
+    Ok(format!("cfss_{}", URL_SAFE_NO_PAD.encode(bytes)))
+}
+
+pub fn share_access_cookie_name(token: &str) -> String {
+    let suffix: String = token
+        .chars()
+        .take(16)
+        .filter(|value| value.is_ascii_alphanumeric() || *value == '_' || *value == '-')
+        .collect();
+    format!("cf_share_{suffix}")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveFormat {
@@ -217,15 +310,18 @@ pub async fn create_share_link(
     actor_id: Uuid,
     node_type: &str,
     node_id: Uuid,
-    expires_at: Option<DateTime<Utc>>,
+    options: CreateShareLinkOptions,
 ) -> Result<(ShareLink, String), ShareError> {
-    if let Some(expires_at) = expires_at
+    if let Some(expires_at) = options.expires_at
         && expires_at <= Utc::now()
     {
         return Err(ShareError::Validation(
             "expiresAt must be in the future".to_owned(),
         ));
     }
+    let password = validate_share_password(options.password.as_deref())?;
+    let max_downloads = validate_limit("maxDownloads", options.max_downloads)?;
+    let max_views = validate_limit("maxViews", options.max_views)?;
     let mut tx = pool.begin().await?;
     let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, node_type, node_id).await?
     else {
@@ -237,16 +333,46 @@ pub async fn create_share_link(
     if role < SpaceRole::Editor {
         return Err(ShareError::Forbidden);
     }
+    if let Some(version_id) = options.pinned_version_id {
+        if node_type != "file" {
+            return Err(ShareError::Validation(
+                "pinnedVersionId is only supported for file shares".to_owned(),
+            ));
+        }
+        let belongs: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM file_version \
+             WHERE id = $1 AND tenant_id = $2 AND file_id = $3)",
+        )
+        .bind(version_id)
+        .bind(tenant_id)
+        .bind(node_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !belongs {
+            return Err(ShareError::Validation(
+                "pinnedVersionId does not belong to this file".to_owned(),
+            ));
+        }
+    }
+    let password_hash = match password {
+        Some(password) => Some(
+            identity::hash_password(password)
+                .map_err(|error| ShareError::Random(format!("password hash failed: {error}")))?,
+        ),
+        None => None,
+    };
     let token = generate_token()?;
     let token_hash = hash_share_token(&token);
     let prefix = token_prefix(&token);
     let link = sqlx::query_as::<_, ShareLink>(
         "INSERT INTO share_link \
          (id, tenant_id, node_type, node_id, token_hash, token_prefix, permission, \
-          expires_at, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'read', $7, $8) \
+          expires_at, created_by, password_hash, max_downloads, max_views, pinned_version_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'read', $7, $8, $9, $10, $11, $12) \
          RETURNING id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                   permission, expires_at, revoked_at, created_by, created_at, last_accessed_at",
+                   permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
+                   password_hash, max_downloads, download_count, max_views, view_count, \
+                   pinned_version_id",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -254,8 +380,12 @@ pub async fn create_share_link(
     .bind(node_id)
     .bind(&token_hash)
     .bind(&prefix)
-    .bind(expires_at)
+    .bind(options.expires_at)
     .bind(actor_id)
+    .bind(&password_hash)
+    .bind(max_downloads)
+    .bind(max_views)
+    .bind(options.pinned_version_id)
     .fetch_one(&mut *tx)
     .await?;
     audit::record(
@@ -268,7 +398,11 @@ pub async fn create_share_link(
                 "nodeType": node_type,
                 "nodeId": node_id,
                 "tokenPrefix": prefix,
-                "expiresAt": expires_at,
+                "expiresAt": options.expires_at,
+                "passwordProtected": password_hash.is_some(),
+                "maxDownloads": max_downloads,
+                "maxViews": max_views,
+                "pinnedVersionId": options.pinned_version_id,
             })),
     )
     .await?;
@@ -296,7 +430,9 @@ pub async fn list_share_links(
     }
     let links = sqlx::query_as::<_, ShareLink>(
         "SELECT id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at \
+                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
+                password_hash, max_downloads, download_count, max_views, view_count, \
+                pinned_version_id \
          FROM share_link \
          WHERE tenant_id = $1 AND node_type = $2 AND node_id = $3 AND revoked_at IS NULL \
          ORDER BY created_at DESC",
@@ -365,6 +501,10 @@ pub async fn revoke_share_link(
         .bind(link_id)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM share_access_session WHERE share_link_id = $1")
+        .bind(link_id)
+        .execute(&mut *tx)
+        .await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("share_link.revoked")
@@ -382,7 +522,9 @@ async fn active_link_by_token(pool: &PgPool, token: &str) -> Result<ShareLink, S
     let hash = hash_share_token(token);
     let link = sqlx::query_as::<_, ShareLink>(
         "SELECT id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at \
+                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
+                password_hash, max_downloads, download_count, max_views, view_count, \
+                pinned_version_id \
          FROM share_link WHERE token_hash = $1",
     )
     .bind(hash)
@@ -400,13 +542,167 @@ async fn active_link_by_token(pool: &PgPool, token: &str) -> Result<ShareLink, S
     Ok(link)
 }
 
-/// Resolve a public share link to active file/folder metadata.
-pub async fn resolve_public_share(pool: &PgPool, token: &str) -> Result<PublicShare, ShareError> {
+async fn authorize_public_link(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+) -> Result<ShareLink, ShareError> {
     let link = active_link_by_token(pool, token).await?;
+    if link.password_hash.is_some() {
+        let Some(access_token) = access_token.filter(|value| !value.trim().is_empty()) else {
+            return Err(ShareError::PasswordRequired);
+        };
+        let hash = hash_share_token(access_token.trim());
+        let valid: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM share_access_session \
+             WHERE share_link_id = $1 AND token_hash = $2 AND expires_at > now())",
+        )
+        .bind(link.id)
+        .bind(hash)
+        .fetch_one(pool)
+        .await?;
+        if !valid {
+            return Err(ShareError::PasswordRequired);
+        }
+    }
+    Ok(link)
+}
+
+fn validate_share_password_input(password: Option<&str>) -> Result<&str, ShareError> {
+    let Some(password) = password else {
+        return Err(ShareError::Validation("password is required".to_owned()));
+    };
+    if password.chars().count() > 128 {
+        return Err(ShareError::Validation(
+            "password must be at most 128 characters".to_owned(),
+        ));
+    }
+    Ok(password)
+}
+
+/// Verify a share password and create a short-lived access session. The
+/// plaintext access token is returned once; only its SHA-256 is stored.
+pub async fn unlock_share(
+    pool: &PgPool,
+    token: &str,
+    password: Option<&str>,
+) -> Result<ShareUnlock, ShareError> {
+    let password = validate_share_password_input(password)?;
+    let link = active_link_by_token(pool, token).await?;
+    let Some(password_hash) = link.password_hash.as_deref() else {
+        return Err(ShareError::Validation(
+            "share link is not password protected".to_owned(),
+        ));
+    };
+    if !identity::verify_password_hash(password, password_hash) {
+        let mut conn = pool.acquire().await?;
+        audit::record(
+            &mut conn,
+            &AuditEntry::new("share_link.unlock_failed")
+                .tenant(link.tenant_id)
+                .target("share_link", link.id)
+                .metadata(json!({ "reason": "invalid_password" })),
+        )
+        .await?;
+        return Err(ShareError::InvalidPassword);
+    }
+    let access_token = generate_access_token()?;
+    let token_hash = hash_share_token(&access_token);
+    let expires_at = Utc::now() + chrono::Duration::minutes(share_access_ttl_minutes());
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM share_access_session WHERE expires_at <= now()")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO share_access_session (id, share_link_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(link.id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("share_link.unlocked")
+            .tenant(link.tenant_id)
+            .target("share_link", link.id)
+            .metadata(json!({ "expiresAt": expires_at })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ShareUnlock {
+        access_token,
+        expires_at,
+    })
+}
+
+async fn consume_view(pool: &PgPool, link: &ShareLink) -> Result<(), ShareError> {
+    let updated: Option<i64> = sqlx::query_scalar(
+        "UPDATE share_link SET view_count = view_count + 1, last_accessed_at = now() \
+         WHERE id = $1 AND revoked_at IS NULL \
+           AND (max_views IS NULL OR view_count < max_views) \
+         RETURNING view_count",
+    )
+    .bind(link.id)
+    .fetch_optional(pool)
+    .await?;
+    if updated.is_none() {
+        return Err(ShareError::NotFound);
+    }
+    Ok(())
+}
+
+async fn consume_download(pool: &PgPool, link: &ShareLink) -> Result<(), ShareError> {
+    let updated: Option<i64> = sqlx::query_scalar(
+        "UPDATE share_link SET download_count = download_count + 1, last_accessed_at = now() \
+         WHERE id = $1 AND revoked_at IS NULL \
+           AND (max_downloads IS NULL OR download_count < max_downloads) \
+         RETURNING download_count",
+    )
+    .bind(link.id)
+    .fetch_optional(pool)
+    .await?;
+    if updated.is_none() {
+        return Err(ShareError::NotFound);
+    }
+    Ok(())
+}
+
+async fn record_public_audit(
+    pool: &PgPool,
+    link: &ShareLink,
+    action: &str,
+    metadata: serde_json::Value,
+) -> Result<(), ShareError> {
+    let mut conn = pool.acquire().await?;
+    audit::record(
+        &mut conn,
+        &AuditEntry::new(action)
+            .tenant(link.tenant_id)
+            .target("share_link", link.id)
+            .metadata(metadata),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Resolve a public share link to active file/folder metadata. Consumes one
+/// view against `maxViews`; requires a valid access session when locked.
+pub async fn resolve_public_share(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+) -> Result<PublicShare, ShareError> {
+    let link = authorize_public_link(pool, token, access_token).await?;
     let result = match link.node_type.as_str() {
         "file" => sqlx::query_as::<_, (Uuid, String, i64, Option<String>, DateTime<Utc>)>(
-            "SELECT f.id, f.name, f.size_bytes, f.content_type, f.updated_at \
+            "SELECT f.id, f.name, COALESCE(v.size_bytes, f.size_bytes), \
+                    COALESCE(v.content_type, f.content_type), f.updated_at \
              FROM file f \
+             LEFT JOIN file_version v ON v.id = $3 AND v.tenant_id = f.tenant_id \
+                                      AND v.file_id = f.id \
              WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \
                AND (f.parent_id IS NULL OR EXISTS ( \
                    SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
@@ -414,6 +710,7 @@ pub async fn resolve_public_share(pool: &PgPool, token: &str) -> Result<PublicSh
         )
         .bind(link.node_id)
         .bind(link.tenant_id)
+        .bind(link.pinned_version_id)
         .fetch_optional(pool)
         .await?
         .map(|(id, name, size_bytes, content_type, updated_at)| {
@@ -443,6 +740,7 @@ pub async fn resolve_public_share(pool: &PgPool, token: &str) -> Result<PublicSh
     let Some((id, name, size_bytes, content_type, updated_at, node_type)) = result else {
         return Err(ShareError::NotFound);
     };
+    consume_view(pool, &link).await?;
     Ok(PublicShare {
         link_id: link.id,
         tenant_id: link.tenant_id,
@@ -452,6 +750,7 @@ pub async fn resolve_public_share(pool: &PgPool, token: &str) -> Result<PublicSh
         size_bytes,
         content_type,
         updated_at,
+        password_protected: link.password_hash.is_some(),
     })
 }
 
@@ -484,9 +783,10 @@ async fn folder_within_share(
 pub async fn list_public_folder_entries(
     pool: &PgPool,
     token: &str,
+    access_token: Option<&str>,
     parent_id: Option<Uuid>,
 ) -> Result<Vec<PublicShareEntry>, ShareError> {
-    let link = active_link_by_token(pool, token).await?;
+    let link = authorize_public_link(pool, token, access_token).await?;
     if link.node_type != "folder" {
         return Err(ShareError::Validation(
             "share link does not point to a folder".to_owned(),
@@ -541,9 +841,10 @@ pub async fn list_public_folder_entries(
 async fn load_public_file(
     pool: &PgPool,
     token: &str,
+    access_token: Option<&str>,
     file_id: Option<Uuid>,
 ) -> Result<PublicShareFile, ShareError> {
-    let link = active_link_by_token(pool, token).await?;
+    let link = authorize_public_link(pool, token, access_token).await?;
     let resolved_file_id = match (link.node_type.as_str(), file_id) {
         ("file", None) => link.node_id,
         ("file", Some(_)) => {
@@ -576,30 +877,53 @@ async fn load_public_file(
         }
         _ => return Err(ShareError::NotFound),
     };
-    let row: Option<PublicFileRow> = sqlx::query_as(
-        "SELECT f.name, f.size_bytes, f.content_type, b.bucket, b.object_key \
-         FROM file f LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
-         WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \
-           AND (b.id IS NULL OR b.status = 'committed')",
-    )
-    .bind(resolved_file_id)
-    .bind(link.tenant_id)
-    .fetch_optional(pool)
-    .await?;
+    let row: Option<PublicFileRow> = if let Some(version_id) = link.pinned_version_id {
+        sqlx::query_as(
+            "SELECT f.name, v.size_bytes, COALESCE(v.content_type, f.content_type), \
+                    b.bucket, b.object_key \
+             FROM file_version v \
+             JOIN file f ON f.id = v.file_id AND f.tenant_id = v.tenant_id \
+             LEFT JOIN blob b ON b.id = v.blob_id AND b.tenant_id = f.tenant_id \
+             WHERE v.id = $3 AND f.id = $1 AND f.tenant_id = $2 \
+               AND f.deleted_at IS NULL AND v.version_no IS NOT NULL \
+               AND (f.parent_id IS NULL OR EXISTS ( \
+                   SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
+                     AND p.id = f.parent_id AND p.deleted_at IS NULL)) \
+               AND (b.id IS NULL OR b.status = 'committed')",
+        )
+        .bind(resolved_file_id)
+        .bind(link.tenant_id)
+        .bind(version_id)
+        .fetch_optional(pool)
+        .await?
+    } else {
+        sqlx::query_as(
+            "SELECT f.name, f.size_bytes, f.content_type, b.bucket, b.object_key \
+             FROM file f LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
+             WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \
+               AND (f.parent_id IS NULL OR EXISTS ( \
+                   SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
+                     AND p.id = f.parent_id AND p.deleted_at IS NULL)) \
+               AND (b.id IS NULL OR b.status = 'committed')",
+        )
+        .bind(resolved_file_id)
+        .bind(link.tenant_id)
+        .fetch_optional(pool)
+        .await?
+    };
     let Some((name, size_bytes, content_type, bucket, object_key)) = row else {
         return Err(ShareError::NotFound);
     };
-    sqlx::query("UPDATE share_link SET last_accessed_at = now() WHERE id = $1")
-        .bind(link.id)
-        .execute(pool)
-        .await?;
-    let mut conn = pool.acquire().await?;
-    audit::record(
-        &mut conn,
-        &AuditEntry::new("share_link.downloaded")
-            .tenant(link.tenant_id)
-            .target("share_link", link.id)
-            .metadata(json!({ "nodeType": link.node_type, "nodeId": resolved_file_id })),
+    consume_download(pool, &link).await?;
+    record_public_audit(
+        pool,
+        &link,
+        "share_link.downloaded",
+        json!({
+            "nodeType": link.node_type,
+            "nodeId": resolved_file_id,
+            "pinnedVersionId": link.pinned_version_id,
+        }),
     )
     .await?;
     Ok(PublicShareFile {
@@ -612,16 +936,21 @@ async fn load_public_file(
     })
 }
 
-pub async fn public_file_share(pool: &PgPool, token: &str) -> Result<PublicShareFile, ShareError> {
-    load_public_file(pool, token, None).await
+pub async fn public_file_share(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+) -> Result<PublicShareFile, ShareError> {
+    load_public_file(pool, token, access_token, None).await
 }
 
 pub async fn public_folder_file_share(
     pool: &PgPool,
     token: &str,
+    access_token: Option<&str>,
     file_id: Uuid,
 ) -> Result<PublicShareFile, ShareError> {
-    load_public_file(pool, token, Some(file_id)).await
+    load_public_file(pool, token, access_token, Some(file_id)).await
 }
 
 fn validate_relative_path(path: &str) -> Result<Vec<String>, ShareError> {
@@ -814,32 +1143,12 @@ async fn collect_archive_entries(
     Ok(entries)
 }
 
-async fn touch_public_link(
-    pool: &PgPool,
-    link: &ShareLink,
-    metadata: serde_json::Value,
-) -> Result<(), ShareError> {
-    sqlx::query("UPDATE share_link SET last_accessed_at = now() WHERE id = $1")
-        .bind(link.id)
-        .execute(pool)
-        .await?;
-    let mut conn = pool.acquire().await?;
-    audit::record(
-        &mut conn,
-        &AuditEntry::new("share_link.downloaded")
-            .tenant(link.tenant_id)
-            .target("share_link", link.id)
-            .metadata(metadata),
-    )
-    .await?;
-    Ok(())
-}
-
 /// Resolve a public download request into either a single file or a folder
 /// archive listing. `entry` and `path` select an item inside a folder share.
 pub async fn resolve_public_download(
     pool: &PgPool,
     token: &str,
+    access_token: Option<&str>,
     entry_id: Option<Uuid>,
     path: Option<&str>,
     format: Option<&str>,
@@ -850,14 +1159,14 @@ pub async fn resolve_public_download(
         ));
     }
     let archive_format = ArchiveFormat::parse(format)?;
-    let link = active_link_by_token(pool, token).await?;
+    let link = authorize_public_link(pool, token, access_token).await?;
     if link.node_type == "file" {
         if entry_id.is_some() || path.is_some() {
             return Err(ShareError::Validation(
                 "entry/path selection is only supported for folder shares".to_owned(),
             ));
         }
-        let file = load_public_file(pool, token, None).await?;
+        let file = load_public_file(pool, token, access_token, None).await?;
         return Ok(PublicDownload::File(file));
     }
     if link.node_type != "folder" {
@@ -889,15 +1198,18 @@ pub async fn resolve_public_download(
         (true, link.node_id, name)
     };
     if !target.0 {
-        let file = load_public_file(pool, token, Some(target.1)).await?;
+        let file = load_public_file(pool, token, access_token, Some(target.1)).await?;
         return Ok(PublicDownload::File(file));
     }
     let entries = collect_archive_entries(pool, link.tenant_id, target.1).await?;
-    touch_public_link(
+    consume_download(pool, &link).await?;
+    record_public_audit(
         pool,
         &link,
+        "share_link.downloaded",
         json!({
             "nodeType": "folder",
+            "nodeId": target.1,
             "entryId": target.1,
             "format": archive_format.extension(),
             "files": entries.len(),
@@ -909,6 +1221,41 @@ pub async fn resolve_public_download(
         format: archive_format,
         entries,
     })
+}
+
+/// Recursive file listing for a shared folder. Does not read object bytes and
+/// enforces the same entry/size caps as archive generation.
+pub async fn public_manifest(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+) -> Result<PublicManifest, ShareError> {
+    let link = authorize_public_link(pool, token, access_token).await?;
+    if link.node_type != "folder" {
+        return Err(ShareError::Validation(
+            "manifest is only available for folder shares".to_owned(),
+        ));
+    }
+    let name: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM folder WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(link.node_id)
+    .bind(link.tenant_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(name) = name else {
+        return Err(ShareError::NotFound);
+    };
+    let entries = collect_archive_entries(pool, link.tenant_id, link.node_id)
+        .await?
+        .into_iter()
+        .map(|entry| PublicManifestEntry {
+            path: entry.path,
+            size_bytes: entry.size_bytes,
+            content_type: entry.content_type,
+        })
+        .collect();
+    Ok(PublicManifest { name, entries })
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -958,6 +1305,13 @@ pub struct PublicLinkItem {
     pub revoked_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub password_protected: bool,
+    pub max_downloads: Option<i64>,
+    pub download_count: i64,
+    pub max_views: Option<i64>,
+    pub view_count: i64,
+    pub pinned_version_id: Option<Uuid>,
+    pub pinned_version_no: Option<i32>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -1091,12 +1445,17 @@ pub async fn list_my_public_links(
                 COALESCE(f.name, fo.name, '(deleted node)') AS name, \
                 COALESCE(f.space_id, fo.space_id) AS space_id, \
                 s.name AS space_name, sl.token_prefix, sl.permission, \
-                sl.expires_at, sl.revoked_at, sl.created_at, sl.last_accessed_at \
+                sl.expires_at, sl.revoked_at, sl.created_at, sl.last_accessed_at, \
+                (sl.password_hash IS NOT NULL) AS password_protected, \
+                sl.max_downloads, sl.download_count, sl.max_views, sl.view_count, \
+                sl.pinned_version_id, pv.version_no AS pinned_version_no \
          FROM share_link sl \
          LEFT JOIN file f ON sl.node_type = 'file' AND f.id = sl.node_id \
                          AND f.tenant_id = sl.tenant_id AND f.deleted_at IS NULL \
          LEFT JOIN folder fo ON sl.node_type = 'folder' AND fo.id = sl.node_id \
                             AND fo.tenant_id = sl.tenant_id AND fo.deleted_at IS NULL \
+         LEFT JOIN file_version pv ON pv.id = sl.pinned_version_id \
+                                  AND pv.tenant_id = sl.tenant_id \
          LEFT JOIN space s ON s.id = COALESCE(f.space_id, fo.space_id) \
                           AND s.tenant_id = sl.tenant_id \
          WHERE sl.created_by = $1 \

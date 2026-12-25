@@ -116,7 +116,7 @@
 `GET/POST/DELETE /api/v1/admin/emergency-mode`。
 
 ### 9.2 空间、团队、目录与授权
-`GET /api/v1/spaces`、`GET /api/v1/spaces/{space_id}`、`POST /api/v1/teams`、`GET /api/v1/teams`（M11，可选）、
+`GET /api/v1/spaces`、`GET /api/v1/spaces/{space_id}`、`POST /api/v1/teams`、
 `PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`、
 `GET /api/v1/spaces/{space_id}/members`（M11）、`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`、
 `GET /api/v1/directory/users` / `teams`（M11）、

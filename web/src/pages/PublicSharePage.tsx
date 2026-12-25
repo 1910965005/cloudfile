@@ -1,12 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Download, FileText, Folder, Link2, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronRight, Download, FileText, Folder, Link2, LockKeyhole, RefreshCw } from "lucide-react";
+import { type FormEvent, useState } from "react";
 
 import {
+  PublicShareError,
   fetchPublicShare,
   fetchPublicShareEntries,
   publicShareCompatibleDownloadUrl,
   publicShareDownloadUrl,
+  publicShareManifestUrl,
+  unlockPublicShare,
 } from "../api/share";
 import { formatBytes, formatDate } from "../format";
 
@@ -17,11 +20,29 @@ interface FolderCrumb {
 
 export function PublicSharePage({ token }: { token: string }) {
   const [crumbs, setCrumbs] = useState<FolderCrumb[]>([]);
+  const [password, setPassword] = useState("");
   const shareQuery = useQuery({
     queryKey: ["public-share", token],
     queryFn: () => fetchPublicShare(token),
     retry: false,
   });
+
+  const unlockMutation = useMutation({
+    mutationFn: () => unlockPublicShare(token, password),
+    onSuccess: async () => {
+      setPassword("");
+      await shareQuery.refetch();
+    },
+  });
+
+  const shareError = shareQuery.error instanceof PublicShareError ? shareQuery.error : null;
+  const locked = shareError?.code === "share_password_required";
+
+  function handleUnlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (unlockMutation.isPending) return;
+    unlockMutation.mutate();
+  }
 
   const isFolder = shareQuery.data?.nodeType === "folder";
   const currentFolderId = crumbs.length > 0 ? crumbs[crumbs.length - 1]!.id : null;
@@ -55,6 +76,46 @@ export function PublicSharePage({ token }: { token: string }) {
             <span className="spinner" aria-hidden="true" />
             正在读取分享内容…
           </div>
+        ) : locked ? (
+          <section className="public-share-card public-share-lock" aria-labelledby="share-lock-title">
+            <div className="public-share-head">
+              <div className="settings-icon" aria-hidden="true">
+                <LockKeyhole size={22} />
+              </div>
+              <div>
+                <p className="eyebrow">Protected share</p>
+                <h1 id="share-lock-title">此分享已设置访问密码</h1>
+                <p className="page-desc">请输入分享者提供的密码后继续查看与下载。</p>
+              </div>
+            </div>
+            <form className="login-form" onSubmit={handleUnlock}>
+              <label>
+                <span>访问密码</span>
+                <input
+                  aria-label="访问密码"
+                  type="password"
+                  autoComplete="off"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+              </label>
+              {unlockMutation.isError ? (
+                <p className="form-error" role="alert">
+                  {unlockMutation.error.message === "invalid share password"
+                    ? "密码错误，请重试。"
+                    : unlockMutation.error.message}
+                </p>
+              ) : null}
+              <button
+                className="button primary"
+                type="submit"
+                disabled={unlockMutation.isPending}
+              >
+                {unlockMutation.isPending ? "正在验证…" : "解锁分享"}
+              </button>
+            </form>
+          </section>
         ) : shareQuery.isError ? (
           <div className="empty-state">
             <div className="empty-icon" aria-hidden="true">
@@ -125,6 +186,18 @@ export function PublicSharePage({ token }: { token: string }) {
                       })}
                     >
                       tar.gz
+                    </a>
+                    <a
+                      className="button ghost compact"
+                      href={publicShareManifestUrl(token, "aria2")}
+                    >
+                      aria2 清单
+                    </a>
+                    <a
+                      className="button ghost compact"
+                      href={publicShareManifestUrl(token, "json")}
+                    >
+                      JSON 清单
                     </a>
                   </div>
                 </div>

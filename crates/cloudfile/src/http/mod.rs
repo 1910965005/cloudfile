@@ -134,6 +134,10 @@ pub fn router(state: AppState) -> Router {
             get(share::get_public_share),
         )
         .route(
+            "/api/v1/public/shares/{token}/unlock",
+            post(share::unlock_public_share),
+        )
+        .route(
             "/api/v1/public/shares/{token}/entries",
             get(share::list_public_share_entries),
         )
@@ -144,6 +148,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/public/shares/{token}/download",
             get(share::download_public_share),
+        )
+        .route(
+            "/api/v1/public/shares/{token}/manifest",
+            get(share::get_public_manifest),
         )
         .route(
             "/api/v1/public/shares/{token}/entries/{file_id}/content",
@@ -169,6 +177,18 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/spaces", get(spaces::list_spaces))
         .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
+        .route(
+            "/api/v1/directory/users",
+            get(spaces::search_directory_users),
+        )
+        .route(
+            "/api/v1/directory/teams",
+            get(spaces::search_directory_teams),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/members",
+            get(spaces::list_space_members),
+        )
         .route("/api/v1/teams", post(spaces::create_team))
         .route(
             "/api/v1/teams/{team_id}/members/{user_id}",

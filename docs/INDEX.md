@@ -24,7 +24,7 @@
 | [API 契约与接口规范](api-contract.md) | 当前有效 | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook 与端点目录 |
 | [决策记录 v0.9](decisions.md) | 当前有效 | D/O/T/P/W/S/SH/RV/GW/AJ/R 与 v0.9 C1-C7 决策、理由与取舍 |
 | [设计与工程标准 v0.9](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
-| [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现；7.1/7.2 增强推进中 | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关、文件请求/搜索/活动/Webhook 衔接 |
+| [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现（含 7.1/7.2 M11） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关、文件请求/搜索/活动/Webhook 衔接 |
 | [文件版本架构](file-versions-architecture.md) | 首期已实现 | `file_version`、恢复语义、配额口径、策略与清理、API/Web/迁移/验收 |
 | [异步复制与清理架构](async-copy-cleanup-architecture.md) | 首期已实现 | 文件夹异步复制 job、回收站批量/清空、高性能异步清理与任务治理 |
 | [部署优化架构](deployment-optimization-architecture.md) | 部分完成 | 早期部署优化设计（Web Phase 2/3、生产部署、阶段 11/12/13 概览） |

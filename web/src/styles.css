@@ -3353,3 +3353,131 @@ code {
   border-radius: var(--radius-md);
   background: var(--surface);
 }
+
+/* M11 share security and internal authorization */
+.share-create-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
+.share-create-form .button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.share-section-divider {
+  height: 1px;
+  margin: 18px 0 14px;
+  background: var(--border);
+}
+
+.share-grant-head {
+  margin-bottom: 10px;
+}
+
+.share-grant-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.share-grant-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.share-grant-add,
+.directory-picker {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.share-grant-add {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.directory-picker-search {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.share-grant-add select,
+.directory-picker select,
+.share-grant-actions select,
+.shares-add-grid input,
+.shares-add-grid select,
+.shares-space-select select,
+.simple-table select {
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.directory-picker input {
+  height: 34px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.shares-add-form {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.shares-add-grid {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(160px, 1fr) minmax(220px, 1.4fr) auto auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.shares-space-select {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  max-width: 360px;
+  color: var(--text-muted);
+  font-size: 0.77rem;
+  font-weight: 600;
+}
+
+.public-share-lock {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+@media (max-width: 760px) {
+  .share-create-form,
+  .share-grant-add,
+  .shares-add-grid,
+  .directory-picker-search {
+    grid-template-columns: 1fr;
+  }
+
+  .share-grant-actions {
+    flex-wrap: wrap;
+  }
+}

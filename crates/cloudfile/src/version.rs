@@ -647,6 +647,19 @@ async fn delete_version_tx(
             "pinned versions must be unpinned before deletion".to_owned(),
         ));
     }
+    let shared: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM share_link \
+         WHERE pinned_version_id = $1 AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now()))",
+    )
+    .bind(version_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if shared {
+        return Err(VersionError::Conflict(
+            "version is pinned by an active share link".to_owned(),
+        ));
+    }
     sqlx::query("DELETE FROM file_version WHERE id = $1 AND tenant_id = $2")
         .bind(version_id)
         .bind(tenant_id)
@@ -774,6 +787,10 @@ pub async fn prune_versions(
          WHERE r.version_no <> COALESCE(r.current_version_no, 0) \
            AND r.id <> COALESCE(r.current_version_id, '00000000-0000-0000-0000-000000000000'::uuid) \
            AND NOT r.is_pinned \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM share_link sl \
+               WHERE sl.pinned_version_id = r.id AND sl.revoked_at IS NULL \
+                 AND (sl.expires_at IS NULL OR sl.expires_at > now())) \
            AND (r.rn > $1 OR r.created_at < now() - make_interval(days => $2::int)) \
          ORDER BY r.created_at ASC LIMIT $3",
     )

@@ -31,7 +31,7 @@
 | 阶段 9（Phase 1-3 + v0.9 收敛） | 已完成 | 应用壳/稳定 ID 路由/Fluent 主题、文件列表/网格/预览/上传/详情/移动/复制/回收站、设置/API Token/上传偏好、管理员配额/应急模式、`upload-core` workspace 包、位置栏融合/长文件名/搜索/登录/移动端体验收敛 |
 | 阶段 10（首期） | 已完成 | `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒、`compact_space`/`prune_expired_changes`、Web SSE Query 失效联动 |
 | 阶段 11 / v0.8 首批（M6-M10） | 首期已实现 | 回收站（含批量/清空）、公开只读分享与统一 `/s/{token}/download`、内部共享列表/授权边界、文件多版本、WebDAV 网关、Rust CLI、异步文件夹复制、高性能清理、文件请求 `/r/{token}`、搜索 `/search`、活动 `/activity`、Webhook；Web M9/M10 页面；仍待公开分享增强与授权管理 UI |
-| M11 共享安全与授权管理（7.1/7.2 首期） | 进行中（当前大进程） | 公开分享密码解锁/访问与下载次数/固定版本/访问统计/manifest+aria2；目录查找、节点授权编辑与管理页、团队空间成员管理 UI；水印/二维码、审核与通知渠道后续 |
+| M11 共享安全与授权管理（7.1/7.2 首期） | 首期已实现 | 公开分享密码解锁/访问与下载次数/固定版本/访问统计/manifest+aria2；目录查找、节点授权编辑与管理页、团队空间成员管理 UI；水印/二维码、审核与通知渠道后续 |
 
 ### 1.2 代码与数据结构现状
 
@@ -50,11 +50,11 @@
   - `0010_dav_locks.sql`：WebDAV 锁
   - `0011_async_copy_trash.sql`：`copy_job`、`folder.staging_job_id`、`trash_batch`/`trash_batch_item`
   - `0012_file_requests_search_activity_webhooks.sql`：`file_request`/`file_request_upload`、`webhook`/`webhook_delivery`、搜索索引
-  - `0013_share_security_authorization.sql`（M11）：分享密码/次数/固定版本/访问会话、目录与成员查询支持索引
+  - `0013_share_security_authorization.sql`（M11）：分享密码/次数/固定版本/访问会话表，目录与成员查询索引
 - 后台队列与 Worker：`cleanup`（`worker`）、`preview`（`preview-worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）；均支持 `--once` 与任务归档/死信。
 - 运维：`GET /api/v1/admin/ops/summary`、`/metrics` 覆盖 HTTP/限流/配额/上传/预览/pack/同步/任务/copy/trash 指标；运维手册与 Runbook 已更新。
 - 契约：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 由 Rust DTO 生成并检查漂移；跨模块约定见 [API 契约与接口规范](api-contract.md)。
-- 验证基线：2026-12-26 定向回归（`async_jobs`、`worker`、`m10_features`、Web 48 tests）与 `cargo fmt`/`clippy` 通过；开发栈真实 HTTP 冒烟通过（文件夹复制、回收站批量永久删除、搜索/活动/版本/路径解析等）。全量测试命令与已知资源约束见 §6。
+- 验证基线：2026-12-26 定向回归（`async_jobs`、`worker`、`m10_features`、Web 51 tests）与 `cargo fmt`/`clippy` 通过；M11 后端 `m11_sharing`/`share_links`/`shares_internal`/`versions`/`api` 定向测试通过；开发栈真实 HTTP 冒烟通过（文件夹复制、回收站批量永久删除、搜索/活动/版本/路径解析等）。全量测试命令与已知资源约束见 §6。
 
 ### 1.3 当前边界与已知缺口
 
@@ -256,7 +256,7 @@ Web SPA / CLI / 后续客户端
 
 | 优先项 | 内容 | 专项设计 | 状态 |
 | --- | --- | --- | --- |
-| 共享与下载契约（1-2/7.1/7.2） | 内部共享 `/shares` received/outgoing/public + 授权边界面包屑/授权列表 API/成员 UI；公开 `/s/{token}` 默认 Web、`/s/{token}/download` 文件/归档（zip/tar.gz、`entry`/`path`）、`?download=1` 兼容 302、manifest/aria2、安全限流；7.1 密码保护/次数限制/固定版本/管理页；水印/二维码后续 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 首期已实现；M11 正在补齐密码/次数/固定版本/统计/manifest 与内部授权 UI |
+| 共享与下载契约（1-2/7.1/7.2） | 内部共享 `/shares` received/outgoing/public + 授权边界面包屑/授权列表 API/成员 UI；公开 `/s/{token}` 默认 Web、`/s/{token}/download` 文件/归档（zip/tar.gz、`entry`/`path`）、`?download=1` 兼容 302、manifest/aria2、安全限流；7.1 密码保护/次数限制/固定版本/管理页；水印/二维码后续 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | M11 首期已实现：密码/次数/固定版本/统计/manifest + 目录/授权/成员 UI；水印/二维码后续 |
 | 文件版本（3） | `file_version` 表（含当前版本）、新版本上传复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额、默认保留 10 个/90 天、版本清理、Web 版本历史 UI | [文件版本架构](file-versions-architecture.md) | 首期已实现（空间级策略覆盖/标签待后续） |
 | WebDAV 网关（4/7.5） | 只做 WebDAV：独立 Rust `cloudfile-dav` 服务复用领域库，`/dav/spaces/{spaceId}`、`/dav/me`，API Token/应用密码认证，锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导；Rust CLI；暂不做 S3/SFTP/FTP/SMB/NFS 网关 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | WebDAV 网关/Web 引导/反代与 Rust CLI 首期已实现；PROPPATCH/跨空间 MOVE/COPY/客户端手工验收待续 |
 | 异步复制与清理（6） | 文件夹异步复制 job（202+进度/临时根原子改名/配额预占/S3 CopyObject/失败清理）；回收站清空/批量 purge/restore（batch/job、逐项结果、sweep 只入队）；高性能清理（拆批短事务、S3 批量删除、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) | 首期已实现（含文件夹 purge 上传会话解绑修复） |

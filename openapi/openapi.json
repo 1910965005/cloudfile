@@ -803,6 +803,116 @@
         }
       }
     },
+    "/api/v1/directory/teams": {
+      "get": {
+        "tags": [
+          "spaces"
+        ],
+        "summary": "List teams the current user belongs to, for team grant pickers.",
+        "operationId": "searchDirectoryTeams",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Team name substring",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-50, default 20)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching teams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DirectoryTeamDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/directory/users": {
+      "get": {
+        "tags": [
+          "spaces"
+        ],
+        "summary": "Search active users in the current tenant for sharing/member pickers.",
+        "operationId": "searchDirectoryUsers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Display name or email substring",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (1-50, default 20)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching active users",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DirectoryUserDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/file-requests/{request_id}": {
       "get": {
         "tags": [
@@ -2883,6 +2993,149 @@
         }
       }
     },
+    "/api/v1/public/shares/{token}/manifest": {
+      "get": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Recursive manifest for a folder share, as JSON or aria2 input text.",
+        "operationId": "getPublicShareManifest",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Manifest format: json (default) or aria2",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recursive manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicManifestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid format or non-folder share",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share not found or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Manifest exceeds limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shares/{token}/unlock": {
+      "post": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Unlock a password-protected public share. Returns a short-lived access\ntoken and sets an HttpOnly cookie scoped to this share token.",
+        "operationId": "unlockPublicShare",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Share token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicUnlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Share unlocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareUnlockResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Share is not password protected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid share password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share not found, expired or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/search": {
       "get": {
         "tags": [
@@ -3725,6 +3978,52 @@
           },
           "404": {
             "description": "Folder not found or inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spaces/{space_id}/members": {
+      "get": {
+        "tags": [
+          "spaces"
+        ],
+        "summary": "List members of a space (visible to any current member).",
+        "operationId": "listSpaceMembers",
+        "parameters": [
+          {
+            "name": "space_id",
+            "in": "path",
+            "description": "Space ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Space members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpaceMemberDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Space not found or not a member",
             "content": {
               "application/json": {
                 "schema": {
@@ -5882,6 +6181,33 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "maxViews": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinnedVersionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -6100,6 +6426,66 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "DirectoryQuery": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "q": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DirectoryTeamDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "DirectoryUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -7100,12 +7486,19 @@
           "name",
           "tokenPrefix",
           "permission",
-          "createdAt"
+          "createdAt",
+          "passwordProtected",
+          "downloadCount",
+          "viewCount"
         ],
         "properties": {
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "downloadCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "expiresAt": {
             "type": [
@@ -7125,6 +7518,20 @@
             ],
             "format": "date-time"
           },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "maxViews": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "name": {
             "type": "string"
           },
@@ -7135,8 +7542,25 @@
           "nodeType": {
             "type": "string"
           },
+          "passwordProtected": {
+            "type": "boolean"
+          },
           "permission": {
             "type": "string"
+          },
+          "pinnedVersionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "pinnedVersionNo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           },
           "revokedAt": {
             "type": [
@@ -7160,6 +7584,71 @@
           },
           "tokenPrefix": {
             "type": "string"
+          },
+          "viewCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PublicManifestDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "generatedAt",
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicManifestEntryDto"
+            }
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicManifestEntryDto": {
+        "type": "object",
+        "required": [
+          "path",
+          "sizeBytes",
+          "downloadUrl"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "downloadUrl": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PublicManifestQuery": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "json (default) or aria2."
           }
         }
       },
@@ -7169,7 +7658,8 @@
           "nodeType",
           "nodeId",
           "name",
-          "updatedAt"
+          "updatedAt",
+          "passwordProtected"
         ],
         "properties": {
           "contentType": {
@@ -7187,6 +7677,9 @@
           },
           "nodeType": {
             "type": "string"
+          },
+          "passwordProtected": {
+            "type": "boolean"
           },
           "sizeBytes": {
             "type": [
@@ -7236,6 +7729,34 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PublicShareUnlockResponse": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "expiresAt"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Plaintext short-lived share access token; also set as an HttpOnly cookie."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PublicUnlockRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -7556,12 +8077,19 @@
           "nodeId",
           "tokenPrefix",
           "permission",
-          "createdAt"
+          "createdAt",
+          "passwordProtected",
+          "downloadCount",
+          "viewCount"
         ],
         "properties": {
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "downloadCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "expiresAt": {
             "type": [
@@ -7581,6 +8109,20 @@
             ],
             "format": "date-time"
           },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "maxViews": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
@@ -7588,8 +8130,18 @@
           "nodeType": {
             "type": "string"
           },
+          "passwordProtected": {
+            "type": "boolean"
+          },
           "permission": {
             "type": "string"
+          },
+          "pinnedVersionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "revokedAt": {
             "type": [
@@ -7600,6 +8152,10 @@
           },
           "tokenPrefix": {
             "type": "string"
+          },
+          "viewCount": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -7678,6 +8234,37 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SpaceMemberDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "displayName",
+          "role",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

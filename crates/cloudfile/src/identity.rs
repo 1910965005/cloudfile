@@ -237,13 +237,17 @@ pub fn hash_password(password: &str) -> Result<String, IdentityError> {
         .map_err(|error| IdentityError::Crypto(format!("password hashing failed: {error}")))
 }
 
-fn verify_password(password: &str, password_hash: &str) -> bool {
+pub fn verify_password_hash(password: &str, password_hash: &str) -> bool {
     let Ok(parsed) = PasswordHash::new(password_hash) else {
         return false;
     };
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
+}
+
+fn verify_password(password: &str, password_hash: &str) -> bool {
+    verify_password_hash(password, password_hash)
 }
 
 fn validate_tenant_slug(slug: &str) -> Result<(), IdentityError> {
