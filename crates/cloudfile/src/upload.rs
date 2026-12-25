@@ -15,9 +15,11 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
-    metadata::{self, File, MetadataError},
+    metadata::{self, File, MetadataError, NodeRef},
     preview::{self, PreviewError},
+    spaces::SpaceRole,
     task::{self, NewTask},
+    version,
 };
 use cloudfile_storage::{
     ChecksumAlgorithm, CompleteResult, ObjectMetadata, PresignedRequest, S3Storage, StorageError,
@@ -238,6 +240,7 @@ pub struct CreateUpload {
     pub size_bytes: i64,
     pub preferred_mode: Option<String>,
     pub allow_fallback: bool,
+    pub target_file_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -712,7 +715,28 @@ pub async fn create_upload(
     settings: UploadSettings,
 ) -> Result<UploadSession, UploadError> {
     let settings = settings.sanitized();
-    let name = metadata::validate_name(&input.name)?;
+    let target_file = match input.target_file_id {
+        Some(file_id) => {
+            let file = metadata::get_file(pool, actor_id, file_id).await?;
+            if file.space_id != input.space_id {
+                return Err(UploadError::NotFound);
+            }
+            let role = metadata::effective_role(pool, actor_id, NodeRef::File(file_id)).await?;
+            if role < SpaceRole::Editor {
+                return Err(UploadError::Forbidden);
+            }
+            Some(file)
+        }
+        None => None,
+    };
+    let name = match &target_file {
+        Some(file) => file.name.clone(),
+        None => metadata::validate_name(&input.name)?,
+    };
+    let parent_id = match &target_file {
+        Some(file) => file.parent_id,
+        None => input.parent_id,
+    };
     let content_type = validate_content_type(input.content_type.as_deref())?;
     let (strategy, part_size_bytes, part_count) = plan_upload(input.size_bytes, settings)?;
     let (mode, requested_mode, fallback_used) = choose_mode(
@@ -722,9 +746,23 @@ pub async fn create_upload(
     )?;
 
     let mut tx = pool.begin().await?;
-    let tenant_id =
-        metadata::lock_space_for_create(&mut tx, actor_id, input.space_id, input.parent_id).await?;
-    if metadata::name_taken(&mut tx, input.space_id, input.parent_id, &name, None, None).await? {
+    let tenant_id = match &target_file {
+        Some(_) => {
+            let space_tenant: Uuid =
+                sqlx::query_scalar("SELECT tenant_id FROM space WHERE id = $1 FOR UPDATE")
+                    .bind(input.space_id)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or(UploadError::NotFound)?;
+            space_tenant
+        }
+        None => {
+            metadata::lock_space_for_create(&mut tx, actor_id, input.space_id, parent_id).await?
+        }
+    };
+    if target_file.is_none()
+        && metadata::name_taken(&mut tx, input.space_id, parent_id, &name, None, None).await?
+    {
         return Err(UploadError::Conflict(
             "a folder or file with that name already exists here".to_owned(),
         ));
@@ -778,7 +816,7 @@ pub async fn create_upload(
         .bind(upload_id)
         .bind(tenant_id)
         .bind(input.space_id)
-        .bind(input.parent_id)
+        .bind(parent_id)
         .bind(&name)
         .bind(content_type.as_deref())
         .bind(input.size_bytes)
@@ -799,6 +837,18 @@ pub async fn create_upload(
         .fetch_one(&mut *tx)
         .await?;
 
+        if let Some(file) = &target_file {
+            sqlx::query(
+                "INSERT INTO upload_version_target (upload_id, tenant_id, file_id) \
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(upload_id)
+            .bind(tenant_id)
+            .bind(file.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+
         reserve_quota(
             &mut tx,
             tenant_id,
@@ -817,7 +867,8 @@ pub async fn create_upload(
                 .target("upload_session", upload_id)
                 .metadata(json!({
                     "spaceId": input.space_id,
-                    "parentId": input.parent_id,
+                    "parentId": parent_id,
+                    "targetFileId": target_file.as_ref().map(|file| file.id),
                     "name": name,
                     "sizeBytes": input.size_bytes,
                     "mode": mode,
@@ -1301,9 +1352,26 @@ pub async fn complete_upload(
 ) -> Result<CompletedUpload, UploadError> {
     let mut tx = pool.begin().await?;
     let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
+    let target_file_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT file_id FROM upload_version_target WHERE upload_id = $1")
+            .bind(upload_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if session.status == "committed" {
-        let file =
-            fetch_file_by_blob(&mut tx, session.tenant_id, session.blob_id, actor_id).await?;
+        let file = if let Some(target_file_id) = target_file_id {
+            sqlx::query_as::<_, File>(
+                "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
+                        blob_id, created_by, created_at, updated_at \
+                 FROM file WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(target_file_id)
+            .bind(session.tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(UploadError::NotFound)?
+        } else {
+            fetch_file_by_blob(&mut tx, session.tenant_id, session.blob_id, actor_id).await?
+        };
         tx.commit().await?;
         return Ok(CompletedUpload { session, file });
     }
@@ -1429,25 +1497,44 @@ pub async fn complete_upload(
     .execute(&mut *tx)
     .await?;
 
-    let file = match metadata::create_file_in_transaction(
-        &mut tx,
-        actor_id,
-        session.space_id,
-        session.parent_id,
-        &session.name,
-        session.content_type.as_deref(),
-        session.size_bytes,
-        Some(session.blob_id),
-    )
-    .await
-    {
+    let commit_result: Result<File, UploadError> = if let Some(target_file_id) = target_file_id {
+        version::commit_upload_version(
+            &mut tx,
+            actor_id,
+            target_file_id,
+            session.tenant_id,
+            session.space_id,
+            session.blob_id,
+            session.size_bytes,
+            session.content_type.as_deref(),
+            &checksum_algorithm,
+            checksum_value.as_deref(),
+        )
+        .await
+        .map(|(file, _)| file)
+        .map_err(UploadError::from)
+    } else {
+        metadata::create_file_in_transaction(
+            &mut tx,
+            actor_id,
+            session.space_id,
+            session.parent_id,
+            &session.name,
+            session.content_type.as_deref(),
+            session.size_bytes,
+            Some(session.blob_id),
+        )
+        .await
+        .map_err(UploadError::Metadata)
+    };
+    let file = match commit_result {
         Ok(file) => file,
         Err(error) => {
             tx.rollback().await?;
             let reason = format!("metadata commit failed: {error}");
             let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
             cleanup_terminated_storage(storage, &failed).await;
-            return Err(UploadError::Metadata(error));
+            return Err(error);
         }
     };
 

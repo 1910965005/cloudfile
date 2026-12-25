@@ -19,6 +19,7 @@ use crate::{
     task::{Task, TaskQueue, TaskStatus},
     trash::{self, TrashError, TrashSettings},
     upload::{self, UploadError},
+    version::{self, VersionError, VersionSettings},
 };
 
 #[derive(Debug, Clone)]
@@ -50,6 +51,7 @@ pub enum WorkerError {
     Upload(UploadError),
     Sync(SyncError),
     Trash(TrashError),
+    Version(VersionError),
 }
 
 impl From<sqlx::Error> for WorkerError {
@@ -76,6 +78,12 @@ impl From<TrashError> for WorkerError {
     }
 }
 
+impl From<VersionError> for WorkerError {
+    fn from(error: VersionError) -> Self {
+        Self::Version(error)
+    }
+}
+
 impl std::fmt::Display for WorkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -83,6 +91,7 @@ impl std::fmt::Display for WorkerError {
             Self::Upload(error) => write!(f, "worker lifecycle error: {error}"),
             Self::Sync(error) => write!(f, "worker sync maintenance error: {error}"),
             Self::Trash(error) => write!(f, "worker trash maintenance error: {error}"),
+            Self::Version(error) => write!(f, "worker version maintenance error: {error}"),
         }
     }
 }
@@ -111,6 +120,7 @@ pub struct SweepSummary {
     pub sync_compacted_spaces: usize,
     pub sync_pruned_changes: usize,
     pub trashed_purged: usize,
+    pub versions_pruned: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,12 +194,22 @@ impl Worker {
         if trashed_purged > 0 {
             tracing::info!(trashed_purged, "expired recycle-bin entries purged");
         }
+        let versions_pruned = version::prune_versions(
+            &self.pool,
+            VersionSettings::from_env(),
+            self.config.sweep_batch,
+        )
+        .await?;
+        if versions_pruned > 0 {
+            tracing::info!(versions_pruned, "historical file versions pruned");
+        }
         Ok(SweepSummary {
             expired_uploads,
             quota_drifts: drifts.len(),
             sync_compacted_spaces: sync_summary.compacted_spaces,
             sync_pruned_changes: sync_summary.pruned_changes,
             trashed_purged,
+            versions_pruned,
         })
     }
 
@@ -315,6 +335,7 @@ impl Worker {
                             expired_uploads = summary.expired_uploads,
                             quota_drifts = summary.quota_drifts,
                             trashed_purged = summary.trashed_purged,
+                            versions_pruned = summary.versions_pruned,
                             "lifecycle sweep completed"
                         );
                     }

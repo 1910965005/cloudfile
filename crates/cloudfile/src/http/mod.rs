@@ -15,6 +15,7 @@ pub mod sync;
 pub mod system;
 pub mod trash;
 pub mod upload;
+pub mod version;
 
 use axum::{
     Router,
@@ -202,6 +203,22 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/files/{file_id}/move", post(metadata::move_file))
         .route("/api/v1/files/{file_id}/copy", post(copy::copy_file))
+        .route(
+            "/api/v1/files/{file_id}/versions",
+            get(version::list_file_versions),
+        )
+        .route(
+            "/api/v1/files/{file_id}/versions/{version_id}",
+            get(version::get_file_version).delete(version::delete_file_version),
+        )
+        .route(
+            "/api/v1/files/{file_id}/versions/{version_id}/restore",
+            post(version::restore_file_version),
+        )
+        .route(
+            "/api/v1/files/{file_id}/versions/{version_id}/download",
+            get(version::download_file_version),
+        )
         .route(
             "/api/v1/files/{file_id}/download",
             post(download::download_file),

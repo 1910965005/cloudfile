@@ -13,6 +13,7 @@ import { useEffect } from "react";
 import type { EntryDto, FolderDto } from "../api/workspace";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
+import { FileVersionsList } from "./FileVersionsList";
 
 interface FileDetailsDrawerProps {
   entry: EntryDto;
@@ -28,6 +29,7 @@ interface FileDetailsDrawerProps {
   onDelete: () => void;
   onShare: () => void;
   onCopy: () => void;
+  onUploadVersion: () => void;
 }
 
 export function FileDetailsDrawer({
@@ -44,6 +46,7 @@ export function FileDetailsDrawer({
   onDelete,
   onShare,
   onCopy,
+  onUploadVersion,
 }: FileDetailsDrawerProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -121,6 +124,10 @@ export function FileDetailsDrawer({
           </div>
         </dl>
 
+        {!isFolder ? (
+          <FileVersionsList fileId={entry.id} canEdit={canEdit} />
+        ) : null}
+
         <div className="details-actions">
           {!isFolder && previewable ? (
             <button className="button secondary" type="button" onClick={onPreview}>
@@ -141,6 +148,12 @@ export function FileDetailsDrawer({
           ) : null}
           {canEdit ? (
             <>
+              {!isFolder ? (
+                <button className="button secondary" type="button" onClick={onUploadVersion}>
+                  <Copy size={16} />
+                  上传新版本
+                </button>
+              ) : null}
               <button className="button secondary" type="button" onClick={onRename}>
                 <Pencil size={16} />
                 重命名

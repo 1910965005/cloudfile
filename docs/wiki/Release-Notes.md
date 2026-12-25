@@ -8,7 +8,8 @@
 - 已实现内部共享基础 API：`GET /api/v1/shares/received`、`/api/v1/shares/outgoing`、`/api/v1/shares/public-links`、`GET /api/v1/grants/{node_type}/{node_id}`；新增 `GET /api/v1/folders/{folder_id}/path` 返回授权边界内可达面包屑（共享根截断，不暴露无权祖先）。
 - Web 新增 `/shares` 共享总览页面（与我共享/我共享的/公开链接 tabs、团队共享空间、共享节点打开/下载、撤销授权与公开链接确认）；分享对话框增加 CLI 下载链接；`/s/{token}` 页面使用统一 `/s/{token}/download`（含目录内文件/子目录/当前目录 ZIP/tar.gz 下载）；文件页支持以共享授权根浏览（只读显示共享目录边界）。
 - 测试：`share_links`（下载 zip/tar.gz/entry/path/越界/格式/文件分享）、`shares_internal`（received/outgoing/public-links/grants/path 边界/权限）新增通过；Web 33 个 Vitest 通过。
-- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、文件版本、WebDAV 网关、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook。
+- 已实现文件多版本首期：迁移 `0009_file_versions.sql`（`file_version` 全版本表、`file.current_version_id/current_version_no`、`upload_version_target`、现有文件回填 v1）；新版本上传复用上传会话（`CreateUploadRequest.targetFileId`，支持中转/直传/分片/续传）；提交事务生成新版本并切换当前指针/同步/审计/配额；`GET/POST/DELETE /api/v1/files/{id}/versions...`（列表/获取/恢复生成新版本/下载/删除历史）；所有保留版本逻辑计入配额，回收站永久删除与配额对账覆盖版本；Worker sweep 按默认 10 个/90 天策略清理历史版本（`file.version_pruned`）；Web 文件详情抽屉版本历史时间线（当前/历史、下载旧版本、恢复确认、删除历史确认、上传新版本对话框），`@cloudfile/upload-core` 支持 `targetFileId`；后端 `versions` 集成测试与 Web 35 个 Vitest 通过。
+- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、WebDAV 网关、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook。
 
 ## 0. v0.8 设计与文档基线（2026-12-25）
 

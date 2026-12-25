@@ -541,7 +541,8 @@ async fn cleanup_blob_if_unreferenced(
     file_id: Uuid,
 ) -> Result<(), TrashError> {
     let still_referenced: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM file WHERE tenant_id = $1 AND blob_id = $2)",
+        "SELECT EXISTS(SELECT 1 FROM file WHERE tenant_id = $1 AND blob_id = $2) \
+             OR EXISTS(SELECT 1 FROM file_version WHERE tenant_id = $1 AND blob_id = $2)",
     )
     .bind(tenant_id)
     .bind(blob_id)
@@ -591,15 +592,26 @@ async fn purge_file_tx(
     actor_id: Option<Uuid>,
     file_id: Uuid,
 ) -> Result<(), TrashError> {
-    let (tenant_id, space_id, name, size_bytes, blob_id): (Uuid, Uuid, String, i64, Option<Uuid>) =
-        sqlx::query_as(
-            "SELECT tenant_id, space_id, name, size_bytes, blob_id FROM file \
+    let (tenant_id, space_id, name, file_size_bytes, blob_id): (
+        Uuid,
+        Uuid,
+        String,
+        i64,
+        Option<Uuid>,
+    ) = sqlx::query_as(
+        "SELECT tenant_id, space_id, name, size_bytes, blob_id FROM file \
          WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
-        )
-        .bind(file_id)
-        .fetch_optional(&mut *conn)
-        .await?
-        .ok_or(TrashError::NotFound)?;
+    )
+    .bind(file_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(TrashError::NotFound)?;
+    let version_total: Option<i64> =
+        sqlx::query_scalar("SELECT SUM(size_bytes)::bigint FROM file_version WHERE file_id = $1")
+            .bind(file_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let size_bytes = version_total.unwrap_or(file_size_bytes);
     if let Some(actor_id) = actor_id {
         require_role(&mut *conn, actor_id, space_id, SpaceRole::Editor).await?;
     }
@@ -662,7 +674,14 @@ async fn purge_folder_tx(
     .bind(&folder_ids)
     .fetch_all(&mut *conn)
     .await?;
-    for (file_id, file_space_id, size_bytes, blob_id) in &files {
+    for (file_id, file_space_id, file_size_bytes, blob_id) in &files {
+        let version_total: Option<i64> = sqlx::query_scalar(
+            "SELECT SUM(size_bytes)::bigint FROM file_version WHERE file_id = $1",
+        )
+        .bind(file_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        let size_bytes = &version_total.unwrap_or(*file_size_bytes);
         sqlx::query("DELETE FROM node_grant WHERE node_type = 'file' AND node_id = $1")
             .bind(file_id)
             .execute(&mut *conn)

@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use crate::{
     download::DownloadError, identity::IdentityError, metadata::MetadataError, oidc::OidcError,
     preview::PreviewError, quota::QuotaError, share::ShareError, spaces::SpaceError,
-    sync::SyncError, trash::TrashError, upload::UploadError,
+    sync::SyncError, trash::TrashError, upload::UploadError, version::VersionError,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -371,6 +371,24 @@ impl From<ShareError> for ApiError {
             }
             ShareError::TooLarge(message) => {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "archive_too_large", message)
+            }
+        }
+    }
+}
+
+impl From<VersionError> for ApiError {
+    fn from(error: VersionError) -> Self {
+        match error {
+            VersionError::Database(error) => {
+                tracing::error!(error = %error, "version database operation failed");
+                Self::internal("internal server error")
+            }
+            VersionError::Validation(message) => Self::bad_request(message),
+            VersionError::NotFound => Self::not_found("resource not found"),
+            VersionError::Forbidden => Self::forbidden("permission denied"),
+            VersionError::Conflict(message) => Self::conflict(message),
+            VersionError::QuotaExceeded(message) => {
+                Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
             }
         }
     }

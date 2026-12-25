@@ -93,6 +93,8 @@ pub struct CreateUploadRequest {
     pub size_bytes: i64,
     pub preferred_mode: Option<String>,
     pub allow_fallback: Option<bool>,
+    /// Upload a new version of an existing file instead of creating a new file.
+    pub target_file_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -271,6 +273,7 @@ pub async fn create_upload(
             size_bytes: request.size_bytes,
             preferred_mode: request.preferred_mode,
             allow_fallback: request.allow_fallback.unwrap_or(false),
+            target_file_id: request.target_file_id,
         },
         state.upload_settings(),
     )

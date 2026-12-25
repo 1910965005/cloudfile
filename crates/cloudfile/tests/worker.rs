@@ -104,6 +104,7 @@ async fn worker_sweeps_expired_upload_and_cleans_multipart(pool: PgPool) {
             size_bytes: 17 * MIB,
             preferred_mode: None,
             allow_fallback: false,
+            target_file_id: None,
         },
         UploadSettings {
             single_threshold_bytes: 5 * MIB,

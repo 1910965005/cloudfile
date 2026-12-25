@@ -33,6 +33,7 @@ use crate::http::{
         CompleteUploadResponse, CreateUploadRequest, PresignContentRequest, PresignPartRequest,
         PresignedUploadDto, UploadPartDto, UploadPartsResponse, UploadSessionDto,
     },
+    version::{VersionDto, VersionListQuery},
 };
 
 /// OpenAPI document generated from Rust DTOs and route annotations.
@@ -83,6 +84,11 @@ use crate::http::{
         crate::http::metadata::rename_file,
         crate::http::metadata::move_file,
         crate::http::copy::copy_file,
+        crate::http::version::list_file_versions,
+        crate::http::version::get_file_version,
+        crate::http::version::restore_file_version,
+        crate::http::version::delete_file_version,
+        crate::http::version::download_file_version,
         crate::http::metadata::delete_file,
         crate::http::metadata::set_grant,
         crate::http::metadata::remove_grant,
@@ -158,6 +164,8 @@ use crate::http::{
         UploadPartDto,
         UploadPartsResponse,
         CompleteUploadResponse,
+        VersionListQuery,
+        VersionDto,
         PresignContentRequest,
         PresignPartRequest,
         PresignedUploadDto,

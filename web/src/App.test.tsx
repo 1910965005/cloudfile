@@ -196,6 +196,27 @@ interface ApiOptions {
     deletedAt: string;
     purgeAfter: string;
   }>;
+  versions?: Record<
+    string,
+    Array<{
+      id: string;
+      fileId: string;
+      versionNo: number;
+      blobId: string | null;
+      sizeBytes: number;
+      contentType: string | null;
+      checksumAlgorithm: string | null;
+      checksumValue: string | null;
+      createdBy: string | null;
+      createdByName: string | null;
+      createdAt: string;
+      source: string;
+      restoredFromVersionId: string | null;
+      isPinned: boolean;
+      label: string | null;
+      isCurrent: boolean;
+    }>
+  >;
   operations?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }
 
@@ -222,6 +243,12 @@ function mockApi(options: ApiOptions = {}) {
     receivedShares: (options.receivedShares ?? []).map((item) => ({ ...item })),
     outgoingShares: (options.outgoingShares ?? []).map((item) => ({ ...item })),
     publicLinks: (options.publicLinks ?? []).map((item) => ({ ...item })),
+    versions: Object.fromEntries(
+      Object.entries(options.versions ?? {}).map(([fileId, list]) => [
+        fileId,
+        list.map((version) => ({ ...version })),
+      ]),
+    ) as NonNullable<ApiOptions["versions"]>,
   };
   const readiness = options.readiness ?? readyHealth;
 
@@ -491,6 +518,56 @@ function mockApi(options: ApiOptions = {}) {
             deactivatedBy: adminUser.id,
           });
         }
+      }
+      const versionListPath = path.match(/^\/api\/v1\/files\/([^/]+)\/versions$/);
+      if (versionListPath && state.loggedIn && request.method === "GET") {
+        return jsonResponse(state.versions[versionListPath[1]!] ?? []);
+      }
+      const restoreVersionPath = path.match(
+        /^\/api\/v1\/files\/([^/]+)\/versions\/([^/]+)\/restore$/,
+      );
+      if (restoreVersionPath && state.loggedIn && request.method === "POST") {
+        const fileId = restoreVersionPath[1]!;
+        const list = state.versions[fileId] ?? [];
+        const source = list.find((version) => version.id === restoreVersionPath[2]);
+        if (!source) {
+          return jsonResponse({ error: { code: "not_found", message: "version not found" } }, 404);
+        }
+        for (const version of list) version.isCurrent = false;
+        const nextNo = Math.max(0, ...list.map((version) => version.versionNo)) + 1;
+        list.unshift({
+          ...source,
+          id: `version-${fileId}-${nextNo}`,
+          versionNo: nextNo,
+          createdAt: now,
+          source: "restore",
+          restoredFromVersionId: source.id,
+          isCurrent: true,
+        });
+        const entry = state.entries.find((item) => item.id === fileId);
+        return jsonResponse({
+          ...(entry ?? rootEntries[1]),
+          sizeBytes: source.sizeBytes,
+        });
+      }
+      const deleteVersionPath = path.match(
+        /^\/api\/v1\/files\/([^/]+)\/versions\/([^/]+)$/,
+      );
+      if (deleteVersionPath && state.loggedIn && request.method === "DELETE") {
+        const fileId = deleteVersionPath[1]!;
+        const list = state.versions[fileId] ?? [];
+        const target = list.find((version) => version.id === deleteVersionPath[2]);
+        if (!target) {
+          return jsonResponse({ error: { code: "not_found", message: "version not found" } }, 404);
+        }
+        if (target.isCurrent) {
+          return jsonResponse(
+            { error: { code: "conflict", message: "the current version cannot be deleted" } },
+            409,
+          );
+        }
+        state.versions[fileId] = list.filter((version) => version.id !== target.id);
+        return new Response(null, { status: 204 });
       }
       if (path === "/api/v1/shares/received" && state.loggedIn && request.method === "GET") {
         return jsonResponse(state.receivedShares);
@@ -1224,6 +1301,90 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByText("分享链接已撤销")).toBeInTheDocument();
     expect(await screen.findByText("尚未创建公开分享链接。")).toBeInTheDocument();
+  });
+
+
+  it("lists, restores and deletes historical file versions from the details drawer", async () => {
+    const fileId = "019b0000-0000-7000-8000-000000000202";
+    const state = mockApi({
+      versions: {
+        [fileId]: [
+          {
+            id: "v2",
+            fileId,
+            versionNo: 2,
+            blobId: "blob-2",
+            sizeBytes: 4096,
+            contentType: "text/plain",
+            checksumAlgorithm: "CRC64NVME",
+            checksumValue: "abc",
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            source: "upload",
+            restoredFromVersionId: null,
+            isPinned: false,
+            label: null,
+            isCurrent: true,
+          },
+          {
+            id: "v1",
+            fileId,
+            versionNo: 1,
+            blobId: "blob-1",
+            sizeBytes: 2048,
+            contentType: "text/plain",
+            checksumAlgorithm: "CRC64NVME",
+            checksumValue: "def",
+            createdBy: adminUser.id,
+            createdByName: "Root Admin",
+            createdAt: now,
+            source: "upload",
+            restoredFromVersionId: null,
+            isPinned: false,
+            label: null,
+            isCurrent: false,
+          },
+        ],
+      },
+    });
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+
+    expect(await screen.findByText("版本历史")).toBeInTheDocument();
+    expect(await screen.findByText("当前 v2")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "下载版本 v1" })).toHaveAttribute(
+      "href",
+      `/api/v1/files/${fileId}/versions/v1/download`,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "恢复版本 v1" }));
+    expect(await screen.findByRole("heading", { name: "恢复历史版本" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认恢复" }));
+    expect(await screen.findByText("已恢复为新的当前版本")).toBeInTheDocument();
+    expect(await screen.findByText("当前 v3")).toBeInTheDocument();
+    expect(state.versions[fileId]?.length).toBe(3);
+
+    fireEvent.click(await screen.findByRole("button", { name: "删除版本 v2" }));
+    expect(await screen.findByRole("heading", { name: "删除历史版本" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(await screen.findByText("已删除历史版本")).toBeInTheDocument();
+    expect(state.versions[fileId]?.some((version) => version.id === "v2")).toBe(false);
+  });
+
+  it("opens the upload-new-version dialog from file details", async () => {
+    mockApi();
+
+    renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
+    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "上传新版本" }));
+
+    expect(
+      await screen.findByRole("heading", { name: /上传新版本/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("新版本文件")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上传新版本" })).toBeDisabled();
   });
 
 });

@@ -5,6 +5,7 @@ export interface StoredUploadSession {
   name: string;
   sizeBytes: number;
   lastModified: number;
+  targetFileId?: string | null;
   mode: string;
   strategy: string;
   partSizeBytes: number;
@@ -24,6 +25,7 @@ export interface UploadFingerprint {
   name: string;
   sizeBytes: number;
   lastModified: number;
+  targetFileId?: string | null;
 }
 
 export function uploadSessionKey(fingerprint: UploadFingerprint): string {
@@ -33,6 +35,7 @@ export function uploadSessionKey(fingerprint: UploadFingerprint): string {
     encodeURIComponent(fingerprint.name),
     fingerprint.sizeBytes,
     fingerprint.lastModified,
+    fingerprint.targetFileId ?? "new",
   ].join(":");
 }
 

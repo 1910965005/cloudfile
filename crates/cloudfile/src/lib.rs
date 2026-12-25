@@ -26,6 +26,7 @@ pub mod sync;
 pub mod task;
 pub mod trash;
 pub mod upload;
+pub mod version;
 pub mod worker;
 
 pub use http::router;

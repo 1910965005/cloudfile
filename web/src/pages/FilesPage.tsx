@@ -45,6 +45,7 @@ import { MoveDialog } from "../components/MoveDialog";
 import { PreviewDialog } from "../components/PreviewDialog";
 import { RenameDialog } from "../components/RenameDialog";
 import { ShareDialog } from "../components/ShareDialog";
+import { UploadVersionDialog } from "../components/UploadVersionDialog";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
@@ -105,6 +106,7 @@ export function FilesPage() {
   const [moveTarget, setMoveTarget] = useState<EntryDto | null>(null);
   const [shareTarget, setShareTarget] = useState<EntryDto | null>(null);
   const [copyTarget, setCopyTarget] = useState<EntryDto | null>(null);
+  const [versionTarget, setVersionTarget] = useState<EntryDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EntryDto | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -250,6 +252,11 @@ export function FilesPage() {
   function openCopy(entry: EntryDto) {
     setDetailsEntry(null);
     setCopyTarget(entry);
+  }
+
+  function openUploadVersion(entry: EntryDto) {
+    setDetailsEntry(null);
+    setVersionTarget(entry);
   }
 
   function openShare(entry: EntryDto) {
@@ -737,6 +744,7 @@ export function FilesPage() {
           onDelete={() => openDelete(liveDetails)}
           onShare={() => openShare(liveDetails)}
           onCopy={() => openCopy(liveDetails)}
+          onUploadVersion={() => openUploadVersion(liveDetails)}
         />
       ) : null}
 
@@ -774,6 +782,16 @@ export function FilesPage() {
           spaceId={spaceId}
           onClose={() => setCopyTarget(null)}
           onDone={() => setCopyTarget(null)}
+        />
+      ) : null}
+
+      {versionTarget ? (
+        <UploadVersionDialog
+          key={versionTarget.id}
+          entry={versionTarget}
+          spaceId={spaceId}
+          onClose={() => setVersionTarget(null)}
+          onDone={() => setVersionTarget(null)}
         />
       ) : null}
 

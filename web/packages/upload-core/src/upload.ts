@@ -221,6 +221,8 @@ export const xhrUploadTransport: UploadTransport = {
 export interface UploadOptions {
   spaceId: string;
   parentId?: string | null;
+  /** Optional existing file ID: uploads a new version instead of a new file. */
+  targetFileId?: string | null;
   file: File;
   preferredMode?: UploadMode | null;
   allowFallback?: boolean;
@@ -422,6 +424,7 @@ function storedSessionFromCreate(
     name: string;
     sizeBytes: number;
     lastModified: number;
+    targetFileId?: string | null;
   },
 ): StoredUploadSession {
   return {
@@ -435,6 +438,7 @@ function storedSessionFromCreate(
     strategy: session.strategy,
     partSizeBytes: session.partSizeBytes,
     partCount: session.partCount,
+    targetFileId: fingerprint.targetFileId ?? null,
     savedAt: Date.now(),
   };
 }
@@ -449,7 +453,8 @@ function storedSessionMatches(
     session.spaceId === options.spaceId &&
     session.name === options.file.name &&
     session.sizeBytes === options.file.size &&
-    (session.parentId ?? null) === (options.parentId ?? null)
+    (session.parentId ?? null) === (options.parentId ?? null) &&
+    (stored.targetFileId ?? null) === (options.targetFileId ?? null)
   );
 }
 
@@ -468,6 +473,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
     name: file.name,
     sizeBytes: file.size,
     lastModified: file.lastModified,
+    targetFileId: options.targetFileId ?? null,
   });
 
   let uploadId: string | null = null;
@@ -581,6 +587,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
             sizeBytes: file.size,
             preferredMode: options.preferredMode ?? null,
             allowFallback: options.allowFallback ?? false,
+            targetFileId: options.targetFileId ?? undefined,
           }),
         },
       );
@@ -594,6 +601,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
           name: file.name,
           sizeBytes: file.size,
           lastModified: file.lastModified,
+          targetFileId: options.targetFileId ?? null,
         }),
       );
     }

@@ -118,6 +118,7 @@ async fn ops_summary_reports_queues_dead_letters_and_stale_uploads(pool: PgPool)
                 size_bytes: 10,
                 preferred_mode: None,
                 allow_fallback: false,
+                target_file_id: None,
             },
             UploadSettings::default(),
         )

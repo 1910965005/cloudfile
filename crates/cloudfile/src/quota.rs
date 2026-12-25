@@ -114,9 +114,14 @@ pub async fn reconcile_quotas(pool: &PgPool) -> Result<Vec<QuotaDrift>, sqlx::Er
             continue;
         };
         let actual_used_bytes = sqlx::query_scalar::<_, i64>(
-            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file \
-             WHERE tenant_id = $1 AND space_id = $2 \
-               AND (deleted_at IS NULL OR trash_batch IS NOT NULL)",
+            "SELECT COALESCE(SUM( \
+                 COALESCE((SELECT SUM(v.size_bytes) FROM file_version v \
+                           WHERE v.tenant_id = f.tenant_id AND v.file_id = f.id), \
+                          f.size_bytes) \
+             ), 0)::bigint \
+             FROM file f \
+             WHERE f.tenant_id = $1 AND f.space_id = $2 \
+               AND (f.deleted_at IS NULL OR f.trash_batch IS NOT NULL)",
         )
         .bind(tenant_id)
         .bind(space_id)

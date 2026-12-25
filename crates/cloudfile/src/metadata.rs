@@ -940,6 +940,45 @@ pub(crate) async fn create_file_in_transaction(
     .await
     .map_err(map_write_error)?;
 
+    let checksum: Option<(Option<String>, Option<String>)> = match file.blob_id {
+        Some(blob_id) => {
+            sqlx::query_as(
+                "SELECT checksum_algorithm, checksum_value FROM blob \
+                 WHERE id = $1 AND tenant_id = $2",
+            )
+            .bind(blob_id)
+            .bind(tenant_id)
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        None => None,
+    };
+    let (checksum_algorithm, checksum_value) = checksum.unwrap_or((None, None));
+    let version_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO file_version \
+         (id, tenant_id, file_id, version_no, blob_id, size_bytes, content_type, \
+          checksum_algorithm, checksum_value, created_by, created_at, source) \
+         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, 'upload')",
+    )
+    .bind(version_id)
+    .bind(tenant_id)
+    .bind(file_id)
+    .bind(file.blob_id)
+    .bind(file.size_bytes)
+    .bind(file.content_type.as_deref())
+    .bind(checksum_algorithm.as_deref())
+    .bind(checksum_value.as_deref())
+    .bind(actor_id)
+    .bind(file.created_at)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE file SET current_version_id = $2, current_version_no = 1 WHERE id = $1")
+        .bind(file_id)
+        .bind(version_id)
+        .execute(&mut *conn)
+        .await?;
+
     sync::append_file_upsert(conn, tenant_id, &file).await?;
     audit::record(
         &mut *conn,
