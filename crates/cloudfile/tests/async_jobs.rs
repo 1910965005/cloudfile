@@ -757,3 +757,117 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
         .await
         .expect_err("empty purge batch rejected");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn folder_purge_detaches_upload_sessions_and_batch_purges(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-purge-folder").await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket");
+    sqlx::query(
+        "INSERT INTO space_quota (space_id, tenant_id, quota_bytes, used_bytes) \
+         VALUES ($1, $2, 100000, 0)",
+    )
+    .bind(space_id)
+    .bind(admin.tenant_id)
+    .execute(&pool)
+    .await
+    .expect("quota row");
+    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+    let worker = worker(&pool, &storage, &["cleanup"]).await;
+
+    // Single purge: folder contains a file whose completed upload_session still
+    // references the folder via parent_id (ON DELETE RESTRICT).
+    let folder = metadata::create_folder(&pool, alice, space_id, None, "UploadedFolder")
+        .await
+        .expect("folder");
+    let file_id = upload_file(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(folder.id),
+        "file.txt",
+        b"hello",
+    )
+    .await;
+    trash::trash_folder(&pool, alice, folder.id)
+        .await
+        .expect("trash folder");
+    trash::purge_trash(&pool, alice, "folder", folder.id)
+        .await
+        .expect("purge folder with uploaded file");
+    let file_left: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
+        .bind(file_id)
+        .fetch_one(&pool)
+        .await
+        .expect("file gone");
+    assert_eq!(file_left, 0);
+    let dangling: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM upload_session WHERE parent_id = $1")
+            .bind(folder.id)
+            .fetch_one(&pool)
+            .await
+            .expect("sessions detached");
+    assert_eq!(dangling, 0);
+    assert_eq!(quota(&pool, space_id).await, (0, 0));
+
+    // Batch purge of another folder with an uploaded file.
+    let folder2 = metadata::create_folder(&pool, alice, space_id, None, "UploadedFolder2")
+        .await
+        .expect("folder2");
+    upload_file(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(folder2.id),
+        "file2.txt",
+        b"world!",
+    )
+    .await;
+    trash::trash_folder(&pool, alice, folder2.id)
+        .await
+        .expect("trash folder2");
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            "/api/v1/trash/purge",
+            &alice_token,
+            Some(json!({
+                "entries": [{ "nodeType": "folder", "nodeId": folder2.id }]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let batch = json_body(response).await;
+    let batch_id = batch["id"].as_str().unwrap().to_owned();
+    drain(&worker).await;
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/batches/{batch_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    let detail = json_body(response).await;
+    assert_eq!(detail["status"], "succeeded");
+    assert_eq!(detail["failed"], 0);
+    assert_eq!(detail["releasedBytes"], 6);
+    assert_eq!(quota(&pool, space_id).await, (0, 0));
+}

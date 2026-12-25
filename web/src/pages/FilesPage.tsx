@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowUpDown,
@@ -92,8 +92,13 @@ export function FilesPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { spaceId?: string; folderId?: string };
+  const search = useSearch({ strict: false }) as { file?: string };
   const spaceId = params.spaceId ?? "";
   const folderId = params.folderId ?? null;
+  const requestedFileId =
+    typeof search.file === "string"
+      ? search.file
+      : new URLSearchParams(window.location.search).get("file");
   const { openUpload, enqueueFiles } = useAppShellActions();
 
   const initial = useMemo(readInitialUrlState, []);
@@ -116,6 +121,7 @@ export function FilesPage() {
   const [locationDraft, setLocationDraft] = useState("/");
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationJumping, setLocationJumping] = useState(false);
+  const [editingLocation, setEditingLocation] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
 
@@ -125,6 +131,7 @@ export function FilesPage() {
     if (sort !== "name") search.set("sort", sort);
     if (order !== "asc") search.set("order", order);
     if (query.trim()) search.set("q", query.trim());
+    if (requestedFileId) search.set("file", requestedFileId);
     const suffix = search.toString();
     const next = `${window.location.pathname}${suffix ? `?${suffix}` : ""}`;
     window.history.replaceState(window.history.state, "", next);
@@ -133,7 +140,7 @@ export function FilesPage() {
     } catch {
       // Ignore storage failures.
     }
-  }, [view, sort, order, query]);
+  }, [view, sort, order, query, requestedFileId]);
 
   // Reset transient state when switching directories.
   useEffect(() => {
@@ -164,7 +171,16 @@ export function FilesPage() {
   useEffect(() => {
     setLocationDraft(currentLocation);
     setLocationError(null);
+    setEditingLocation(false);
   }, [currentLocation, folderId, spaceId]);
+
+  useEffect(() => {
+    if (!requestedFileId) return;
+    const target = entriesQuery.data?.find((entry) => entry.id === requestedFileId);
+    if (target) {
+      setDetailsEntry(target);
+    }
+  }, [requestedFileId, entriesQuery.data]);
 
   async function handleLocationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -173,6 +189,7 @@ export function FilesPage() {
     const normalized = trimmed === "" ? "/" : trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
     setLocationError(null);
     if (normalized === "/") {
+      setEditingLocation(false);
       void navigate({ to: "/files/space/$spaceId", params: { spaceId } });
       return;
     }
@@ -183,6 +200,7 @@ export function FilesPage() {
     setLocationJumping(true);
     try {
       const folder = await resolveFolderPath(spaceId, normalized);
+      setEditingLocation(false);
       void navigate({
         to: "/files/space/$spaceId/folder/$folderId",
         params: { spaceId, folderId: folder.id },
@@ -416,37 +434,7 @@ export function FilesPage() {
 
       <div className="files-toolbar">
         <div className="files-toolbar-left">
-          <nav className="breadcrumbs" aria-label="目录路径">
-            {currentSpace ? (
-              <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
-                {currentSpace.name}
-              </Link>
-            ) : (
-              <Link className="crumb" to="/shares">
-                共享
-              </Link>
-            )}
-            {currentSpace ? (
-              <span className="crumb-wrap">
-                <ChevronRight size={14} aria-hidden="true" />
-                <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
-                  /
-                </Link>
-              </span>
-            ) : null}
-            {path.map((folder) => (
-              <span className="crumb-wrap" key={folder.id}>
-                <ChevronRight size={14} aria-hidden="true" />
-                <Link
-                  className="crumb"
-                  to="/files/space/$spaceId/folder/$folderId"
-                  params={{ spaceId, folderId: folder.id }}
-                >
-                  {folder.name}
-                </Link>
-              </span>
-            ))}
-          </nav>
+
           {currentSpace ? (
             <span className="role-pill">{roleLabel(currentSpace.role)}</span>
           ) : (
@@ -456,28 +444,87 @@ export function FilesPage() {
       </div>
 
       <div className="location-bar">
-        <span className="location-current">
-          当前位于 <code>{currentLocation}</code>
-        </span>
-        <form className="location-jump-form" onSubmit={handleLocationSubmit}>
-          <input
-            aria-label="输入目录路径"
-            type="text"
-            value={locationDraft}
-            placeholder="/a/c/dd 或 /"
-            onChange={(event) => {
-              setLocationDraft(event.target.value);
-              setLocationError(null);
-            }}
-          />
-          <button
-            className="button secondary compact"
-            type="submit"
-            disabled={locationJumping}
-          >
-            {locationJumping ? "跳转中…" : "跳转"}
-          </button>
-        </form>
+        {editingLocation ? (
+          <form className="location-jump-form" onSubmit={handleLocationSubmit}>
+            <input
+              aria-label="输入目录路径"
+              type="text"
+              value={locationDraft}
+              placeholder="/a/c/dd 或 /"
+              autoFocus
+              onChange={(event) => {
+                setLocationDraft(event.target.value);
+                setLocationError(null);
+              }}
+            />
+            <button
+              className="button primary compact"
+              type="submit"
+              disabled={locationJumping}
+            >
+              {locationJumping ? "跳转中…" : "跳转"}
+            </button>
+            <button
+              className="button ghost compact"
+              type="button"
+              onClick={() => {
+                setEditingLocation(false);
+                setLocationDraft(currentLocation);
+                setLocationError(null);
+              }}
+            >
+              取消
+            </button>
+          </form>
+        ) : (
+          <>
+            <span className="location-current">当前位于</span>
+            <nav className="breadcrumbs location-breadcrumbs" aria-label="目录路径">
+              {currentSpace ? (
+                <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                  {currentSpace.name}
+                </Link>
+              ) : (
+                <Link className="crumb" to="/shares">
+                  共享
+                </Link>
+              )}
+              {currentSpace ? (
+                <span className="crumb-wrap">
+                  <ChevronRight size={14} aria-hidden="true" />
+                  <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                    /
+                  </Link>
+                </span>
+              ) : null}
+              {path.map((folder) => (
+                <span className="crumb-wrap" key={folder.id}>
+                  <ChevronRight size={14} aria-hidden="true" />
+                  <Link
+                    className="crumb"
+                    to="/files/space/$spaceId/folder/$folderId"
+                    params={{ spaceId, folderId: folder.id }}
+                  >
+                    {folder.name}
+                  </Link>
+                </span>
+              ))}
+            </nav>
+            {currentSpace ? (
+              <span className="role-pill">{roleLabel(currentSpace.role)}</span>
+            ) : (
+              <span className="role-pill">共享目录</span>
+            )}
+            <button
+              className="button ghost compact location-edit"
+              type="button"
+              aria-label="编辑路径"
+              onClick={() => setEditingLocation(true)}
+            >
+              编辑路径
+            </button>
+          </>
+        )}
         {locationError ? (
           <span className="form-error" role="alert">
             {locationError}

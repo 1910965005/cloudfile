@@ -1,10 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { FileText, Folder, RefreshCw, Search } from "lucide-react";
+import {
+  File,
+  FileArchive,
+  FileAudio,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  FileVideo,
+  Folder,
+  Presentation,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { searchFiles, type SearchHit } from "../api/extras";
-import { formatBytes, formatDate } from "../format";
+import { describeEntryType, formatBytes, formatDate } from "../format";
 
 export function SearchPage() {
   const navigate = useNavigate();
@@ -37,12 +49,43 @@ export function SearchPage() {
         params: { spaceId: hit.spaceId, folderId: hit.nodeId },
       });
     } else {
-      void navigate({
-        to: "/files/space/$spaceId",
-        params: { spaceId: hit.spaceId },
-        search: hit.parentId ? { folder: hit.parentId } : {},
-      });
+      if (hit.parentId) {
+        void navigate({
+          to: "/files/space/$spaceId/folder/$folderId",
+          params: { spaceId: hit.spaceId, folderId: hit.parentId },
+          search: { file: hit.nodeId },
+        });
+      } else {
+        void navigate({
+          to: "/files/space/$spaceId",
+          params: { spaceId: hit.spaceId },
+          search: { file: hit.nodeId },
+        });
+      }
     }
+  }
+
+  function hitTypeLabel(hit: SearchHit) {
+    return describeEntryType({
+      kind: hit.nodeType,
+      name: hit.name,
+      contentType: hit.contentType,
+    });
+  }
+
+  function HitIcon({ hit }: { hit: SearchHit }) {
+    if (hit.nodeType === "folder") return <Folder size={18} />;
+    const type = hitTypeLabel(hit);
+    if (type.startsWith("视频")) return <FileVideo size={18} />;
+    if (type.startsWith("音乐")) return <FileAudio size={18} />;
+    if (type.startsWith("图片")) return <FileImage size={18} />;
+    if (type.includes("Excel") || type.includes("CSV")) return <FileSpreadsheet size={18} />;
+    if (type.includes("PPT")) return <Presentation size={18} />;
+    if (type.includes("压缩包")) return <FileArchive size={18} />;
+    if (type.includes("文本") || type.includes("JSON") || type.includes("XML") || type.includes("网页")) {
+      return <FileText size={18} />;
+    }
+    return <File size={18} />;
   }
 
   const items = resultsQuery.data?.items ?? [];
@@ -121,28 +164,37 @@ export function SearchPage() {
           {items.map((hit) => (
             <div className="file-row search-hit-row" role="row" key={`${hit.nodeType}-${hit.nodeId}`}>
               <div className="file-name-cell">
-                {hit.nodeType === "folder" ? (
-                  <span className="entry-icon folder" aria-hidden="true">
-                    <Folder size={18} />
-                  </span>
-                ) : (
-                  <span className="entry-icon file" aria-hidden="true">
-                    <FileText size={18} />
-                  </span>
-                )}
+                <span
+                  className={`entry-icon ${hit.nodeType === "folder" ? "folder" : `search-${hit.nodeType}-icon`}`}
+                  aria-hidden="true"
+                >
+                  <HitIcon hit={hit} />
+                </span>
                 <button
                   type="button"
                   className="file-name folder-link file-name-button"
+                  title={hit.name}
                   onClick={() => openHit(hit)}
                 >
                   {hit.name}
                 </button>
               </div>
+              <span className="file-meta">{hitTypeLabel(hit)}</span>
               <span className="file-meta">{hit.spaceName}</span>
               <span className="file-meta">
-                {hit.nodeType === "folder" ? "文件夹" : formatBytes(hit.sizeBytes ?? 0)}
+                {hit.nodeType === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
               </span>
               <span className="file-meta">{formatDate(hit.updatedAt)}</span>
+              <div className="search-hit-actions">
+                <button
+                  type="button"
+                  className="button secondary compact"
+                  aria-label={hit.nodeType === "folder" ? `进入目录 ${hit.name}` : `查看文件详情 ${hit.name}`}
+                  onClick={() => openHit(hit)}
+                >
+                  {hit.nodeType === "folder" ? "进入" : "详情"}
+                </button>
+              </div>
             </div>
           ))}
           <div className="workspace-notice">

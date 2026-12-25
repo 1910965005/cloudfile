@@ -226,6 +226,7 @@ code {
 /* App shell */
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
 }
@@ -235,6 +236,8 @@ code {
   top: 0;
   z-index: 30;
   height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -394,7 +397,9 @@ code {
 .sidebar-footer {
   margin-top: auto;
   padding-top: 10px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   border-top: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .user-card {
@@ -1782,9 +1787,15 @@ code {
     position: fixed;
     left: 0;
     top: 0;
-    bottom: 0;
+    bottom: auto;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     width: min(280px, 86vw);
     z-index: 50;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     transform: translateX(-105%);
     transition: transform var(--motion-normal);
     box-shadow: var(--shadow-lg);
@@ -3045,7 +3056,17 @@ code {
 }
 
 .search-hit-row {
-  grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) minmax(90px, 0.8fr) minmax(140px, 1fr) !important;
+  grid-template-columns: minmax(0, 2fr) minmax(90px, 0.8fr) minmax(90px, 0.8fr) minmax(70px, 0.6fr) minmax(130px, 1fr) auto !important;
+}
+
+.search-hit-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.entry-icon.search-file-icon {
+  background: var(--surface-2);
+  color: var(--text-muted);
 }
 
 .activity-filter-bar {
@@ -3220,4 +3241,115 @@ code {
 
 .progress-track.over-quota > span {
   background: var(--danger);
+}
+
+
+/* Centered minimal login */
+.login-centered-page {
+  padding: 24px 16px;
+}
+
+.login-centered-shell {
+  width: min(400px, 100%);
+  display: grid;
+  gap: 14px;
+  justify-items: stretch;
+}
+
+.login-centered-brand {
+  justify-self: center;
+  margin-bottom: 2px;
+}
+
+.login-centered-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  background: var(--surface-solid);
+}
+
+.login-compact-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--text-subtle);
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+.login-compact-status .status-sep {
+  color: var(--text-subtle);
+  opacity: 0.6;
+}
+
+
+/* Long file/folder name containment */
+.file-row > * {
+  min-width: 0;
+}
+
+.file-name-cell .file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.file-name,
+.folder-link,
+.file-card-name,
+.file-card-name .folder-link,
+.search-hit-row .file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-card-name {
+  min-width: 0;
+}
+
+.file-card-name .folder-link {
+  display: block;
+  max-width: 100%;
+}
+
+.details-title strong {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.details-title span,
+.detail-list dd {
+  overflow-wrap: anywhere;
+}
+
+.location-breadcrumbs {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.location-breadcrumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.location-edit {
+  margin-left: auto;
+}
+
+.location-bar {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }

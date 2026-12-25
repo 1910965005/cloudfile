@@ -1,15 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { ArrowRight, Database, HardDrive, LockKeyhole, ShieldCheck } from "lucide-react";
+import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
-import {
-  fetchAuthConfig,
-  fetchAuthMe,
-  loginLocalAdmin,
-  oidcLoginUrl,
-} from "../api/auth";
-import { fetchReadiness, fetchSystemInfo } from "../api/system";
+import { fetchAuthConfig, fetchAuthMe, loginLocalAdmin, oidcLoginUrl } from "../api/auth";
+import { fetchReadiness } from "../api/system";
 
 export function LoginPage() {
   const queryClient = useQueryClient();
@@ -20,7 +15,6 @@ export function LoginPage() {
 
   const authConfig = useQuery({ queryKey: ["auth-config"], queryFn: fetchAuthConfig, retry: false });
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe, retry: false });
-  const systemInfo = useQuery({ queryKey: ["system-info"], queryFn: fetchSystemInfo, retry: false });
   const readiness = useQuery({ queryKey: ["readiness"], queryFn: fetchReadiness, retry: false });
 
   const nextPath =
@@ -51,86 +45,45 @@ export function LoginPage() {
 
   const providers = authConfig.data?.oidcProviders ?? [];
   const ready = readiness.data?.status === "ready";
-  const databaseLabel =
-    readiness.data?.database === "ok"
-      ? "就绪"
-      : readiness.data?.database === "unavailable"
-        ? "数据库未就绪"
-        : readiness.data?.database ?? "检查中";
+  const serverLabel = readiness.data
+    ? ready
+      ? "控制面就绪"
+      : "控制面未就绪"
+    : readiness.isError
+      ? "控制面不可用"
+      : "正在检查服务状态";
   const storageLabel =
     readiness.data?.storage === "ok"
-      ? "就绪"
+      ? "对象存储就绪"
       : readiness.data?.storage === "unavailable"
         ? "对象存储未就绪"
-        : readiness.data?.storage ?? "检查中";
+        : readiness.data
+          ? "对象存储未配置"
+          : readiness.isError
+            ? "对象存储不可用"
+            : "正在检查对象存储";
 
   return (
-    <div className="login-page">
-      <div className="login-shell">
-        <section className="login-aside">
-          <div className="brand login-brand">
-            <span className="brand-mark" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span>cloudfile</span>
-          </div>
-          <div className="login-aside-copy">
-            <p className="eyebrow">API-first cloud drive</p>
-            <h1>你的文件，统一在一个空间里。</h1>
-            <p className="login-lede">
-              基于 PostgreSQL 与 S3 兼容对象存储的自托管云盘。文件浏览、上传、预览与下载都通过同一套 API
-              提供，客户端与协议层保持一致。
-            </p>
-          </div>
-          <div className="login-status-list" aria-label="服务状态">
-            <div className="login-status-row">
-              <span className="status-dot" data-tone={ready ? "online" : "pending"} />
-              <div>
-                <strong>
-                  {readiness.data
-                    ? ready
-                      ? "控制面就绪"
-                      : "控制面未就绪"
-                    : "正在检查服务状态"}
-                </strong>
-                <span>
-                  {systemInfo.data?.name ?? "cloudfile"} · {systemInfo.data?.version ?? "0.1.0"}
-                </span>
-              </div>
-            </div>
-            <div className="login-status-row">
-              <Database size={16} />
-              <div>
-                <strong>PostgreSQL</strong>
-                <span>{databaseLabel}</span>
-              </div>
-            </div>
-            <div className="login-status-row">
-              <HardDrive size={16} />
-              <div>
-                <strong>对象存储</strong>
-                <span>{storageLabel}</span>
-              </div>
-            </div>
-          </div>
-          <p className="login-footnote">v0.7 架构 · 0.1.0 实现</p>
-        </section>
+    <div className="login-page login-centered-page">
+      <div className="login-centered-shell">
+        <div className="brand login-centered-brand">
+          <span className="brand-mark" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span>cloudfile</span>
+        </div>
 
-        <section className="login-card" aria-labelledby="login-title">
+        <section className="login-card login-centered-card" aria-labelledby="login-title">
           <div className="login-card-head">
             <div className="login-card-icon" aria-hidden="true">
               <LockKeyhole size={20} />
             </div>
             <div>
-              <p className="eyebrow">Authentication</p>
-              <h2 id="login-title">登录 cloudfile</h2>
+              <h2 id="login-title">登录</h2>
             </div>
           </div>
-          <p className="login-card-desc">
-            使用 OIDC 身份提供方登录，或使用仅用于运维的本地管理员账号。
-          </p>
 
           {authConfig.data?.emergencyModeActive ? (
             <p className="notice danger">
@@ -208,6 +161,13 @@ export function LoginPage() {
             </>
           )}
         </section>
+
+        <div className="login-compact-status" aria-label="服务状态">
+          <span className="status-dot" data-tone={ready ? "online" : "pending"} />
+          <span>{serverLabel}</span>
+          <span className="status-sep">·</span>
+          <span>{storageLabel}</span>
+        </div>
       </div>
     </div>
   );

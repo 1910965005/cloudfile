@@ -681,12 +681,95 @@ async fn purge_file_worker_tx(
     Ok((size_bytes, objects))
 }
 
+async fn detach_upload_sessions_for_folders(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    space_id: Uuid,
+    folder_ids: &[Uuid],
+) -> Result<(), TrashError> {
+    // Completed/aborted upload sessions keep parent_id for history; active
+    // sessions targeting a purged folder must be terminated and cleaned so a
+    // late completion cannot recreate content at the space root.
+    let sessions: Vec<(Uuid, String, String, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT id, status, bucket, object_key, multipart_upload_id, size_bytes \
+         FROM upload_session \
+         WHERE tenant_id = $1 AND parent_id = ANY($2) FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(folder_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut released_reserved = 0_i64;
+    for (session_id, status, bucket, object_key, multipart_upload_id, size_bytes) in &sessions {
+        let active = matches!(status.as_str(), "created" | "uploading" | "verifying");
+        if !active {
+            continue;
+        }
+        released_reserved = released_reserved.saturating_add(*size_bytes);
+        sqlx::query(
+            "INSERT INTO quota_ledger \
+             (id, tenant_id, space_id, upload_session_id, kind, delta_bytes) \
+             VALUES ($1, $2, $3, $4, 'release', $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant_id)
+        .bind(space_id)
+        .bind(session_id)
+        .bind(-*size_bytes)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(
+            "UPDATE upload_session \
+             SET status = 'aborted', last_error = 'parent folder purged', updated_at = now() \
+             WHERE id = $1",
+        )
+        .bind(session_id)
+        .execute(&mut *conn)
+        .await?;
+        task::enqueue(
+            &mut *conn,
+            NewTask::new(
+                "upload.cleanup",
+                json!({
+                    "bucket": bucket,
+                    "objectKey": object_key,
+                    "multipartUploadId": multipart_upload_id,
+                }),
+            )
+            .queue("cleanup")
+            .reference("upload_session", *session_id)
+            .idempotency_key(format!("upload.cleanup.{session_id}")),
+        )
+        .await?;
+    }
+    if released_reserved > 0 {
+        sqlx::query(
+            "UPDATE space_quota \
+             SET reserved_bytes = GREATEST(0, reserved_bytes - $2), updated_at = now() \
+             WHERE space_id = $1",
+        )
+        .bind(space_id)
+        .bind(released_reserved)
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE upload_session SET parent_id = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND parent_id = ANY($2)",
+    )
+    .bind(tenant_id)
+    .bind(folder_ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 async fn purge_folder_worker_tx(
     conn: &mut PgConnection,
     folder_id: Uuid,
 ) -> Result<PurgeReport, TrashError> {
-    let (tenant_id, name): (Uuid, String) = sqlx::query_as(
-        "SELECT tenant_id, name FROM folder \
+    let (tenant_id, space_id, name): (Uuid, Uuid, String) = sqlx::query_as(
+        "SELECT tenant_id, space_id, name FROM folder \
          WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
     )
     .bind(folder_id)
@@ -740,6 +823,7 @@ async fn purge_folder_worker_tx(
             collect_blob_garbage(&mut *conn, tenant_id, *blob_id, &mut report.objects).await?;
         }
     }
+    detach_upload_sessions_for_folders(conn, tenant_id, space_id, &folder_ids).await?;
     sqlx::query("DELETE FROM node_grant WHERE node_type = 'folder' AND node_id = ANY($1)")
         .bind(&folder_ids)
         .execute(&mut *conn)
@@ -969,6 +1053,7 @@ async fn purge_folder_tx(
             cleanup_blob_if_unreferenced(&mut *conn, tenant_id, *blob_id, *file_id).await?;
         }
     }
+    detach_upload_sessions_for_folders(conn, tenant_id, space_id, &folder_ids).await?;
     sqlx::query("DELETE FROM node_grant WHERE node_type = 'folder' AND node_id = ANY($1)")
         .bind(&folder_ids)
         .execute(&mut *conn)

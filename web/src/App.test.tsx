@@ -1079,8 +1079,7 @@ describe("App shell and routes", () => {
 
     renderAppAt("/login");
 
-    expect(await screen.findByText("数据库未就绪")).toBeInTheDocument();
-    expect(screen.getByText("对象存储未就绪")).toBeInTheDocument();
+    expect(await screen.findByText("对象存储未就绪")).toBeInTheDocument();
     expect(screen.getByText("控制面未就绪")).toBeInTheDocument();
   });
 
@@ -1895,6 +1894,8 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByText("说明.txt")).toBeInTheDocument();
     expect(screen.queryByText("项目资料")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "查看文件详情 说明.txt" }));
+    expect(await screen.findByLabelText("文件详情")).toBeInTheDocument();
   });
 
   it("renders the activity timeline", async () => {
@@ -1950,6 +1951,7 @@ describe("App shell and routes", () => {
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
     expect(await screen.findByText("当前位于")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "编辑路径" }));
     expect(screen.getByLabelText("输入目录路径")).toHaveValue("/");
     fireEvent.change(screen.getByLabelText("输入目录路径"), {
       target: { value: "/项目资料" },
@@ -1957,7 +1959,9 @@ describe("App shell and routes", () => {
     fireEvent.click(screen.getByRole("button", { name: "跳转" }));
 
     expect(await screen.findByText("方案.txt")).toBeInTheDocument();
-    expect(await screen.findByLabelText("输入目录路径")).toHaveValue("/项目资料");
+    expect(
+      await screen.findByRole("link", { name: "项目资料" }),
+    ).toBeInTheDocument();
   });
 
   it("shows friendly file type, parent path and file ID in details", async () => {
