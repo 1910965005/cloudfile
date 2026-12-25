@@ -28,6 +28,10 @@ x-rust-env: &rust-env
   CLOUDFILE_RATE_LIMIT_UPLOAD_PER_MINUTE: ${CLOUDFILE_RATE_LIMIT_UPLOAD_PER_MINUTE:-600}
   CLOUDFILE_RATE_LIMIT_DOWNLOAD_PER_MINUTE: ${CLOUDFILE_RATE_LIMIT_DOWNLOAD_PER_MINUTE:-600}
   CLOUDFILE_RATE_LIMIT_PREVIEW_PER_MINUTE: ${CLOUDFILE_RATE_LIMIT_PREVIEW_PER_MINUTE:-1200}
+  CLOUDFILE_DAV_ENABLED: ${CLOUDFILE_DAV_ENABLED:-true}
+  CLOUDFILE_DAV_INTERNAL_URL: http://dav:8081
+  CLOUDFILE_DAV_MAX_UPLOAD_BYTES: ${CLOUDFILE_DAV_MAX_UPLOAD_BYTES:-5368709120}
+  CLOUDFILE_DAV_LOCK_MAX_SECONDS: ${CLOUDFILE_DAV_LOCK_MAX_SECONDS:-86400}
   CLOUDFILE_MAX_CONCURRENT_REQUESTS: ${CLOUDFILE_MAX_CONCURRENT_REQUESTS:-256}
   CLOUDFILE_UPLOAD_DIRECT_ENABLED: ${CLOUDFILE_UPLOAD_DIRECT_ENABLED:-true}
   CLOUDFILE_PREVIEW_PACK_MIN_ASSETS: ${CLOUDFILE_PREVIEW_PACK_MIN_ASSETS:-32}
@@ -109,6 +113,29 @@ services:
       rustfs:
         condition: service_healthy
 
+  dav:
+    build:
+      context: .
+      dockerfile: docker/prod/rust.Dockerfile
+    restart: unless-stopped
+    command: ["cloudfile-dav"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_DAV_BIND: "0.0.0.0:8081"
+    expose:
+      - "8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/readyz >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
   preview-worker:
     build:
       context: .
@@ -133,6 +160,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      dav:
+        condition: service_started
 
 volumes:
   postgres-data:

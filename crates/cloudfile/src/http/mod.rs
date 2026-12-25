@@ -32,6 +32,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(system::healthz))
         .route("/readyz", get(system::readiness))
         .route("/api/v1/system/info", get(system::system_info))
+        .route("/api/v1/system/capabilities", get(system::capabilities))
         .route("/api/v1/auth/config", get(auth::auth_config))
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))

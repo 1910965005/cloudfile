@@ -159,11 +159,14 @@ sudo docker compose -f compose.prod.yaml --env-file .env exec -T postgres \
 - 恢复：停止写入服务（api/worker/preview-worker/web）→ 恢复 PostgreSQL 与对象存储 → 启动服务 → 检查 `/readyz`、死信任务、配额对账与缺失预览清理。
 - 恢复后建议执行一次配额对账/检查关键文件下载与预览；记录恢复演练结果。
 
-## 8.1 WebDAV 网关部署（v0.8 规划，待实施）
+## 8.1 WebDAV 网关部署（首期已实现）
 
-- 规划以独立 `cloudfile-dav` 容器/服务部署，复用相同 PostgreSQL/对象存储配置，仅内网暴露；反向代理将 `/dav/` 代理到 DAV 服务，不能落 SPA fallback；不暴露公网端口。
-- 认证只接受 API Token/应用专用密码（Basic/Bearer，HTTPS），禁止浏览器 Cookie；独立限流/大小/锁配置。
-- 未启用 DAV 服务时 `/dav/` 返回 404，Web `/settings/webdav` 显示未启用。完整设计见 [共享与 WebDAV 网关架构](../sharing-webdav-architecture.md)。
+- 以独立 `cloudfile-dav` 容器/服务部署（同一 `cloudfile` 生产镜像内的独立二进制，命令 `cloudfile-dav`），复用相同 PostgreSQL/对象存储配置，仅内网 `expose: 8081`，不暴露公网端口；反向代理/Nginx 将 `/dav/` 代理到 `dav:8081`，不能落 SPA fallback。
+- `compose.prod.yaml` 已包含 `dav` 服务与健康检查（`/readyz`），`CLOUDFILE_DAV_ENABLED` 默认 `true`、`CLOUDFILE_DAV_INTERNAL_URL=http://dav:8081`；`docker/prod/nginx.conf` 已代理 `/dav/` 并关闭请求/响应缓冲；开发 Compose 同样包含 `dav` 服务和 Vite `/dav` 代理。
+- 配置项：`CLOUDFILE_DAV_BIND`（默认 `0.0.0.0:8081`）、`CLOUDFILE_DAV_MAX_UPLOAD_BYTES`（默认 5 GiB）、`CLOUDFILE_DAV_LOCK_DEFAULT_SECONDS`、`CLOUDFILE_DAV_LOCK_MAX_SECONDS`、`CLOUDFILE_DAV_PROPFIND_MAX_RESOURCES`、`CLOUDFILE_DAV_COPY_MAX_RESOURCES`、`CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`；API 侧用 `CLOUDFILE_DAV_ENABLED` 与 `CLOUDFILE_DAV_INTERNAL_URL` 探测真实就绪状态供 `/api/v1/system/capabilities` 使用。
+- 认证只接受 API Token（Basic 密码或 Bearer，HTTPS），Basic 用户名匹配显示名称/邮箱/本地用户名，禁止浏览器 Cookie；独立限流（默认 1200 次/分/Token，0 关闭）。
+- 健康检查 `/healthz`、`/readyz`；同库/同对象存储（共享 `file_version`/回收站/配额/审计/同步）。迁移 `0010_dav_locks.sql` 创建 `dav_lock`；过期锁懒惰清理并纳入 Worker sweep。首期 `PUT` 要求 `Content-Length`、单次上限 5 GiB；`PROPPATCH` 未支持；跨空间 MOVE/COPY 不支持；文件夹 COPY 为同步小目录（默认 500 节点上限）。
+- 未部署/未就绪时 capabilities 返回 `webdav.enabled=false`，Web `/settings/webdav` 显示未启用且不伪造连接；管理员可移除 `dav` 服务与 `/dav/` 反代，或设置 `CLOUDFILE_DAV_ENABLED=false`。若完全移除 `dav` 服务，记得同步移除 Nginx `dav` upstream 或替换 `/dav/` location。完整设计见 [共享与 WebDAV 网关架构](../sharing-webdav-architecture.md)。
 
 ## 9. 生产上线检查清单
 

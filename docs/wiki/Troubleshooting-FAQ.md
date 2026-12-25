@@ -125,7 +125,7 @@ sudo docker compose logs --tail=100 api web-dev
 - 文件版本、文件夹复制、回收站“清空全部”、批量选择/批量操作未实现。
 - 分享仅只读、无密码保护；跨租户共享未开放。
 - 限流为 API 单进程内存实现；多实例需代理层共享限流。
-- 无内置支付/计费/套餐；无 WebDAV/CLI/桌面端。
+- 无内置支付/计费/套餐；无 S3/SFTP/FTP/SMB/NFS 网关；WebDAV 网关/`/settings/webdav` 与 Rust CLI 首期已实现；桌面端/SDK 发布待后续。
 - OTel 导出、Playwright E2E 未接入。
 
 ## 8. 获取更多帮助

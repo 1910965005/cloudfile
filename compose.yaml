@@ -43,6 +43,7 @@ x-web-service: &web-service
   user: "1000:1000"
   environment:
     VITE_API_PROXY_TARGET: http://api:8080
+    VITE_DAV_PROXY_TARGET: http://dav:8081
   volumes:
     - .:/workspace
     - pnpm-store:/pnpm-store
@@ -112,9 +113,26 @@ services:
     environment:
       <<: *rust-env
       CLOUDFILE_S3_PUBLIC_ENDPOINT: http://127.0.0.1:9000
+      CLOUDFILE_DAV_ENABLED: "true"
+      CLOUDFILE_DAV_INTERNAL_URL: http://dav:8081
     command: ["cargo", "run", "-p", "cloudfile", "--", "api", "--bind", "0.0.0.0:8080"]
     ports:
       - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  dav:
+    <<: *rust-service
+    profiles: ["app"]
+    environment:
+      <<: *rust-env
+      CLOUDFILE_DAV_BIND: 0.0.0.0:8081
+    command: ["cargo", "run", "-p", "cloudfile-dav", "--"]
+    ports:
+      - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -158,6 +176,8 @@ services:
       - "127.0.0.1:5173:5173"
     depends_on:
       api:
+        condition: service_started
+      dav:
         condition: service_started
 
 volumes:

@@ -131,5 +131,5 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 
 - 文件版本：参考 [项目详细规划](../project-planning.md) 11-F1~F3；需新增 `file_version` 迁移、上传会话目标文件语义、配额/清理/同步/Web 版本 UI。
 - 媒体/Office 预览：放独立 Worker 或转换进程，严格输入/资源/超时限制，按部署开关启用，不阻塞上传下载。
-- CLI/桌面端：复用 OpenAPI 契约与 API Token；`@cloudfile/upload-core` 已抽为独立包，后续升级 IndexedDB 可同时服务 Web 与 Tauri。
+- CLI/桌面端：Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)），复用 OpenAPI 契约与 API Token；`@cloudfile/upload-core` 已抽为独立包，后续升级 IndexedDB 可同时服务 Web 与 Tauri。
 - 新增部署组件：更新 `compose.prod.yaml`、`.env.production.example`、`docs/deployment.md` 与 Wiki 部署/运维页。

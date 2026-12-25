@@ -5,7 +5,7 @@
 | 文档状态 | v0.8 设计基线（部分实现/部分规划，见各节状态标注） |
 | 日期 | 2026-12-25 |
 | 关联文档 | [架构设计 v0.8](architecture.md)、[决策记录 v0.8](decisions.md)、[设计与工程标准](design-standards.md)、[Web 指南](web-ui-guide.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 当前实现 | 已实现：只读公开分享链接（`/s/{token}` 页面、文件/文件夹公开 API、撤销/过期/哈希存储/审计）、回收站基础、文件复制；本文件描述的内部共享视图完善、公开下载/CLI 增强、WebDAV 网关与 Web 配置引导为**下一步实施设计** |
+| 当前实现 | 已实现：只读公开分享链接（`/s/{token}` 页面、文件/文件夹公开 API、撤销/过期/哈希存储/审计）、统一 `/s/{token}/download` 文件/zip/tar.gz 流式下载、内部共享列表/授权边界路径、回收站基础、文件复制、**独立 WebDAV 网关 `cloudfile-dav`（首期协议/锁/认证/流式/版本/回收站/配额）与 Web `/settings/webdav` 配置引导**；公开分享增强、Rust CLI、文件夹异步复制等仍按本文件后续章节实施 |
 
 ## 1. 共享模型总览
 
@@ -38,8 +38,8 @@ cloudfile 的共享分为两类，边界清晰、不共用同一套权限与 URL
 | `/shares` | 规划（增强） | 登录用户共享总览；`?tab=received`（与我共享，默认）、`?tab=outgoing`（我共享的）、`?tab=public`（我的公开链接） |
 | `/s/{token}` | 已实现（增强下载契约规划） | 公开只读页；默认展示 Web 浏览 UI；不区分登录状态；`?download=1` 兼容重定向至下载路径 |
 | `/s/{token}/download` | 规划 | 公开下载/归档入口（由 Web 边缘/代理转发到 API 公共下载路由）；文件返回原始字节，文件夹返回流式归档 |
-| `/settings/webdav` | 规划 | WebDAV 配置引导页（端点、认证、Token 快捷创建、客户端示例、连接检查、状态提示） |
-| `/dav/...` | 规划 | WebDAV 协议命名空间，由独立 `cloudfile-dav` 服务处理；禁止 SPA fallback |
+| `/settings/webdav` | 已实现（首期） | WebDAV 配置引导页（真实 capabilities 状态、端点、Token 快捷创建、客户端示例、真实 PROPFIND 连接检查、安全提示） |
+| `/dav/...` | 已实现（首期） | WebDAV 协议命名空间，由独立 `cloudfile-dav` 服务处理；禁止 SPA fallback |
 | `/home` | 保留 | 未来工作台；不用于文件/共享内容 |
 | `/share`、`/public/share` | 不采用 | 避免与 `/shares`、公开 token 混淆 |
 
@@ -66,11 +66,11 @@ GET    /api/v1/public/shares/{token}/download               # 规划：统一文
 HEAD   /api/v1/public/shares/{token}/download               # 规划：HEAD 语义
 GET    /api/v1/public/shares/{token}/manifest               # 规划：递归清单/aria2 输入（可选）
 
-# WebDAV 网关（规划，独立服务）
+# WebDAV 网关（首期已实现，独立服务）
 OPTIONS/PROPFIND/GET/HEAD/PUT/DELETE/MKCOL/MOVE/COPY/PROPPATCH/LOCK/UNLOCK
        /dav/spaces/{spaceId}/{path...}
        /dav/me/{path...}
-GET    /api/v1/system/capabilities                          # 规划：Web 识别 webdav 是否启用/挂载路径
+GET    /api/v1/system/capabilities                          # 已实现：Web 识别 webdav 真实启用状态/挂载路径
 ```
 
 ## 3. 内部共享详细设计
@@ -190,7 +190,9 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 - API：`POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{id}`、公开 `GET /api/v1/public/file-requests/{token}`、上传会话创建/提交（需专用公开上传流程/限流，配额计入目标空间并校验目标空间配额与写入权限由创建者授予的受限范围；文件仍经过上传状态机/校验/预览/审计）。
 - 安全：token 哈希存储、过期/撤销、限流/防滥用（匿名上传配额/大小/并发/内容类型限制）、可选审核/隔离目录；上传者身份不暴露目标目录结构；审计记录 request id/文件名/大小。
 
-## 6. WebDAV 网关架构（7.5 规划，只做 WebDAV 网关）
+## 6. WebDAV 网关架构（7.5，首期已实现；只做 WebDAV 网关）
+
+> 实施状态（首期）：`crates/cloudfile-dav` 独立服务、`/dav/me`、`/dav/spaces/{spaceId}`、`/dav/`、API Token Basic/Bearer（拒绝 Cookie）、PROPFIND/GET/HEAD/PUT/MKCOL/DELETE/MOVE/COPY/LOCK/UNLOCK、`dav_lock` 持久化锁、版本覆盖、回收站删除、配额 507、限流 429、capabilities 真实探测、Web `/settings/webdav`、开发/生产 Compose 与 Nginx `/dav/` 反代均已落地；Rust CLI、PROPPATCH/死属性、跨空间 MOVE/COPY、>5 GiB WebDAV 分片上传与桌面客户端手工验收仍待后续。
 
 ### 6.1 技术选型结论
 
@@ -234,14 +236,14 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 | --- | --- |
 | `OPTIONS` | 返回 `DAV: 1, 2`（按锁支持级别）、`Allow`、`MS-Author-Via: DAV` |
 | `PROPFIND` | Depth 0/1；Infinity 默认拒绝（或配置允许且限制）；返回 `207 Multi-Status` XML：`displayname`、`resourcetype`（collection/file）、`getcontentlength`、`getcontenttype`、`getlastmodified`、`getetag`、`creationdate` 等；大目录分页/上限或流式避免内存爆炸 |
-| `PROPPATCH` | 支持有限属性（如 `getlastmodified`/Win32 时间由元数据派生，自定义属性可存 JSONB 或返回 403/409 不支持）；不强制全量死属性 |
+| `PROPPATCH` | 规划中：首期未支持，网关返回 `405 Method Not Allowed`；属性均由元数据派生 |
 | `GET`/`HEAD` | 文件内容流式读取，支持 Range/条件请求（ETag/If-None-Match 可选）；目录 GET 可返回 405/列表（按客户端惯例） |
 | `PUT` | 新建/覆盖文件：复用上传逻辑（先创建/复用上传会话，流式写入，提交）；覆盖按文件版本策略生成新版本；中断/失败不破坏当前版本；配额预占；目录不存在返回 409/404 |
 | `MKCOL` | 创建文件夹（父存在、权限/命名冲突校验）；请求体不支持返回 415 |
 | `DELETE` | 移入回收站（文件/文件夹子树）；不存在 404；写审计/同步 |
 | `MOVE` | `Destination` 头解析到同空间/允许目标；复用移动逻辑（当前同空间）；`Overwrite: T/F` 处理冲突；跨空间移动未实现前返回 403/409（明确）；写审计/同步 |
-| `COPY` | `Destination` + `Depth`；文件复制复用现有复制；文件夹复制依赖异步复制任务（第 7 节）或先限制/505/501；大目录异步 job/等待或返回 202?（WebDAV 客户端无异步轮询，建议同步小目录/文件，大目录限制或等待任务完成并按超时控制；实现前确认） |
-| `LOCK`/`UNLOCK` | 排他写锁为主（兼容 Office/Finder/Windows）；数据库持久化 `dav_lock`（token、expires_at、owner、path、scope），支持超时/刷新/解锁；锁冲突 423；解锁令牌校验；后台/懒惰清理过期锁 |
+| `COPY` | 首期已实现：文件复制复用 `copy::copy_file`；文件夹按 `Depth: 0/infinity` 同步递归复制，受 `CLOUDFILE_DAV_COPY_MAX_RESOURCES`（默认 500 节点）限制，超限返回 507；仅同空间，跨空间返回 403/404；失败可能留下部分副本。异步复制任务接入见第 7 节 M9 |
+| `LOCK`/`UNLOCK` | 已实现 `dav_lock` 持久化锁（token 仅存哈希、scope exclusive/shared、depth、owner、expires_at），支持 `Timeout: Second-N`/Infinite（上限 `CLOUDFILE_DAV_LOCK_MAX_SECONDS`）、If 刷新、Lock-Token 解锁；锁冲突 423；过期锁懒惰清理并纳入 Worker sweep；支持对不存在子资源加锁（lock-null） |
 | `PROPFIND` 等 | 记录 WebDAV 访问日志/审计（可聚合，避免日志爆炸；至少记录写操作与认证失败/限流） |
 
 **流式与错误语义**

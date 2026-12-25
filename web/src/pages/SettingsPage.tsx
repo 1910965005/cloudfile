@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Check,
@@ -8,6 +9,7 @@ import {
   Moon,
   Palette,
   Save,
+  Server,
   ShieldCheck,
   Sun,
   Trash2,
@@ -432,6 +434,27 @@ export function SettingsPage() {
               </table>
             </div>
           )}
+        </article>
+
+        <article className="settings-card">
+          <div className="settings-card-head">
+            <div className="settings-icon">
+              <Server size={20} />
+            </div>
+            <div>
+              <h2>WebDAV 连接</h2>
+              <p>使用 API Token 在 Windows、macOS、rclone 等客户端挂载空间</p>
+            </div>
+          </div>
+          <p className="settings-note">
+            查看当前部署是否启用 WebDAV 网关、复制真实端点、创建专用 Token 并检查连接。
+          </p>
+          <div className="dialog-actions">
+            <Link className="button primary" to="/settings/webdav">
+              <Server size={16} />
+              打开 WebDAV 配置引导
+            </Link>
+          </div>
         </article>
 
         <article className="settings-card">

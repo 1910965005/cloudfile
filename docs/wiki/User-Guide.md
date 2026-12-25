@@ -146,9 +146,10 @@
 - 列表显示名称、前缀、scopes、状态（有效/已过期/已撤销）、创建/最后使用时间、过期时间。
 - 撤销：点击撤销并确认，使用该 Token 的客户端将立即无法访问 API。
 
-### 8.4 WebDAV 连接（规划引导页 `/settings/webdav`）
+### 8.4 WebDAV 连接（`/settings/webdav`，首期已实现）
 
-- 设置页入口可打开 `/settings/webdav`，查看管理员是否已启用 WebDAV 网关；启用时展示真实端点、用户名 + API Token/应用专用密码认证说明、Token 快捷创建/管理、Windows/macOS/rclone/Cyberduck/Office 配置示例、可选连接检查与安全提示；未启用时明确提示联系管理员，不显示假连接成功。
+- 设置页“WebDAV 连接”卡片可打开 `/settings/webdav`，读取真实 capabilities 判断网关是否启用；启用时展示当前站点的 `/dav/me` 与 `/dav/spaces/{spaceId}` 端点（支持复制）、说明 Basic 用户名（显示名称/邮箱/本地用户名）+ API Token 密码（非登录密码）或 Bearer、可内嵌创建专用 Token（仅显示一次）、 Windows/macOS/rclone/Cyberduck/Office/curl 示例、使用当前 Token 发起真实 PROPFIND 连接检查与安全提示；未启用时明确提示联系管理员，不显示假连接成功。
+- 首期限制：覆盖文件生成新版本、删除进回收站、配额不足 507、LOCK 冲突 423、只读 Token/viewer 不可写；WebDAV 单次 PUT 默认上限 5 GiB 且要求 Content-Length；`PROPPATCH`、跨空间 MOVE/COPY 与桌面客户端手工验收留待后续。
 - 客户端详细配置见 [WebDAV 连接指南](WebDAV-Guide.md)。
 
 ### 8.5 上传偏好

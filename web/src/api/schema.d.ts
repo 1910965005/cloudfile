@@ -876,6 +876,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Return true capabilities for optional deployment features. The WebDAV
+         *     flag never fakes success: it requires explicit opt-in and, when an internal
+         *     probe URL is configured, a successful `/readyz` response from cloudfile-dav.
+         */
+        get: operations["systemCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/info": {
         parameters: {
             query?: never;
@@ -1223,6 +1244,11 @@ export interface components {
             /** Format: uuid */
             sessionId?: string | null;
             user: components["schemas"]["UserDto"];
+        };
+        /** @description Feature capabilities for the current deployment. */
+        CapabilitiesResponse: {
+            /** @description WebDAV gateway capabilities. */
+            webdav: components["schemas"]["WebdavCapabilities"];
         };
         CompleteUploadResponse: {
             file: components["schemas"]["FileDto"];
@@ -1887,6 +1913,33 @@ export interface components {
             limit?: number | null;
             /** Format: int64 */
             offset?: number | null;
+        };
+        /** @description Real WebDAV gateway availability and configuration hints. */
+        WebdavCapabilities: {
+            /**
+             * @description True only when the deployment enables the gateway and its internal
+             *     readiness probe succeeds (or no probe URL is configured for the
+             *     explicit opt-in deployment).
+             */
+            enabled: boolean;
+            /** @description Endpoint templates relative to the current site origin. */
+            endpoints: components["schemas"]["WebdavEndpoints"];
+            /**
+             * Format: int64
+             * @description Maximum single WebDAV request body accepted by the gateway.
+             */
+            maxUploadBytes: number;
+            /** @description Public mount path behind the reverse proxy. */
+            mountPath: string;
+            /** @description API token scopes required for WebDAV access. */
+            tokenScopes: string[];
+        };
+        /** @description WebDAV endpoint paths advertised to the Web configuration guide. */
+        WebdavEndpoints: {
+            /** @description WebDAV endpoint for the authenticated user's personal space. */
+            me: string;
+            /** @description WebDAV endpoint template for an explicit space ID. */
+            spaces: string;
         };
     };
     responses: never;
@@ -4202,6 +4255,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    systemCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deployment feature capabilities */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilitiesResponse"];
                 };
             };
         };

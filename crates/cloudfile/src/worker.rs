@@ -203,6 +203,13 @@ impl Worker {
         if versions_pruned > 0 {
             tracing::info!(versions_pruned, "historical file versions pruned");
         }
+        let dav_locks_expired = sqlx::query("DELETE FROM dav_lock WHERE expires_at <= now()")
+            .execute(&self.pool)
+            .await?
+            .rows_affected() as usize;
+        if dav_locks_expired > 0 {
+            tracing::info!(dav_locks_expired, "expired WebDAV locks removed");
+        }
         Ok(SweepSummary {
             expired_uploads,
             quota_drifts: drifts.len(),

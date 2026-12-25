@@ -1,4 +1,7 @@
 import { api } from "./client";
+import type { components } from "./schema";
+
+export type CapabilitiesResponse = components["schemas"]["CapabilitiesResponse"];
 
 export async function fetchSystemInfo() {
   const { data, response } = await api.GET("/api/v1/system/info");
@@ -23,4 +26,12 @@ export async function fetchReadiness() {
   }
 
   return readiness;
+}
+
+export async function fetchCapabilities(): Promise<CapabilitiesResponse> {
+  const { data, response } = await api.GET("/api/v1/system/capabilities");
+  if (!response.ok || !data) {
+    throw new Error(`能力信息请求失败（HTTP ${response.status}）`);
+  }
+  return data;
 }

@@ -20,6 +20,16 @@ const readySystem = {
 
 const readyHealth = { status: "ready", database: "ok", storage: "ok" };
 
+const disabledWebdavCapabilities = {
+  webdav: {
+    enabled: false,
+    mountPath: "/dav",
+    endpoints: { me: "/dav/me", spaces: "/dav/spaces/{spaceId}" },
+    maxUploadBytes: 5368709120,
+    tokenScopes: ["spaces:read", "spaces:write"],
+  },
+};
+
 const defaultAuthConfig: {
   localAdminEnabled: boolean;
   oidcProviders: Array<{ slug: string; issuer: string }>;
@@ -217,6 +227,7 @@ interface ApiOptions {
       isCurrent: boolean;
     }>
   >;
+  webdavEnabled?: boolean;
   operations?: (request: Request) => Response | undefined | Promise<Response | undefined>;
 }
 
@@ -267,6 +278,14 @@ function mockApi(options: ApiOptions = {}) {
       const path = url.pathname;
 
       if (path === "/api/v1/system/info") return jsonResponse(readySystem);
+      if (path === "/api/v1/system/capabilities") {
+        return jsonResponse({
+          webdav: {
+            ...disabledWebdavCapabilities.webdav,
+            enabled: Boolean(options.webdavEnabled),
+          },
+        });
+      }
       if (path === "/readyz") return jsonResponse(readiness, options.readinessStatus ?? 200);
       if (path === "/api/v1/auth/config") {
         return jsonResponse(options.authConfig ?? defaultAuthConfig);
@@ -1385,6 +1404,84 @@ describe("App shell and routes", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("新版本文件")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "上传新版本" })).toBeDisabled();
+  });
+
+
+  it("shows the real disabled state on the WebDAV settings page", async () => {
+    mockApi();
+
+    renderAppAt("/settings/webdav");
+
+    expect(await screen.findByText("当前部署未启用 WebDAV 网关")).toBeInTheDocument();
+    expect(screen.queryByTestId("webdav-me-url")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建 WebDAV Token" })).not.toBeInTheDocument();
+  });
+
+  it("guides WebDAV setup, creates a token and runs a real connection check", async () => {
+    mockApi({
+      webdavEnabled: true,
+      operations: (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/dav/me/" && request.method === "PROPFIND") {
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer cf_test_secret_token_value",
+          );
+          return new Response(
+            '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/me/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>',
+            { status: 207, headers: { "content-type": "application/xml" } },
+          );
+        }
+        return undefined;
+      },
+    });
+
+    renderAppAt("/settings/webdav");
+
+    expect(await screen.findByRole("heading", { name: "连接地址" })).toBeInTheDocument();
+    expect(await screen.findByTestId("webdav-me-url")).toHaveTextContent(
+      `${window.location.origin}/dav/me`,
+    );
+    expect(screen.getByTestId("webdav-spaces-template")).toHaveTextContent(
+      `${window.location.origin}/dav/spaces/{spaceId}`,
+    );
+
+    fireEvent.change(screen.getByLabelText("Token 名称"), {
+      target: { value: "webdav-laptop" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建 WebDAV Token" }));
+
+    expect(await screen.findByText("cf_test_secret_token_value")).toBeInTheDocument();
+    expect(screen.getByLabelText("用于检查的 API Token")).toHaveValue(
+      "cf_test_secret_token_value",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "检查连接" }));
+    expect(
+      await screen.findByText(/连接成功：已通过 WebDAV 网关认证/),
+    ).toBeInTheDocument();
+  });
+
+  it("reports an explicit authentication failure during the WebDAV connection check", async () => {
+    mockApi({
+      webdavEnabled: true,
+      operations: (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/dav/me/") {
+          return new Response("", { status: 401 });
+        }
+        return undefined;
+      },
+    });
+
+    renderAppAt("/settings/webdav");
+    await screen.findByTestId("webdav-me-url");
+    fireEvent.change(screen.getByLabelText("用于检查的 API Token"), {
+      target: { value: "revoked-token" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "检查连接" }));
+    expect(
+      await screen.findByText(/认证失败（401）：Token 无效、已撤销或已过期/),
+    ).toBeInTheDocument();
   });
 
 });

@@ -20,6 +20,7 @@
 | [快速开始](Getting-Started.md) | 所有人 | 启动开发栈、登录、首次验证 |
 | [用户操作手册](User-Guide.md) | 普通用户 | 登录、文件浏览/上传/下载/预览/重命名/移动/复制/回收站/分享/设置 |
 | [共享操作指南](Sharing-Guide.md) | 用户/集成 | 内部共享/公开分享、`/s/{token}` 下载与 CLI/aria2、规划增强 |
+| [Rust CLI 使用指南](CLI-Guide.md) | 用户/集成 | API Token、目录、分片/续传上传、续传下载、回收站/版本/分享/同步 |
 | [WebDAV 连接指南](WebDAV-Guide.md) | 用户/客户端/运维 | WebDAV 端点、API Token 密码、Windows/macOS/rclone/Office 配置、`/settings/webdav` 引导（规划） |
 | [管理员手册](Admin-Guide.md) | 平台管理员 | 运维总览、配额管理、应急模式、API Token 与审计 |
 | [部署指南](Deployment-Guide.md) | 运维/部署人员 | 开发环境、生产 Compose、TLS 反代、直传模式、升级回滚 |
@@ -59,7 +60,7 @@
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/预留**
-- v0.8 规划中/待实施：内部共享 `/shares` 与分享增强（密码/次数/固定版本等）、公开 `/s/{token}/download`（zip/tar.gz、`entry`/`path`、`?download=1`、manifest）、文件多版本、WebDAV 网关（只做 WebDAV，不做 S3/SFTP 等网关）与 `/settings/webdav` 引导、文件夹异步复制/回收站批量清空/高性能异步清理、文件请求 `/r/{token}`、后端搜索、活动时间线/Webhook 通知、Rust CLI
+- v0.8 首期已实现：内部共享 `/shares` 基础与统一公开下载、文件多版本、WebDAV 网关（只做 WebDAV，不做 S3/SFTP 等网关）与 `/settings/webdav` 引导、Rust CLI；规划/待实施：内部共享/公开分享增强（密码/次数/固定版本/manifest 等）、WebDAV `PROPPATCH`/跨空间 MOVE/COPY/客户端手工验收、文件夹异步复制/回收站批量清空/高性能异步清理、文件请求 `/r/{token}`、后端搜索、活动时间线/Webhook 通知
 - 后续：视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、PWA、OTel、多实例共享限流；Playwright/E2E 按决定暂缓
 - 计费/套餐/支付模块（当前无内置商业化计费）
 

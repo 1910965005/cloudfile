@@ -35,6 +35,8 @@ enum Command {
     Openapi(OpenapiArgs),
     /// Run the background lifecycle worker.
     Worker(WorkerArgs),
+    /// Interact with the REST API using an API token.
+    Cli(cloudfile::cli::CliArgs),
 }
 
 #[derive(Debug, Args)]
@@ -83,6 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Migrate => run_migrate().await?,
         Command::Openapi(args) => write_openapi(args)?,
         Command::Worker(args) => run_worker(args).await?,
+        Command::Cli(args) => cloudfile::cli::run(args).await?,
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.1.0`（文档架构基线 v0.8）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 设计/标准/规划文档已落地，相关新功能待实施（见 [项目详细规划](../project-planning.md)）。
+当前版本：`0.1.0`（文档架构基线 v0.8）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 共享/文件版本/WebDAV/CLI 首期已落地，其余增强与异步复制清理等按 [项目详细规划](../project-planning.md) 推进。
 
 ## 0.1 v0.8 首批实现进展（进行中）
 
@@ -9,7 +9,12 @@
 - Web 新增 `/shares` 共享总览页面（与我共享/我共享的/公开链接 tabs、团队共享空间、共享节点打开/下载、撤销授权与公开链接确认）；分享对话框增加 CLI 下载链接；`/s/{token}` 页面使用统一 `/s/{token}/download`（含目录内文件/子目录/当前目录 ZIP/tar.gz 下载）；文件页支持以共享授权根浏览（只读显示共享目录边界）。
 - 测试：`share_links`（下载 zip/tar.gz/entry/path/越界/格式/文件分享）、`shares_internal`（received/outgoing/public-links/grants/path 边界/权限）新增通过；Web 33 个 Vitest 通过。
 - 已实现文件多版本首期：迁移 `0009_file_versions.sql`（`file_version` 全版本表、`file.current_version_id/current_version_no`、`upload_version_target`、现有文件回填 v1）；新版本上传复用上传会话（`CreateUploadRequest.targetFileId`，支持中转/直传/分片/续传）；提交事务生成新版本并切换当前指针/同步/审计/配额；`GET/POST/DELETE /api/v1/files/{id}/versions...`（列表/获取/恢复生成新版本/下载/删除历史）；所有保留版本逻辑计入配额，回收站永久删除与配额对账覆盖版本；Worker sweep 按默认 10 个/90 天策略清理历史版本（`file.version_pruned`）；Web 文件详情抽屉版本历史时间线（当前/历史、下载旧版本、恢复确认、删除历史确认、上传新版本对话框），`@cloudfile/upload-core` 支持 `targetFileId`；后端 `versions` 集成测试与 Web 35 个 Vitest 通过。
-- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、WebDAV 网关、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook。
+- 已实现 WebDAV 网关首期：新增独立 crate/二进制 `cloudfile-dav`（独立容器 `dav`，复用 PostgreSQL/S3/领域库），支持 `/dav/`、`/dav/me`、`/dav/spaces/{spaceId}`；仅 API Token Basic（用户名=显示名称/邮箱/本地用户名）或 Bearer，拒绝 Cookie；scope `spaces:read`/`spaces:write` + viewer/editor + 独立限流（429）；协议 `OPTIONS/PROPFIND(Depth 0/1/infinity 上限)/GET/HEAD(Range/ETag/If-None-Match)/PUT(流式写入/覆盖生成新版本/配额 507)/MKCOL/DELETE(进回收站)/MOVE/COPY(文件、同步小目录)/LOCK/UNLOCK`；迁移 `0010_dav_locks.sql` 持久化 `dav_lock`（哈希令牌、exclusive/shared、超时/刷新/过期懒惰清理 + Worker sweep）；`GET /api/v1/system/capabilities` 通过 `CLOUDFILE_DAV_ENABLED` 与内部 `/readyz` 探测返回真实启用状态；Web `/settings/webdav`（设置页入口、未启用提示、真实端点复制、内嵌 Token 创建/一次性显示、真实 PROPFIND 连接检查、Windows/macOS/rclone/Cyberduck/Office/curl 指引与安全提示）；开发/生产 Compose 增加 `dav` 服务，Nginx `/dav/` 反代（关闭缓冲）与 Vite 代理，生产 Rust 镜像构建 `cloudfile-dav`；新增 WebDAV 集成测试（协议/锁/版本/回收站/配额/权限/跨租户/限流/Token scope）与 Web 设置页测试。
+- 已实现 Rust CLI 首期：`cloudfile cli` 使用 API Token + 公开 REST API（不直连数据库/对象存储、不用 Cookie），支持 `whoami/spaces/ls/mkdir/upload/download/trash/remove/restore/versions/restore-version/share/sync`；上传走服务端代理会话（单次/分片、`--resume` 续传、`--target-file` 上传新版本），下载支持 `--resume` Range 续传，复杂结果输出 JSON，列表命令输出 TSV；新增 `cli` 单元测试与 [Rust CLI 使用指南](CLI-Guide.md)。CLI 直传快捷流程、对容器 API 的自动化集成测试、桌面端 SDK 仍待后续。
+- WebDAV 首期暂未支持：`PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端（Windows/macOS/rclone/Cyberduck/Office）手工验收（协议级集成测试已通过）。
+- CI 更新：GitHub-hosted `ubuntu-latest` 工作流新增 `workflow_dispatch`、`CLOUDFILE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:9000`，并将 RustFS 健康等待前置到测试之前；后端 job 超时放宽至 45 分钟，便于新 crate/集成测试运行；后续可另行接入仅在 15:00–04:00 在线的 self-hosted 高性能 runner 执行重型手动任务。
+- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook、Rust CLI 直传/集成测试与 SDK/桌面端。
+- 仍待后续：内部共享完整成员/授权管理写入 UI（调整权限/添加授权）、公开分享密码保护/次数/固定版本/管理增强、异步复制/回收站批量清理、文件请求、搜索、活动/Webhook、Rust CLI 直传/集成测试与 SDK/桌面端。
 
 ## 0. v0.8 设计与文档基线（2026-12-25）
 
@@ -92,7 +97,7 @@
 2. 回收站“清空全部”与批量操作；文件夹复制/跨空间移动、冲突策略完善
 3. 协作 UI（空间成员/授权管理）、分享增强（可选密码/管理页）
 4. 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、WebDAV
-5. Rust CLI、OpenAPI SDK、Tauri 2 桌面端、移动端 PWA、`upload-core` IndexedDB
+5. OpenAPI SDK、Tauri 2 桌面端、移动端 PWA、`upload-core` IndexedDB（Rust CLI 首期已实现，直传/自动化集成测试待补）
 6. Playwright E2E、OTel、多实例共享限流、`cargo nextest`/`cargo deny`、告警/仪表盘自动化
 
 详细任务拆分见 [项目详细规划](../project-planning.md)。

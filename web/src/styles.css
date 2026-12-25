@@ -2837,3 +2837,124 @@ code {
   align-items: center;
   gap: 8px;
 }
+
+
+/* WebDAV settings guide */
+.webdav-endpoint-list {
+  display: grid;
+  gap: 8px;
+}
+
+.webdav-endpoint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.webdav-endpoint-row > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.webdav-endpoint-row code {
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
+
+.scope-fieldset {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.scope-fieldset legend {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.scope-option {
+  display: flex !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.scope-option input {
+  width: auto;
+}
+
+.webdav-created-token {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.webdav-check-success {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.webdav-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.webdav-guide {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.82rem;
+}
+
+.webdav-guide summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.webdav-guide ol,
+.webdav-guide p {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.webdav-guide p {
+  padding-left: 0;
+}
+
+.webdav-guide pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  overflow-x: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.webdav-safety-list {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}

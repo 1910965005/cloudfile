@@ -124,6 +124,18 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 - 公开访问为只读且不带用户 Cookie；公开下载计入下载类限流并写 `share_link.downloaded` 审计。若发现异常流量，检查入口访问日志、限流/封禁来源并撤销相关链接。
 - Token/密钥泄露：撤销 API Token（设置页）、轮换 OIDC client secret/S3 密钥/数据库密码，并检查审计与日志。
 
+## 8.1 WebDAV 网关故障
+
+- **Web 显示未启用**：确认 `dav` 服务运行且 `curl http://dav:8081/readyz` 返回 `ready`，API 环境有 `CLOUDFILE_DAV_ENABLED=true` 与 `CLOUDFILE_DAV_INTERNAL_URL=http://dav:8081`，反向代理 `/dav/` 指向 `dav:8081` 且未落入 SPA；capabilities 每次按需探测，不缓存假状态。
+- **401**：确认使用 API Token 而不是登录密码；Basic 用户名需匹配显示名称/邮箱/本地用户名；Token 是否撤销/过期；Cookie 会话不会被接受。
+- **403**：检查 Token scope（只读 `spaces:read`，写入需 `spaces:write`）与空间角色（写操作需 editor+）；跨空间 MOVE/COPY 首期返回 403/404。
+- **423 Locked**：`dav_lock` 中存在未过期锁。客户端关闭后等待 `Timeout` 到期（上限 `CLOUDFILE_DAV_LOCK_MAX_SECONDS`），或用 LOCK 返回的 `Lock-Token` 发 UNLOCK；Worker sweep 会清理已过期锁，也可手动 `DELETE FROM dav_lock WHERE expires_at <= now();`。排查：`SELECT node_path, scope, depth, owner_user_id, expires_at FROM dav_lock WHERE space_id = '<uuid>';`。
+- **507**：空间配额不足；清理回收站/旧版本或调整配额。WebDAV 覆盖生成的新版本与历史版本都计入配额。
+- **413**：超过 `CLOUDFILE_DAV_MAX_UPLOAD_BYTES`（默认 5 GiB）；首期不支持无 Content-Length 或超 5 GiB 分片 PUT，请改用 Web 上传/API 或拆分文件。
+- **429**：超过 `CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`；按 Token 维度限流，等待 1 分钟或调整配置后重启 `dav` 服务。
+- **大文件/流式中断**：确认 Nginx `/dav/` 已关闭 `proxy_request_buffering`/`proxy_buffering`，超时足够（默认 300s），并检查对象存储健康；失败的 PUT 会话会被中止并清理，当前版本不被破坏。
+- 审计：WebDAV 写操作复用领域审计（`file.version_created`、`file.trashed`、`folder.trashed`、`file.moved` 等）与同步变更；PUT 会话记录 `upload.created`，下载记录 `file.downloaded`。
+
 ## 9. 备份与恢复演练
 
 1. **备份**：见 [部署指南](Deployment-Guide.md#8-备份与恢复)；PostgreSQL 每日 `pg_dump -Fc`，对象存储卷/桶按策略复制；备份文件加密并异机保存。

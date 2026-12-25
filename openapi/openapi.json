@@ -3235,6 +3235,27 @@
         }
       }
     },
+    "/api/v1/system/capabilities": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Return true capabilities for optional deployment features. The WebDAV\nflag never fakes success: it requires explicit opt-in and, when an internal\nprobe URL is configured, a successful `/readyz` response from cloudfile-dav.",
+        "operationId": "systemCapabilities",
+        "responses": {
+          "200": {
+            "description": "Deployment feature capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/info": {
       "get": {
         "tags": [
@@ -4325,6 +4346,19 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserDto"
+          }
+        }
+      },
+      "CapabilitiesResponse": {
+        "type": "object",
+        "description": "Feature capabilities for the current deployment.",
+        "required": [
+          "webdav"
+        ],
+        "properties": {
+          "webdav": {
+            "$ref": "#/components/schemas/WebdavCapabilities",
+            "description": "WebDAV gateway capabilities."
           }
         }
       },
@@ -6474,6 +6508,61 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "WebdavCapabilities": {
+        "type": "object",
+        "description": "Real WebDAV gateway availability and configuration hints.",
+        "required": [
+          "enabled",
+          "mountPath",
+          "endpoints",
+          "maxUploadBytes",
+          "tokenScopes"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "True only when the deployment enables the gateway and its internal\nreadiness probe succeeds (or no probe URL is configured for the\nexplicit opt-in deployment)."
+          },
+          "endpoints": {
+            "$ref": "#/components/schemas/WebdavEndpoints",
+            "description": "Endpoint templates relative to the current site origin."
+          },
+          "maxUploadBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum single WebDAV request body accepted by the gateway."
+          },
+          "mountPath": {
+            "type": "string",
+            "description": "Public mount path behind the reverse proxy."
+          },
+          "tokenScopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "API token scopes required for WebDAV access."
+          }
+        }
+      },
+      "WebdavEndpoints": {
+        "type": "object",
+        "description": "WebDAV endpoint paths advertised to the Web configuration guide.",
+        "required": [
+          "me",
+          "spaces"
+        ],
+        "properties": {
+          "me": {
+            "type": "string",
+            "description": "WebDAV endpoint for the authenticated user's personal space."
+          },
+          "spaces": {
+            "type": "string",
+            "description": "WebDAV endpoint template for an explicit space ID."
           }
         }
       }

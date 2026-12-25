@@ -92,6 +92,35 @@ async fn readiness_without_database_is_service_unavailable() {
     assert_eq!(json["storage"], "not_configured");
 }
 
+#[tokio::test]
+async fn capabilities_reports_webdav_shape_without_faking_enablement() {
+    let response = router(AppState::new())
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/capabilities")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+    assert_eq!(json["webdav"]["mountPath"], "/dav");
+    assert_eq!(json["webdav"]["endpoints"]["me"], "/dav/me");
+    assert_eq!(
+        json["webdav"]["endpoints"]["spaces"],
+        "/dav/spaces/{spaceId}"
+    );
+    assert!(json["webdav"]["enabled"].is_boolean());
+}
+
 #[test]
 fn openapi_contract_contains_system_endpoints() {
     let spec = serde_json::to_value(openapi::openapi_spec()).expect("spec serializes");
@@ -104,6 +133,7 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/healthz"]["get"].is_object());
     assert!(spec["paths"]["/readyz"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/system/info"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/system/capabilities"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/auth/config"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/auth/local/login"]["post"].is_object());
     assert!(spec["paths"]["/api/v1/auth/me"]["get"].is_object());

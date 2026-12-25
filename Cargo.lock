@@ -752,6 +752,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloudfile-dav"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "cloudfile",
+ "cloudfile-storage",
+ "http",
+ "http-body",
+ "http-body-util",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "cloudfile-preview"
 version = "0.1.0"
 dependencies = [

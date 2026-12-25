@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:8080";
+const davTarget = process.env.VITE_DAV_PROXY_TARGET ?? "http://127.0.0.1:8081";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -13,6 +14,7 @@ export default defineConfig({
       "/healthz": { target: apiTarget, changeOrigin: true },
       "/readyz": { target: apiTarget, changeOrigin: true },
       "/metrics": { target: apiTarget, changeOrigin: true },
+      "^/dav": { target: davTarget, changeOrigin: true },
       "^/s/[^/]+/download": {
         target: apiTarget,
         changeOrigin: true,

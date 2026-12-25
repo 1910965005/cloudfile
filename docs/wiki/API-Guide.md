@@ -167,7 +167,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 - 共享/公开下载：`GET /api/v1/public/shares/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path`/`format`）；`GET /api/v1/shares/received|outgoing|public-links`；节点授权列表；分享增强字段（密码/次数/固定版本）。
 - 文件版本：`GET /api/v1/files/{file_id}/versions`、版本上传（上传会话 `targetFileId`）、`POST .../versions/{version_id}/restore`、版本下载/删除。
-- WebDAV：独立服务 `/dav/spaces/{spaceId}/...`、`/dav/me/...`（非 `/api/v1`）；`GET /api/v1/system/capabilities` 返回启用状态。
+- WebDAV（首期已实现）：独立服务 `/dav/spaces/{spaceId}/...`、`/dav/me/...`（非 `/api/v1`），API Token Basic/Bearer 认证；`GET /api/v1/system/capabilities` 返回真实探测的启用状态、端点与限制；协议支持 OPTIONS/PROPFIND/GET/HEAD/PUT/MKCOL/DELETE/MOVE/COPY/LOCK/UNLOCK，`PROPPATCH` 暂未支持。
 - 异步复制/回收站：`POST /api/v1/folders/{folder_id}/copy`（202 + copyJobId）、`GET /api/v1/copy-jobs/{id}`；`DELETE /api/v1/trash` 与批量 purge/restore batch/job。
 - 文件请求：`/api/v1/public/file-requests/{token}` 等与 `/r/{token}` 页面。
 
@@ -177,4 +177,4 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 - 生成 OpenAPI：`cargo run -q -p cloudfile -- openapi --output openapi/openapi.json`
 - 生成 Web 类型：`cd web && pnpm generate:api`
-- 当前无正式发布的多语言 SDK；可使用 OpenAPI Generator 或基于契约自建客户端。CLI/SDK 规划见 [项目详细规划](../project-planning.md)。
+- 当前无正式发布的多语言 SDK；可使用 OpenAPI Generator 或基于契约自建客户端。Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)）；SDK 发布规划见 [项目详细规划](../project-planning.md)。

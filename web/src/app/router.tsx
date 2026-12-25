@@ -22,6 +22,7 @@ import { PublicSharePage } from "../pages/PublicSharePage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SharesPage } from "../pages/SharesPage";
 import { TrashPage } from "../pages/TrashPage";
+import { WebdavSettingsPage } from "../pages/WebdavSettingsPage";
 import { AppShell } from "./AppShell";
 
 function HomeRedirect() {
@@ -171,6 +172,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const webdavSettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/webdav",
+  component: WebdavSettingsPage,
+});
+
 const sharesRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "shares",
@@ -224,6 +231,7 @@ const routeTree = rootRoute.addChildren([
     spaceRoute,
     folderRoute,
     settingsRoute,
+    webdavSettingsRoute,
     sharesRoute,
     trashRoute,
     adminRoute,

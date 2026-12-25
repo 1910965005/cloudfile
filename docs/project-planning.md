@@ -121,7 +121,7 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 | `/admin/quota` | 已实现 | 空间配额搜索/查看/调整 |
 | `/admin/emergency` | 已实现 | 应急模式激活/解除 |
 | `/home` | 保留 | 未来工作台/概览 |
-| `/dav/...` | 保留 | 未来 WebDAV 独立协议入口（不落入 SPA） |
+| `/dav/...` | 已实现（首期） | WebDAV 独立协议入口（`cloudfile-dav`，首期实现；不落入 SPA） |
 
 Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本地搜索、排序、新建文件夹、上传抽屉（复用 `@cloudfile/upload-core`）、页面拖拽上传覆盖层、下载、图片缩略图与预览灯箱（上一张/下一张/键盘/Esc/重试）、重命名、移动目录选择器、复制对话框、文件详情抽屉、分享对话框、移入回收站确认、操作菜单、Toast、权限感知禁用态、移动端抽屉导航。
 
@@ -153,7 +153,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | Web | 批量选择/批量操作、TanStack Virtual 虚拟滚动、RHF/Zod 表单体系、文件版本 UI、管理员任务/上传/用户/审计页面、IndexedDB 续传持久化尚未实现 |
 | 预览 | 仅静态图片（JPEG/PNG/WebP/GIF）；视频首帧、PDF 首页、Office 预览未实现；pack 为顺序拼接无压缩/索引头 |
 | 传输/内容 | 未知大小流式上传、字节级/tus 续传、内容安全扫描、BLAKE3 去重、Office 转换 Worker 未实现 |
-| 生态 | Rust CLI、OpenAPI SDK 发布、Tauri 2 桌面端、移动端 PWA 未实现；WebDAV 保留未实现 |
+| 生态 | Rust CLI 首期已实现（目录/上传分片续传/下载续传/回收站/版本/分享/同步基础）；OpenAPI SDK 发布、Tauri 2 桌面端、移动端 PWA 未实现；WebDAV 网关首期已实现（PROPPATCH/跨空间 MOVE/COPY 等待后续） |
 | 可观测性/门禁 | OTel OTLP 导出、多实例共享限流、Playwright E2E、`cargo nextest`、`cargo deny`、告警规则自动化部署未完成 |
 | 生产 | 无内置反向代理/TLS 自动签发容器（由外部 Caddy/Nginx/云 LB 提供）；无 Kubernetes/Helm 清单；无云厂商 IaC |
 
@@ -208,7 +208,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | --- | --- | --- |
 | 1-2 / 7.2 / 7.1 | 共享分层与路由：内部共享 `/shares`（received/outgoing/public，授权边界面包屑）；公开只读 `/s/{token}` 默认 Web + `/s/{token}/download`（文件字节/文件夹 zip/tar.gz；`entry`/`path` 选择内部条目；`?download=1` 兼容 302；manifest/aria2 规划）；安全限流/审计；后续密码保护、次数限制、固定版本、管理页、水印等增强（**首期共享下载契约、内部共享列表/页面与边界路径已实现；增强待续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 3 | 文件多版本：`file_version` 表、上传新版本复用上传会话（`targetFileId`）、恢复生成新版本、所有保留版本计入配额（首期）、默认保留最近 10 个/90 天、`version.cleanup` 分批清理、Web 详情抽屉版本历史、API/测试（**首期已实现：迁移/上传/列表/恢复/下载/删除/配额/清理/Web 版本 UI；空间级策略覆盖/固定标签待后续**） | [文件版本架构](file-versions-architecture.md) |
-| 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
+| 4 / 7.5 | WebDAV 网关（**只做 WebDAV**）：独立 Rust `cloudfile-dav` 服务复用领域库，挂 `/dav/spaces/{spaceId}/...`、`/dav/me/...`，API Token/应用密码认证（禁止 Cookie），锁/流式/回收站/版本/配额/审计；Web `/settings/webdav` 配置引导（真实 capabilities 状态、端点、Token 创建、客户端示例、连接检查、安全提示）；暂不做 S3/SFTP/FTP/SMB/NFS 网关；Rust CLI 复用 API/Token/OpenAPI（**WebDAV 网关、capabilities、Web 引导、Compose/反代与 Rust CLI 首期已实现；PROPPATCH、跨空间 MOVE/COPY、>5 GiB 分片 PUT 与桌面客户端手工验收待后续**） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 6 | 文件夹异步复制（`copy_job` 202+进度、临时根原子改名、配额预占、S3 CopyObject/回退流式、失败清理）；回收站批量/清空（batch/job、逐项结果、过期 sweep 只入队）；高性能清理（拆批短事务、S3 批量 delete_objects、引用查询、队列隔离/Worker 并发/归档任务表/指标） | [异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 7.3 | 文件请求/投递链接（`/r/{token}` 匿名受限上传到指定目录，token 哈希/过期/限额/配额/审计/防滥用） | [共享与 WebDAV 架构](sharing-webdav-architecture.md) |
 | 7.4 | 后端搜索（名称/类型/大小/时间/所有者/空间过滤，PostgreSQL 索引；后续 OCR/内容索引按需） | 本规划 + 实现前补充搜索 API 设计 |
@@ -248,7 +248,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | 编号 | 任务 | 内容与交付 | 依赖 | 验收 |
 | --- | --- | --- | --- | --- |
 | 13-U1 | `upload-core` 持久化升级 | 将 localStorage 续传元数据升级为 IndexedDB（配额/事务/清理），保持无 React 依赖与现有 API；Web 集成测试 | `@cloudfile/upload-core` | 续传恢复/多文件/取消/清理测试；浏览器兼容 |
-| 13-C1 | Rust CLI | 基于 OpenAPI 契约与 API Token：配置、上传（单次/分片/续传/直传）、下载、目录操作、回收站、分享、版本、基础同步 | 稳定 API/Token | CLI 集成测试（对容器 API）、脚本友好输出/退出码 |
+| 13-C1 | Rust CLI | 基于 OpenAPI 契约与 API Token：配置、上传（单次/分片/续传/直传）、下载、目录操作、回收站、分享、版本、基础同步（**首期已实现 `cloudfile cli`：目录/单次+分片+续传上传/续传下载/回收站/版本/分享/同步；直传会话快捷流程与对容器 API 的自动化集成测试待补**） | 稳定 API/Token | CLI 集成测试（对容器 API）、脚本友好输出/退出码 |
 | 13-C2 | OpenAPI SDK 策略 | 明确生成器/支持语言与兼容策略；CI 检查契约兼容；按需发布 SDK | OpenAPI 契约 | 生成器流程与 CI 文档；示例客户端 |
 | 13-D1 | Tauri 2 桌面端 | 复用 Web SPA + upload-core + 统一同步协议（snapshot→SSE/轮询→拉取→本地事务应用+cursor），本地同步库、离线队列、安全 Token 存储 | 同步协议/upload-core/CLI 经验 | 上传/下载/续传/预览/增量同步核心流程；断网恢复与游标重置 |
 | 13-M1 | 移动端/PWA 评估 | 评估响应式 Web、PWA 安装/推送/后台同步限制与原生需求；输出评估报告与后续计划 | Web 响应式 | 评估文档与 go/no-go 决策 |
@@ -270,7 +270,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、面包屑、本
 | --- | --- | --- | --- |
 | M6 | 共享与公开下载契约 + 内部共享 `/shares` + 7.1/7.2 首期 | 4-7 人日 | 内部共享列表/边界、公开下载/归档/兼容参数、分享增强基础、Web `/shares` |
 | M7 | 文件版本（11-F1~F3 / RV1-RV5） | 5-8 人日 | 版本迁移/上传/API/清理/Web 版本 UI + 测试 |
-| M8 | WebDAV 网关 + `/settings/webdav` 引导 + Rust CLI（7.5） | 6-10 人日 | `cloudfile-dav` 服务/协议/锁/认证/反代/Web 引导/CLI |
+| M8 | WebDAV 网关 + `/settings/webdav` 引导 + Rust CLI（7.5） | 6-10 人日 | `cloudfile-dav` 服务/协议/锁/认证/反代/Web 引导（首期已实现）；CLI 待实施 |
 | M9 | 文件夹异步复制 + 回收站批量/清空 + 高性能清理（AJ1-AJ5） | 5-8 人日 | copy_job、批次清理、S3 批量/复制、队列/指标 |
 | M10 | 文件请求（7.3）+ 搜索（7.4）+ 活动/Webhook（7.6） | 5-9 人日 | `/r/{token}`、搜索 API/索引、活动/通知/Webhook |
 | M11 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
