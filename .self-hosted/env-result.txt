@@ -1,0 +1,19 @@
+timestamp=2026-12-25T08:58:07Z
+path=/home/ubuntu-user/.cargo/bin:/home/ubuntu-user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Program Files/PowerShell/7:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files/NVIDIA Corporation/NVIDIA App/NvDLISR:/mnt/c/Program Files/dotnet/:/mnt/c/Program Files (x86)/NVIDIA Corporation/PhysX/Common:/mnt/c/Program Files/ProxyBridge:/mnt/c/Program Files/WSL/:/mnt/c/Program Files/StarWind Software/StarNVMeoF:/mnt/c/Program Files/nodejs/:/mnt/c/Program Files/Cloudflare/Cloudflare WARP/:/mnt/c/Program Files/PowerShell/7/:/mnt/c/Program Files/Netbird:/mnt/c/Users/3302409968/.cargo/bin:/mnt/c/Users/3302409968/go/bin:/mnt/c/Users/3302409968/scoop/shims:/mnt/c/Users/3302409968/AppData/Local/UniGetUI/Chocolatey/bin:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/3302409968/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/Smallstep.step-ca_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Local/Programs/Lens/resources/cli/bin:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/Microsoft.Sysinternals.Autoruns_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/NirSoft.ShellExView_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/BluePointLilac.ContextMenuManager_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/sinelaw.fresh-editor_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Local/Python/bin:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/Helm.Helm_Microsoft.Winget.Source_8wekyb3d8bbwe/windows-amd64:/mnt/c/Users/3302409968/AppData/Local/Programs/UniGetUI:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/qjfoidnh.BaiduPCS-Go_Microsoft.Winget.Source_8wekyb3d8bbwe/BaiduPCS-Go-v4.0.1-windows-x64:/mnt/c/Users/3302409968/AppData/Local/Microsoft/WinGet/Packages/Schniz.fnm_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/3302409968/AppData/Roaming/npm:/snap/bin
+home=/home/ubuntu-user
+cargo_path=/home/ubuntu-user/.cargo/bin/cargo
+rustup_path=/home/ubuntu-user/.cargo/bin/rustup
+node_path=
+pnpm_path=/mnt/c/Users/3302409968/AppData/Roaming/npm/pnpm
+docker_path=/usr/bin/docker
+cargo=cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc=rustc 1.100.1 (20ddd0171 2026-11-25)
+node=/home/ubuntu-user/actions-runner/_work/_temp/add58f5f-feea-4883-a4a9-45013e814847.sh: line 14: node: command not found
+pnpm=/mnt/c/Users/3302409968/AppData/Roaming/npm/pnpm: 11: exec: node: not found
+docker=Docker version 29.10.2, build 57d3ebd
+docker_compose=Docker Compose version v5.8.1
+docker_info=
+permission denied while trying to connect to the docker API at unix:///var/run/docker.sock
+pg_isready=
+mem_mb=7547
+disk=/dev/sdd       1007G  6.1G  950G   1% /
