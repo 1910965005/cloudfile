@@ -1,13 +1,13 @@
-name: Self-hosted Linux full verification
+name: Self-hosted Linux CI
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - ".self-hosted/all-verify-trigger"
+      - ".github/self-hosted-trigger"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
@@ -66,26 +66,24 @@ jobs:
             nvm use default >/dev/null
             export PATH="$(dirname "$(command -v node)"):$PATH"
           fi
-          RESULT=.self-hosted/all-verify-result.txt
-          : > "$RESULT"
-          echo "timestamp=$(date -u +%FT%TZ)" >> "$RESULT"
-          echo "runner=${RUNNER_NAME:-unknown}" >> "$RESULT"
-          echo "docker_info=$(docker info --format '{{.ServerVersion}}' 2>&1 || true)" >> "$RESULT"
-          echo "cargo=$(cargo --version 2>&1)" >> "$RESULT"
-          echo "node=$(node --version 2>&1)" >> "$RESULT"
-          echo "pnpm=$(pnpm --version 2>&1)" >> "$RESULT"
+          echo "runner=${RUNNER_NAME:-unknown}"
+          echo "timestamp=$(date -u +%FT%TZ)"
+          echo "docker_info=$(docker info --format '{{.ServerVersion}}' 2>&1 || true)"
+          echo "cargo=$(cargo --version 2>&1)"
+          echo "node=$(node --version 2>&1)"
+          echo "pnpm=$(pnpm --version 2>&1)"
           fail=0
           run_step() {
             name="$1"
             shift
-            log="/tmp/cloudfile-all-verify-${name}.log"
-            echo "=== ${name} ===" | tee -a "$RESULT"
+            log="/tmp/cloudfile-self-hosted-${name}.log"
+            echo "=== ${name} ==="
             if "$@" > "$log" 2>&1; then
-              echo "status=success" | tee -a "$RESULT"
+              echo "status=success"
             else
               status=$?
-              echo "status=failed exit=$status" | tee -a "$RESULT"
-              tail -n 120 "$log" | tee -a "$RESULT"
+              echo "status=failed exit=$status"
+              tail -n 120 "$log"
               fail=1
             fi
           }
@@ -97,19 +95,4 @@ jobs:
           run_step rustfs_compat cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture
           run_step openapi bash -c 'cargo run -q -p cloudfile -- openapi --output /tmp/openapi.json && diff -u openapi/openapi.json /tmp/openapi.json'
           run_step web bash -c 'cd web && pnpm install --frozen-lockfile && pnpm generate:api && git diff --exit-code -- src/api/schema.d.ts && pnpm typecheck && pnpm test && pnpm build'
-          echo "fail=$fail" >> "$RESULT"
           exit "$fail"
-      - name: Commit verification result
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .self-hosted/all-verify-result.txt
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: record self-hosted full verification result [skip ci]"
-            git push
-          else
-            echo "no result changes to commit"
-          fi
