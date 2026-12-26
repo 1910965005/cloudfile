@@ -8,7 +8,7 @@
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
 | 当前基线 | `main`（v0.3.0 已发布；v0.4 首批方向 A/B/D1/D2/E1 实现中：Web 批量操作、PWA、活跃会话、审计导出、trigram 搜索索引；见 [发布说明](Release-Notes.md)） |
-| 最近全量 CI | **成功**（GitHub Actions [run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)，提交 `8757d06`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验） |
+| 最近全量 CI | **成功**（GitHub Actions [run 52023635252](https://github.com/1910965005/cloudfile/actions/runs/52023635252)，提交 `e6d837e`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过） |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.3.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.3.0)（CLI-9：精简输出、`--detail`、`upload --to` 新语法、文件夹下载保留顶层目录、`stat` 版本数）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |

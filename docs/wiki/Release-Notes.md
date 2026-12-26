@@ -12,7 +12,8 @@
 - **D2 Token 与权限（首轮）**：新增平台管理员审计导出 `GET /api/v1/admin/audit/export`（JSON/CSV、时间范围/action 过滤、上限 20000），Web 活动页提供导出按钮；导出请求写 `audit.exported`。
 - **E1 PWA**：新增 `web/public/manifest.webmanifest`、`icon-192.png`/`icon-512.png`、静态壳 Service Worker `/sw.js`；生产构建注册，仅缓存静态壳与离线回退，不缓存 API/登录/设备授权/WebDAV/指标/健康检查响应。
 - **契约与测试**：OpenAPI 与 `web/src/api/schema.d.ts` 重新生成（新增 4 个路径与 `SessionDto`/`RevokeOthersResponse`/`AuditExportQuery`/`AuditExportResponse`）；新增 `crates/cloudfile/tests/session_audit_api.rs` 覆盖会话列表/撤销/撤销其他/越权 404 与审计导出权限、JSON/CSV 格式、非法 format 400。
-- **本地验证（2026-12-27）**：`cargo check --workspace`、`cargo fmt --all -- --check`、`cargo clippy -p cloudfile --all-targets -- -D warnings` 通过；`cargo test -p cloudfile --test session_audit_api` 2 passed（含迁移 `0015_search_trgm.sql`）；Web `pnpm typecheck`、`pnpm test`（53 passed）、`pnpm build` 通过，构建产物包含 `manifest.webmanifest`/`sw.js`/图标；OpenAPI 生成成功。GitHub Actions 全量验证结果待推送后补充。
+- **本地验证（2026-12-27）**：`cargo check --workspace`、`cargo fmt --all -- --check`、`cargo clippy -p cloudfile --all-targets -- -D warnings` 通过；`cargo test -p cloudfile --test session_audit_api` 2 passed（含迁移 `0015_search_trgm.sql`）；Web `pnpm typecheck`、`pnpm test`（53 passed）、`pnpm build` 通过，构建产物包含 `manifest.webmanifest`/`sw.js`/图标；OpenAPI 生成成功；开发栈重启 API 后迁移已应用，实测 `/api/v1/auth/sessions`、`/api/v1/admin/audit/export?format=csv` 与 `pg_trgm` 两个 GIN 索引正常，`/manifest.webmanifest` 与 `/sw.js` 在开发 Web 返回 200。
+- **CI 验证**：提交 `e6d837e` 通过 GitHub Actions 全量 CI（[run 52023635252](https://github.com/1910965005/cloudfile/actions/runs/52023635252)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部成功。
 
 ## 0.6 CLI 输出精简、参数统一与下载/stat 优化（2026-12-27）
 
