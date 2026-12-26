@@ -19,7 +19,7 @@
 - `ghcr.io/1910965005/cloudfile:<tag>`（api/worker/dav/preview-worker；内含 `cloudfile-cli`）
 - `ghcr.io/1910965005/cloudfile-web:<tag>`
 
-当前 `v0.2.0` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
+当前 `v0.3.0` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
 
 ```bash
 cd deploy/compose
@@ -58,7 +58,7 @@ CLOUDFILE_COOKIE_SECURE=true
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.2.0`；对应 GHCR 镜像 tag |
+| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.3.0`；对应 GHCR 镜像 tag |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER/PASSWORD/DB`、`RUSTFS_ACCESS_KEY/SECRET_KEY` | 数据库/对象存储凭据，`init-prod-env.sh` 自动生成强随机值 |
 | `CLOUDFILE_WEB_BASE_URL` | 站点 URL；HTTP 默认 `http://localhost`，HTTPS 为 `https://<domain>` |

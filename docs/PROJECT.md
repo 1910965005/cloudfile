@@ -20,7 +20,7 @@
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
 | 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建、生产 Compose 组模板校验；GitHub-hosted CI 自动执行 |
-| 发布与部署 | 已发布 [`v0.2.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.2.0)（CLI-6~8：交互式 shell、语法/错误高亮、Web 设备授权登录与 `login/logout`）；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 发布与部署 | 已发布 [`v0.3.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.3.0)（CLI-9：精简默认输出/`--detail`、统一 `upload --to` 语法、文件夹下载创建顶层目录、`stat` 版本数）；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 

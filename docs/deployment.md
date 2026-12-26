@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前发布：[`v0.2.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.2.0)；首次发布 `v0.1.0`。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前发布：[`v0.3.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.3.0)；首次发布 `v0.1.0`。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -26,18 +26,18 @@
 | `ghcr.io/1910965005/cloudfile:<tag>` | `cloudfile`、`cloudfile-dav`、`cloudfile-preview`、`cloudfile-cli` | api / worker / worker-copy / worker-scan / dav / preview-worker；容器内也可直接运行 `cloudfile cli` |
 | `ghcr.io/1910965005/cloudfile-web:<tag>` | Nginx + SPA 静态资源 + `/api`、`/dav`、`/s/*/download`、`/healthz` 反代 | web |
 
-- tag 与 release tag 一致（例如 `v0.2.0`），稳定发布同时更新 `latest`；预发布 tag（含 `-`）不会更新 `latest`。
+- tag 与 release tag 一致（例如 `v0.3.0`），稳定发布同时更新 `latest`；预发布 tag（含 `-`）不会更新 `latest`。
 - 首发仅构建 `linux/amd64`；Windows/Linux/Android CLI 二进制独立发布，不通过容器镜像分发。
 - 镜像与 CLI 均由 `.github/workflows/release.yml` 在 `v*` tag 上构建；`workflow_dispatch` 可手动构建但不推送/不创建 Release。
-- **GHCR 可见性**：首次发布的 `cloudfile` 与 `cloudfile-web` package 已设为 public（`v0.2.0`/`latest`，`linux/amd64`），可匿名 `docker pull`；若 fork 到其他账号/组织首次推送，仍需在 Package settings → Danger Zone → Change visibility 中设为 Public（公开后不可改回 private），否则目标环境需先 `docker login ghcr.io`。
+- **GHCR 可见性**：首次发布的 `cloudfile` 与 `cloudfile-web` package 已设为 public（`v0.3.0`/`latest`，`linux/amd64`），可匿名 `docker pull`；若 fork 到其他账号/组织首次推送，仍需在 Package settings → Danger Zone → Change visibility 中设为 Public（公开后不可改回 private），否则目标环境需先 `docker login ghcr.io`。
 
 发布前检查清单：
 
 1. 更新 `Cargo.toml`/各 crate 版本与 tag 一致，更新 [发布说明](wiki/Release-Notes.md)；
 2. main 分支全量 CI 通过；
-3. 打 tag 并推送：`git tag v0.2.0 && git push origin v0.2.0`；
-4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.2.0`/`latest` 镜像可拉取；
-5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.2.0`（或文档说明）。
+3. 打 tag 并推送：`git tag v0.3.0 && git push origin v0.3.0`；
+4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.3.0`/`latest` 镜像可拉取；
+5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.3.0`（或文档说明）。
 
 ## 2. 生产 Compose 组（`deploy/compose/`）
 
@@ -132,7 +132,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.2.0`；与 GHCR 镜像一致 |
+| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.3.0`；与 GHCR 镜像一致 |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 凭据；`POSTGRES_PASSWORD` 必填，脚本随机生成 |
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |

@@ -21,6 +21,7 @@
   - 文件按文件名落盘；文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级；空文件夹创建目标目录并输出明确提示（不再只显示 `0 file(s)`）；
   - `--detail` 输出文件下载明细表，`--json` 增加 `folderName`、`output`（文件夹根）、`empty` 字段。
 - **验证**：提交 `8757d06` 通过 GitHub Actions 全量 CI（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试，含 CLI 新增上传/下载/stat/输出测试）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移、Vitest、Web 构建、Compose 模板校验）全部通过。
+- **发布验证**：`v0.3.0` Release workflow 成功（[run 52009666380](https://github.com/1910965005/cloudfile/actions/runs/52009666380)）；[GitHub Release v0.3.0](https://github.com/1910965005/cloudfile/releases/tag/v0.3.0) 含三平台 CLI 归档与 `SHA256SUMS`；GHCR `cloudfile`/`cloudfile-web` 的 `v0.3.0`/`latest` 均匿名 manifest 200（`linux/amd64`）。
 
 ## 0.5 CLI 交互式 Shell、设备授权与视觉体验（2026-12-26）
 
