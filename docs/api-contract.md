@@ -56,6 +56,21 @@
   - 签发调用 `identity::create_api_token` 同一事务逻辑，写审计 `api_token.created`；approve/deny 写 `device.authorized` / `device.denied`。
 - `/api/v1/auth/me` 对 API Token 认证追加可选字段：`apiScopes`（string[] | null）与 `apiTokenExpiresAt`（RFC3339 | null），供 CLI `doctor`/过期提醒使用，不返回 token 明文或哈希。
 
+### 2.2 活跃会话管理（D1）
+
+- `GET /api/v1/auth/sessions`（浏览器 session，`require_browser_session`）：返回当前用户未撤销/未过期会话数组：`{id, authMethod, createdAt, lastSeenAt, expiresAt, current}`；`current` 标记当前会话。
+- `DELETE /api/v1/auth/sessions/{session_id}`（浏览器 session）：撤销当前用户名下指定会话，返回 `204`；不存在/不属于本人返回 `404`。
+- `POST /api/v1/auth/sessions/revoke-others`（浏览器 session）：撤销除当前会话外的全部有效会话，返回 `{revokedCount}`；不撤销当前会话。
+- 会话管理仅作用于 `user_session`，不删除 API Token；当前会话撤销后由前端继续调用 logout/清理 Cookie 或重新登录。
+
+### 2.3 审计导出（D2）
+
+- `GET /api/v1/admin/audit/export`（平台管理员，`require_platform_admin`）
+  - Query：`format=json|csv`（默认 json）、`from`/`to`（RFC3339，可选）、`action`（精确 action，可选）、`limit`（默认 1000，最大 20000）。
+  - JSON：`{exportedAt, count, events:[ActivityEventDto...]}`；CSV：`Content-Type: text/csv; charset=utf-8`，首行表头 `id,createdAt,action,actorUserId,actorName,targetType,targetId,metadata`，字段按 RFC 4180 转义。
+  - 导出范围为当前租户 `audit_log`（排除 `webhook.created`/`webhook.deleted` 的现有活动过滤规则），按时间倒序；导出请求本身写 `audit.exported` 审计（不含过滤条件中的敏感值）。
+- 认证补充：新增迁移 `0015_search_trgm.sql`（`pg_trgm` 扩展 + `lower(name)` GIN 索引）不改变搜索 API 契约，仅优化现有 `GET /api/v1/search` 名称模糊查询。
+
 ## 3. 错误模型与状态码
 
 ```json

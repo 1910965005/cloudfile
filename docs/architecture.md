@@ -908,3 +908,12 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - `GET /api/v1/files/{id}` 增加可选 `versionCount`；`stat` 默认对齐 key/value 展示基础与版本数/子项数信息，`--detail` 追加底层 ID。
 - `upload` 统一为 `upload <local...> --to <space>:<dir>`（或 `--space` + `--dest`），旧位置 space 语法移除；先校验本地路径；shell 内默认上传到当前目录；`download <target> [output-dir]` 默认 `./`，文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级，空文件夹创建目录并明确提示。
 - 详见 [CLI 架构](cli-architecture.md) 第 16 节与 [CLI 使用指南](wiki/CLI-Guide.md)。
+
+## 29. v0.4 首轮：Web 协作、搜索、账号安全与 PWA（方向 A/B/D/E）
+
+- **A Web 批量操作与审计 UI**：Web 文件页多选批量移入回收站/移动；活动页平台管理员支持审计导出（CSV/JSON）；后续迭代：虚拟滚动、IndexedDB 续传、通知中心、Webhook/文件请求管理 UI。
+- **B 搜索升级**：迁移 `0015_search_trgm.sql` 启用 `pg_trgm` 并给 `lower(file.name)`/`lower(folder.name)` 建立 GIN trigram 索引，加速现有名称模糊搜索；后续迭代：标签/收藏/最近访问、跨空间移动、去重/秒传、PDF/视频预览。
+- **D1 账号安全（首轮）**：新增活跃会话管理 API/设置页 UI：列出当前用户有效会话、撤销指定会话、撤销其他会话；TOTP/Passkey/WebAuthn 作为下一轮安全里程碑（见后续规划）。
+- **D2 Token 与权限（首轮）**：审计导出 `GET /api/v1/admin/audit/export`（平台管理员，JSON/CSV，支持时间范围与 action 过滤）；现有 Token scope/过期管理继续沿用；IP allowlist/更细粒度 scope 后续推进。
+- **E1 PWA**：新增 `web/public/manifest.webmanifest`、Service Worker 静态壳缓存与图标，注册后支持安装/离线壳；不缓存 API 敏感响应（仅静态资源与离线提示）。
+- 详细接口见 [API 契约](api-contract.md) 2.2/2.3；验证与发布记录见 [发布说明](wiki/Release-Notes.md)。
