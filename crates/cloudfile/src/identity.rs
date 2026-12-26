@@ -123,6 +123,8 @@ pub struct AuthContext {
     /// Present for API token authentication; browser sessions are not scope
     /// restricted beyond the user's normal permissions.
     pub api_scopes: Option<Vec<String>>,
+    /// Optional API token expiry for CLI doctor/expiry reminders.
+    pub api_token_expires_at: Option<DateTime<Utc>>,
 }
 
 impl AuthContext {
@@ -787,6 +789,7 @@ pub async fn authenticate_session(
         api_token_id: None,
         emergency_mode_id: row.emergency_mode_id,
         api_scopes: None,
+        api_token_expires_at: None,
     }))
 }
 
@@ -838,6 +841,22 @@ pub async fn create_api_token(
     scopes: &[String],
     expires_at: Option<DateTime<Utc>>,
 ) -> Result<IssuedApiToken, IdentityError> {
+    let mut tx = pool.begin().await?;
+    let issued = create_api_token_in_tx(&mut tx, user_id, name, scopes, expires_at).await?;
+    tx.commit().await?;
+    Ok(issued)
+}
+
+/// Issue an API token inside an existing transaction (used by the CLI device
+/// authorization exchange so approval consumption and token creation are
+/// atomic and one-time).
+pub(crate) async fn create_api_token_in_tx(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    name: &str,
+    scopes: &[String],
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<IssuedApiToken, IdentityError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 128 {
         return Err(IdentityError::Validation(
@@ -851,8 +870,7 @@ pub async fn create_api_token(
         ));
     }
 
-    let mut tx = pool.begin().await?;
-    let user = fetch_user(&mut tx, user_id).await?;
+    let user = fetch_user(conn, user_id).await?;
     if user.status != "active" {
         return Err(IdentityError::Forbidden);
     }
@@ -874,11 +892,11 @@ pub async fn create_api_token(
     .bind(&token_hash)
     .bind(&scopes)
     .bind(expires_at)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
 
     audit::record(
-        &mut tx,
+        conn,
         &AuditEntry::new("api_token.created")
             .tenant(user.tenant_id)
             .actor(user_id)
@@ -886,7 +904,6 @@ pub async fn create_api_token(
             .metadata(json!({ "name": name, "scopes": scopes, "prefix": token_prefix })),
     )
     .await?;
-    tx.commit().await?;
     Ok(IssuedApiToken {
         token,
         record: record.metadata(),
@@ -944,6 +961,7 @@ pub async fn authenticate_api_token(
         api_token_id: Some(record.id),
         emergency_mode_id: None,
         api_scopes: Some(record.scopes),
+        api_token_expires_at: record.expires_at,
     }))
 }
 

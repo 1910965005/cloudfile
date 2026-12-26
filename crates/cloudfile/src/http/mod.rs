@@ -2,6 +2,7 @@ pub mod activity;
 pub mod auth;
 pub mod copy;
 pub mod copy_job;
+pub mod device_auth;
 pub mod download;
 pub mod error;
 pub mod file_request;
@@ -56,6 +57,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::auth_me))
+        .route(
+            "/api/v1/auth/device/authorize",
+            post(device_auth::device_authorize),
+        )
+        .route("/api/v1/auth/device", get(device_auth::device_lookup))
+        .route(
+            "/api/v1/auth/device/approve",
+            post(device_auth::device_approve),
+        )
+        .route("/api/v1/auth/device/deny", post(device_auth::device_deny))
+        .route("/api/v1/auth/device/token", post(device_auth::device_token))
         .route("/api/v1/auth/oidc/{slug}/login", get(auth::oidc_login))
         .route(
             "/api/v1/auth/oidc/{slug}/callback",

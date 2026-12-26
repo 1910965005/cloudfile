@@ -1,6 +1,6 @@
 # cloudfile-cli 使用指南
 
-> 状态：独立 CLI **`cloudfile-cli`**（`crates/cloudfile-cli`）已从服务端剥离；`cloudfile cli ...` 会自动查找并转交 `cloudfile-cli`。本页对应 CLI-1 ~ CLI-5 首期实现，完整架构/接口/同步状态格式见 [cloudfile-cli 架构与接口规范](../cli-architecture.md)。
+> 状态：独立 CLI **`cloudfile-cli`**（`crates/cloudfile-cli`）已从服务端剥离；`cloudfile cli ...` 会自动查找并转交 `cloudfile-cli`。本页覆盖 CLI-1 ~ CLI-8（含交互式 shell、设备授权登录、语法/错误高亮与体验优化），完整架构/接口/同步状态格式见 [cloudfile-cli 架构与接口规范](../cli-architecture.md)。
 
 `cloudfile-cli` 是 cloudfile 的官方自动化/脚本客户端，也是未来桌面端/移动端同步与传输引擎的前身。它只通过公开 REST API 与 API Token 工作，不直连 PostgreSQL/对象存储。
 
@@ -101,6 +101,44 @@ cloudfile-cli config remove work
 ```
 
 > Token 安全：`config get/list` 不返回明文 Token；`--json` 输出同样脱敏；`--verbose` 不打印 Authorization。
+
+### 2.3 浏览器授权登录（Device Flow，CLI-8）
+
+推荐使用浏览器设备授权登录，不需要手工复制 API Token：
+
+```bash
+cloudfile-cli login --api-url https://cloudfile.example.com
+```
+
+流程：
+
+1. CLI 调用 `POST /api/v1/auth/device/authorize`，得到 `userCode`（如 `ABCD-EFGH`）和 `verificationUriComplete`；
+2. CLI 自动打开浏览器（失败或 `--no-browser` 时打印链接与授权码）；
+3. 浏览器登录后进入 `/device` 页面，核对设备名与权限（默认 `spaces:read`、`spaces:write`），点击批准或拒绝；
+4. CLI 轮询 `POST /api/v1/auth/device/token`，批准后一次性获取 API Token；
+5. CLI 调用 `/api/v1/auth/me` 验证后写入当前 profile（配置权限 `0600`）。
+
+设备 Token 默认有效期 **30 天**，名称默认为 `cloudfile-cli (<hostname>)`；可用 `--client-name` 覆盖显示名。浏览器登录不可用时仍可使用：
+
+```bash
+# 直接使用 Token（不在 stdout 输出 token）
+cloudfile-cli login --api-url https://cloudfile.example.com --token "$TOKEN"
+
+# 从 stdin 读取 Token（推荐用于 CI）
+printf '%s' "$TOKEN" | cloudfile-cli login --api-url https://cloudfile.example.com --token-stdin
+
+# 指定 profile；--make-default 将其设为默认
+cloudfile-cli login --api-url https://cloudfile.example.com --profile work --make-default
+```
+
+`login` 失败不会覆盖已有 profile；配置文件仍为 `0600` JSON；keyring 暂不在本期实现。退出登录：
+
+```bash
+cloudfile-cli logout
+cloudfile-cli --profile work logout
+```
+
+只清除 profile 的 token，保留 `apiUrl` 等配置。`doctor --json` 的 `checks` 与 `warnings` 会显示 API Token 过期信息（7 天内或已过期提醒）。
 
 ## 3. 全局选项与脚本约定
 
@@ -311,6 +349,65 @@ cloudfile-cli sync changes <space> --cursor "<cursor>" [--limit N]
 - `--dry-run` 输出将执行的创建目录/上传/跳过/冲突/删除计划，不修改本地状态或远端；
 - 状态文件写回为原子替换，不保存 Token/密码/文件内容。
 
+## 5.9 交互式 Shell（CLI-6 / CLI-7）
+
+```bash
+cloudfile-cli shell
+cloudfile-cli --profile work shell
+cloudfile-cli shell --no-color --no-highlight --no-history
+```
+
+启动前提：
+
+- 必须在 TTY 中运行；非 TTY 会报用法错误，脚本请继续使用普通子命令；
+- 需要已有可用 profile/token（先执行 `login` 或 `config set`）。
+
+提示符：
+
+```text
+<displayName>@<space>:<path> $
+<displayName>@<profile>/<space>:<path> $   # 非默认 profile
+```
+
+内置命令：
+
+| 命令 | 说明 |
+| --- | --- |
+| `cd [path|-]` | 切换当前空间内的远程目录；支持 `..`、`/`、`-` 与 `space:/path` |
+| `pwd` | 打印当前 `space:/path` |
+| `use <space>` | 切换当前空间并回到根目录 |
+| `profile [name]` | 显示/切换 profile（重新加载用户与空间） |
+| `ll [--json] [path]` | 显式表格列目录（默认 `ls` 仍与非 shell 输出一致） |
+| `history [clear]` | 查看或清空历史 |
+| `clear` | 清屏 |
+| `help [command]` | 内置/子命令帮助 |
+| `exit` / `quit` / Ctrl-D | 退出 |
+
+普通 cloudfile 命令全部可用，远程路径相对当前目录解析：
+
+```text
+cd docs
+ls
+mkdir demo
+upload ./local.txt --dest demo
+download demo/readme.md ./readme.md
+rename demo/readme.md new.md
+move demo/new.md ../
+share create file demo/new.md --password secret
+```
+
+显式跨空间仍可写 `other:/path` 或 `space:/path`。`upload` 的本地路径保持本地文件系统语义，`download` 的本地输出路径不变。
+
+体验特性：
+
+- **输出一致**：默认结果输出与非 shell 完全一致（TSV / `--json` JSON / 文本），不做 shell 自动表格化、不对结果 stdout 加颜色；`ll` 是显式表格命令；
+- **语法高亮**：shell 输入行命令/子命令、参数、字符串、路径、数字/UUID 与未闭合引号实时着色；`--no-highlight`/`--no-color`/`NO_COLOR` 生效；
+- **错误高亮**：TTY 下 stderr 输出 `error[CODE]: ...` + `help:` 提示（401→login、scope→重新登录、404→目标、409→冲突、网络→doctor）；非 TTY 保持纯文本；
+- **补全**：命令/子命令、flag、枚举值、profile 名、space 名；**不做**远程/本地文件与目录路径补全、不做 Tab 网络请求；
+- **历史**：配置目录 `history`（`0600`），去重、忽略前导空格、最多 2000 条、Ctrl-R 搜索；包含 `--token`、`--token-stdin`、`--password` 等敏感参数的命令不落盘；
+- **中断**：输入态 Ctrl-C 清空当前行；执行态 Ctrl-C 取消当前命令并返回提示符；Ctrl-D 空行退出；
+- 第一版不支持管道 `|`、重定向 `>`、本地命令执行 `!cmd`；也不支持 shell 启动配置/alias。
+
 ## 6. 脚本示例
 
 ```bash
@@ -333,10 +430,12 @@ echo "$CI_CLOUDFILE_TOKEN" | cloudfile-cli --token-stdin --json whoami
 
 ## 7. 当前边界（未实现/后续）
 
+- shell 第一版不支持管道 `|`、重定向 `>`、`!cmd` 本地命令、shell rc/alias、主题系统；
+- 不做 loopback PKCE 浏览器回调登录（当前只做 Device Flow）；token 暂存 `0600` 配置文件，keyring 后续；
+- 补全不做远程/本地文件与目录路径补全，不做 Tab 网络请求/目录缓存；
+- 默认结果输出保持与普通 CLI 一致，shell `ll` 才是显式表格；
 - 不做后台守护进程/文件系统挂载（FUSE/WinFsp）；`sync watch` 为轮询模式（无 inotify/SSE 长连接）；
 - 不做双向冲突文本合并；`sync --delete` 仅处理状态文件跟踪的路径，需显式开启；
-- 不支持 OIDC 设备登录/浏览器授权获取 Token（使用 Web 创建 API Token）；
-- Android 首发以 Termux 原生构建与 NDK 交叉编译说明为主，不提供 GUI/Play 商店应用；
-- 尚未提供独立多平台 release 安装包自动发布流水线（构建命令已支持三平台）。
+- Android 首发以 Termux 原生构建与 NDK 交叉编译说明为主，不提供 GUI/Play 商店应用。
 
 更多架构/接口/同步状态格式/测试策略见 [cloudfile-cli 架构与接口规范](../cli-architecture.md)。

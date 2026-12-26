@@ -10,6 +10,10 @@ use crate::http::{
     },
     copy::CopyFileRequest,
     copy_job::{CopyJobDto, CreateFolderCopyRequest},
+    device_auth::{
+        DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceDecisionRequest,
+        DeviceDecisionResponse, DeviceLookupResponse, DeviceTokenRequest, DeviceTokenResponse,
+    },
     download::{DownloadRequest, DownloadTicketDto},
     error::{ErrorDetail, ErrorResponse},
     file_request::{
@@ -88,6 +92,11 @@ use crate::http::{
         crate::http::auth::local_admin_login,
         crate::http::auth::logout,
         crate::http::auth::auth_me,
+        crate::http::device_auth::device_authorize,
+        crate::http::device_auth::device_lookup,
+        crate::http::device_auth::device_approve,
+        crate::http::device_auth::device_deny,
+        crate::http::device_auth::device_token,
         crate::http::auth::oidc_login,
         crate::http::auth::oidc_callback,
         crate::http::auth::create_api_token,
@@ -280,6 +289,13 @@ use crate::http::{
         OutgoingShareDto,
         PublicLinkItemDto,
         NodeGrantDto,
+        DeviceAuthorizeRequest,
+        DeviceAuthorizeResponse,
+        DeviceDecisionRequest,
+        DeviceDecisionResponse,
+        DeviceLookupResponse,
+        DeviceTokenRequest,
+        DeviceTokenResponse,
     ))
 )]
 pub struct ApiDoc;

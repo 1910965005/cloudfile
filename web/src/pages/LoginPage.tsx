@@ -28,7 +28,11 @@ export function LoginPage() {
     onSuccess: (me) => {
       queryClient.setQueryData(["auth-me"], me);
       setPassword("");
-      void navigate({ to: nextPath, replace: true });
+      if (nextPath.includes("?")) {
+        window.location.assign(nextPath);
+      } else {
+        void navigate({ to: nextPath, replace: true });
+      }
     },
   });
 

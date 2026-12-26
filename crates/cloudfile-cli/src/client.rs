@@ -123,6 +123,25 @@ impl ApiClient {
         })
     }
 
+    /// Create an unauthenticated client for public device-flow endpoints.
+    pub fn new_public(
+        base_url: &str,
+        timeout: Duration,
+        retries: u32,
+        verbose: bool,
+    ) -> CliResult<Self> {
+        Self::new(base_url, "", timeout, retries, verbose)
+    }
+
+    /// POST JSON without an Authorization header and without automatic
+    /// retries (device polling needs to observe pending/slow_down responses).
+    pub async fn post_public_json(&self, path: &str, body: &Value) -> CliResult<ApiResponse> {
+        let body_bytes = Bytes::from(serde_json::to_vec(body)?);
+        let headers = vec![("Content-Type".to_owned(), "application/json".to_owned())];
+        self.request(Method::POST, path, &headers, Some(body_bytes), false, false)
+            .await
+    }
+
     pub fn base_url(&self) -> &str {
         &self.base_url
     }

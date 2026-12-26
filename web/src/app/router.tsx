@@ -14,6 +14,7 @@ import { RefreshCw } from "lucide-react";
 import { fetchAuthMe } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
 import { ActivityPage } from "../pages/ActivityPage";
+import { DeviceAuthorizationPage } from "../pages/DeviceAuthorizationPage";
 import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
@@ -125,6 +126,15 @@ function PublicShareRoutePage() {
   const { token } = useParams({ from: "/s/$token" });
   return <PublicSharePage token={token} />;
 }
+
+const deviceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "device",
+  validateSearch: (search: Record<string, unknown>): { user_code?: string } => ({
+    user_code: typeof search.user_code === "string" ? search.user_code : undefined,
+  }),
+  component: DeviceAuthorizationPage,
+});
 
 const publicShareRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -251,6 +261,7 @@ const adminEmergencyRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
+  deviceRoute,
   publicShareRoute,
   publicFileRequestRoute,
   appLayoutRoute.addChildren([

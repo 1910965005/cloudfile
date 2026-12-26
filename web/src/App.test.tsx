@@ -331,6 +331,7 @@ function mockApi(options: ApiOptions = {}) {
     ) as NonNullable<ApiOptions["spaceMembers"]>,
   };
   const readiness = options.readiness ?? readyHealth;
+  let deviceStatus: "pending" | "approved" | "denied" = "pending";
 
   vi.stubGlobal(
     "fetch",
@@ -376,6 +377,31 @@ function mockApi(options: ApiOptions = {}) {
           sessionId: "019b0000-0000-7000-8000-000000000030",
           emergencyModeId: null,
         });
+      }
+      if (path === "/api/v1/auth/device" && request.method === "GET" && state.loggedIn) {
+        const code = url.searchParams.get("user_code") ?? "";
+        if (code !== "ABCD-EFGH") {
+          return jsonResponse(
+            { error: { code: "device_request_not_found", message: "设备授权请求不存在" } },
+            404,
+          );
+        }
+        return jsonResponse({
+          userCode: "ABCD-EFGH",
+          clientName: "cloudfile-cli (test-host)",
+          scopes: ["spaces:read", "spaces:write"],
+          status: deviceStatus,
+          expiresAt: "2027-01-01T00:10:00Z",
+          decidedAt: deviceStatus === "pending" ? null : now,
+        });
+      }
+      if (path === "/api/v1/auth/device/approve" && request.method === "POST" && state.loggedIn) {
+        deviceStatus = "approved";
+        return jsonResponse({ status: "approved" });
+      }
+      if (path === "/api/v1/auth/device/deny" && request.method === "POST" && state.loggedIn) {
+        deviceStatus = "denied";
+        return jsonResponse({ status: "denied" });
       }
       if (path === "/api/v1/auth/logout" && request.method === "POST") {
         state.loggedIn = false;
@@ -2394,6 +2420,27 @@ describe("App shell and routes", () => {
     expect(await screen.findByText("文本")).toBeInTheDocument();
     expect(screen.getByText("文件 ID")).toBeInTheDocument();
     expect(screen.getAllByText("/").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("approves a CLI device authorization request from the web page", async () => {
+    mockApi();
+    renderAppAt("/device?user_code=ABCD-EFGH");
+
+    expect(await screen.findByText("cloudfile-cli (test-host)")).toBeInTheDocument();
+    expect(screen.getByText("spaces:read")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "批准登录" }));
+    expect(
+      await screen.findByText("已批准，请返回终端查看登录结果。"),
+    ).toBeInTheDocument();
+  });
+
+  it("redirects anonymous device authorization requests to login with next", async () => {
+    mockApi({ user: null });
+    renderAppAt("/device?user_code=ABCD-EFGH");
+
+    await waitFor(() => expect(window.location.pathname).toBe("/login"));
+    expect(window.location.search).toContain("next=");
+    expect(decodeURIComponent(window.location.search)).toContain("/device?user_code=ABCD-EFGH");
   });
 
   it("shows quota percentage above 100% when usage exceeds the limit", async () => {

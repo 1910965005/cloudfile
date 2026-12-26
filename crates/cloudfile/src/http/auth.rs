@@ -75,6 +75,12 @@ pub struct AuthMeResponse {
     pub method: String,
     pub session_id: Option<Uuid>,
     pub emergency_mode_id: Option<Uuid>,
+    /// Scopes of the presented API token (omitted for browser sessions).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_scopes: Option<Vec<String>>,
+    /// Expiry of the presented API token, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_token_expires_at: Option<DateTime<Utc>>,
 }
 
 impl AuthMeResponse {
@@ -84,6 +90,8 @@ impl AuthMeResponse {
             method: context.method.as_str().to_owned(),
             session_id: context.session_id,
             emergency_mode_id: context.emergency_mode_id,
+            api_scopes: context.api_scopes.clone(),
+            api_token_expires_at: context.api_token_expires_at,
         }
     }
 }
@@ -381,6 +389,8 @@ pub async fn oidc_callback(
         method: "oidc".to_owned(),
         session_id: Some(result.session.session.id),
         emergency_mode_id: None,
+        api_scopes: None,
+        api_token_expires_at: None,
     };
     let mut response = (StatusCode::SEE_OTHER, Json(body)).into_response();
     let location = HeaderValue::from_str(&result.redirect_to)

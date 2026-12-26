@@ -192,6 +192,32 @@ impl ConfigFile {
     }
 }
 
+/// Return a warning when `/api/v1/auth/me` reports an API token that expires
+/// within seven days (or already expired). Browser sessions have no expiry.
+pub fn token_expiry_warning(auth_me: &Value) -> Option<String> {
+    let raw = auth_me.get("apiTokenExpiresAt").and_then(Value::as_str)?;
+    let expires_at = chrono::DateTime::parse_from_rfc3339(raw)
+        .ok()?
+        .with_timezone(&chrono::Utc);
+    let remaining = expires_at - chrono::Utc::now();
+    if remaining.num_seconds() <= 0 {
+        return Some("API token has expired; run `cloudfile-cli login` again".to_owned());
+    }
+    if remaining <= chrono::Duration::days(7) {
+        let days = remaining.num_days();
+        let hours = remaining.num_hours().max(0);
+        let when = if days > 0 {
+            format!("{days} day(s)")
+        } else {
+            format!("{hours} hour(s)")
+        };
+        return Some(format!(
+            "API token expires in {when} (at {raw}); run `cloudfile-cli login` to renew"
+        ));
+    }
+    None
+}
+
 pub fn mask_token(token: &str) -> String {
     let chars: Vec<char> = token.chars().collect();
     if chars.len() <= 8 {
@@ -352,6 +378,31 @@ pub fn read_token_from_stdin() -> CliResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_expiry_warning_distinguishes_soon_and_far_future() {
+        let soon = chrono::Utc::now() + chrono::Duration::days(3);
+        let far = chrono::Utc::now() + chrono::Duration::days(30);
+        let warning = token_expiry_warning(&json!({
+            "apiTokenExpiresAt": soon.to_rfc3339()
+        }))
+        .expect("near expiry warns");
+        assert!(warning.contains("expires in"));
+        assert!(
+            token_expiry_warning(&json!({
+                "apiTokenExpiresAt": far.to_rfc3339()
+            }))
+            .is_none()
+        );
+        assert!(
+            token_expiry_warning(&json!({
+                "apiTokenExpiresAt": "2020-01-01T00:00:00Z"
+            }))
+            .expect("expired warns")
+            .contains("expired")
+        );
+        assert!(token_expiry_warning(&json!({"method": "local_admin"})).is_none());
+    }
 
     #[test]
     fn masks_tokens_without_exposing_plaintext() {

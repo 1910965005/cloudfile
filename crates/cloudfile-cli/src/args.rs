@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::color::ColorChoice;
 use uuid::Uuid;
 
 #[derive(Debug, Parser)]
@@ -62,6 +64,28 @@ pub struct GlobalOpts {
     /// Maximum retries for transient failures (default 3).
     #[arg(long, global = true)]
     pub retries: Option<u32>,
+    /// Colorize interactive errors/prompts (auto, always, never).
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "auto",
+        env = "CLOUDFILE_COLOR"
+    )]
+    pub color: ColorChoice,
+    /// Disable colored output (same as --color never).
+    #[arg(long, global = true)]
+    pub no_color: bool,
+}
+
+impl GlobalOpts {
+    pub fn effective_color(&self) -> ColorChoice {
+        if self.no_color {
+            ColorChoice::Never
+        } else {
+            self.color
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -145,6 +169,29 @@ pub enum Command {
         #[arg(value_enum)]
         shell: CompletionShell,
     },
+    /// Interactive cloudfile shell.
+    Shell {
+        /// Disable syntax highlighting for shell input.
+        #[arg(long)]
+        no_highlight: bool,
+        /// Disable persistent command history.
+        #[arg(long)]
+        no_history: bool,
+    },
+    /// Log in with a browser device flow or an API token.
+    Login {
+        /// Device name shown on the browser authorization page.
+        #[arg(long)]
+        client_name: Option<String>,
+        /// Print the authorization URL instead of opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+        /// Make this profile the default after a successful login.
+        #[arg(long)]
+        make_default: bool,
+    },
+    /// Remove the stored API token from the current profile.
+    Logout,
     /// List a space root or a directory path/folder.
     Ls {
         space: String,

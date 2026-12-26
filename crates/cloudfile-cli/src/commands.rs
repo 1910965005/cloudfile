@@ -50,6 +50,37 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
             print_completion(shell);
             return Ok(());
         }
+        Command::Login {
+            client_name,
+            no_browser,
+            make_default,
+        } => {
+            return crate::login::handle_login(
+                &global,
+                &output,
+                stdin_token.as_deref(),
+                client_name.as_deref(),
+                no_browser,
+                make_default,
+            )
+            .await;
+        }
+        Command::Logout => {
+            return crate::login::handle_logout(&global, &output).await;
+        }
+        Command::Shell {
+            no_highlight,
+            no_history,
+        } => {
+            return Box::pin(crate::shell::run_shell(
+                global,
+                output,
+                stdin_token.as_deref(),
+                no_highlight,
+                no_history,
+            ))
+            .await;
+        }
         _ => {}
     }
 
@@ -79,7 +110,11 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
     ));
 
     match command {
-        Command::Config { .. } | Command::Completion { .. } => unreachable!(),
+        Command::Config { .. }
+        | Command::Completion { .. }
+        | Command::Login { .. }
+        | Command::Logout
+        | Command::Shell { .. } => unreachable!(),
         Command::Whoami => cmd_whoami(&client, &output).await,
         Command::Doctor => cmd_doctor(&client, &output).await,
         Command::Spaces => cmd_spaces(&client, &output).await,
@@ -615,6 +650,7 @@ async fn cmd_whoami(client: &ApiClient, output: &Output) -> CliResult<()> {
 
 async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
     let mut checks = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     let mut first_error: Option<CliError> = None;
     let endpoints: [(&str, &str); 5] = [
         ("system-info", "/api/v1/system/info"),
@@ -640,14 +676,21 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
                             .unwrap_or("?")
                     ),
                     "auth-me" => {
+                        if let Some(warning) = crate::config::token_expiry_warning(&value) {
+                            warnings.push(warning);
+                        }
                         let user = value.get("user").unwrap_or(&Value::Null);
-                        format!(
+                        let base = format!(
                             "{} ({})",
                             user.get("displayName")
                                 .and_then(Value::as_str)
                                 .unwrap_or("-"),
                             value.get("method").and_then(Value::as_str).unwrap_or("-")
-                        )
+                        );
+                        match value.get("apiTokenExpiresAt").and_then(Value::as_str) {
+                            Some(expires_at) => format!("{base}, token expires {expires_at}"),
+                            None => base,
+                        }
                     }
                     "spaces" => format!("{} space(s)", value.as_array().map(Vec::len).unwrap_or(0)),
                     "capabilities" => "ok".to_owned(),
@@ -673,6 +716,7 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
     let result = json!({
         "ok": first_error.is_none(),
         "checks": checks,
+        "warnings": warnings,
     });
     if output.json {
         output.print_json(&result);
@@ -687,6 +731,9 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
                 },
                 check["detail"].as_str().unwrap_or_default().to_owned(),
             ]);
+        }
+        for warning in &warnings {
+            output.note(format!("warning: {warning}"));
         }
     }
     if let Some(error) = first_error {

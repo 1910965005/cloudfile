@@ -664,6 +664,11 @@ code {
   color: var(--danger);
 }
 
+.notice.success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
 .oidc-list,
 .login-form {
   display: grid;
@@ -3480,4 +3485,81 @@ code {
   .share-grant-actions {
     flex-wrap: wrap;
   }
+}
+
+/* CLI device authorization page */
+.device-account-line {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.device-account-line strong {
+  color: var(--text-primary);
+}
+
+.device-request-card {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.device-request-meta {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.device-request-meta > div {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.device-request-meta dt {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.device-request-meta dd {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.device-scope-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.device-scope-list code {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.device-action-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.device-action-row .button {
+  flex: 1;
+  justify-content: center;
+}
+
+.device-footnote {
+  max-width: 420px;
+  margin: 14px auto 0;
+  padding: 0 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
 }

@@ -46,7 +46,7 @@
 - `GET /api/v1/auth/device?user_code=ABCD-EFGH`（浏览器 session，`require_browser_session`）
   - 响应 `200`：`{ "userCode", "clientName", "scopes", "status": "pending|approved|denied|expired|consumed", "expiresAt", "decidedAt" }`；不存在/已清理返回 `404 device_request_not_found`。
 - `POST /api/v1/auth/device/approve`（浏览器 session + Origin 校验）
-  - 请求：`{ "userCode": "ABCD-EFGH" }`；仅 pending 且未过期可批准，绑定当前登录用户；响应 `{ "status": "approved" }`。
+  - 请求：`{ "userCode": "ABCD-EFGH" }`；仅 pending 且未过期可批准，绑定当前登录用户；响应 `{ "status": "approved" }`；已过期返回 `400 expired_token`，已决策返回 `409 conflict`。
 - `POST /api/v1/auth/device/deny`（浏览器 session + Origin 校验）
   - 请求：`{ "userCode": "ABCD-EFGH" }`；响应 `{ "status": "denied" }`。
 - `POST /api/v1/auth/device/token`（公开，限流）

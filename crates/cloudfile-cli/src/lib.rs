@@ -6,10 +6,13 @@
 
 pub mod args;
 pub mod client;
+pub mod color;
 pub mod commands;
 pub mod config;
 pub mod error;
+pub mod login;
 pub mod output;
+pub mod shell;
 pub mod sync;
 pub mod target;
 pub mod transfer;

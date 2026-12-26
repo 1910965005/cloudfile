@@ -101,3 +101,37 @@ export async function revokeApiToken(tokenId: string): Promise<void> {
     throw new Error(errorMessage(error, response.status, "撤销 API Token 失败"));
   }
 }
+
+export type DeviceLookupResponse = components["schemas"]["DeviceLookupResponse"];
+
+export async function lookupDeviceAuthorization(
+  userCode: string,
+): Promise<DeviceLookupResponse> {
+  const { data, error, response } = await api.GET("/api/v1/auth/device", {
+    params: { query: { user_code: userCode } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "读取设备授权请求失败"));
+  }
+  return data;
+}
+
+export async function approveDeviceAuthorization(userCode: string): Promise<string> {
+  const { data, error, response } = await api.POST("/api/v1/auth/device/approve", {
+    body: { userCode },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "批准设备登录失败"));
+  }
+  return data.status;
+}
+
+export async function denyDeviceAuthorization(userCode: string): Promise<string> {
+  const { data, error, response } = await api.POST("/api/v1/auth/device/deny", {
+    body: { userCode },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "拒绝设备登录失败"));
+  }
+  return data.status;
+}
