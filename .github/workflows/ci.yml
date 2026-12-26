@@ -74,7 +74,19 @@ jobs:
           echo "RustFS did not become healthy" >&2
           exit 1
       - name: Unit and database tests
-        run: cargo test --workspace --all-targets
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! cargo test --workspace --all-targets > /tmp/rust-tests.log 2>&1; then
+            grep -E '^test .* FAILED|^---- .* stdout|panicked at|^test result: FAILED|^failures:' /tmp/rust-tests.log | head -80 | while IFS= read -r line; do
+              escaped="${line//'%'/'%25'}"
+              escaped="${escaped//$'\n'/'%0A'}"
+              escaped="${escaped//$'\r'/'%0D'}"
+              echo "::error title=Rust test failure::${escaped}"
+            done
+            tail -200 /tmp/rust-tests.log
+            exit 1
+          fi
       - name: RustFS compatibility suite
         run: cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture
 
