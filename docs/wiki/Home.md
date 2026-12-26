@@ -8,7 +8,7 @@
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
 | 当前基线 | `main` / `9e60cd5`（v0.9 文档与实现基线；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 cloudfile-cli CLI-1~5 首期已实现，见 [发布说明](Release-Notes.md)） |
-| 最近全量 CI | **成功**（GitHub Actions [run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试） |
+| 最近全量 CI | **成功**（GitHub Actions [run 51902453812](https://github.com/1910965005/cloudfile/actions/runs/51902453812)，提交 `0e9669b`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验） |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
