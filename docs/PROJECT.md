@@ -4,7 +4,7 @@
 
 - **当前架构基线**：v0.9（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
 - **最新代码提交**：`9e60cd5`（`feat: split standalone cloudfile-cli with CLI-1~5 and sync engine`）
-- **最近全量 CI**：GitHub Actions **成功**（[run 51902453812](https://github.com/1910965005/cloudfile/actions/runs/51902453812)，提交 `0e9669b`；Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验）
+- **最近全量 CI**：GitHub Actions **成功**（[run 51911782054](https://github.com/1910965005/cloudfile/actions/runs/51911782054)，提交 `404e83c`；Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
 ## 当前已实现能力（首期/可运行基线）
