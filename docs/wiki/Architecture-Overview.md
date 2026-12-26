@@ -2,7 +2,7 @@
 
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计 v0.9](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
-> 当前基线：架构 v0.9.1；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 `cloudfile-cli`（CLI-1~CLI-8，含交互式 shell、设备授权登录与视觉体验）已实现。最近全量 CI：提交 `af44915` 的 GitHub Actions `Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部通过（[run 51935292448](https://github.com/1910965005/cloudfile/actions/runs/51935292448)）。
+> 当前基线：架构 v0.9.1；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 `cloudfile-cli`（CLI-1~CLI-8，含交互式 shell、设备授权登录与视觉体验）已实现。最近全量 CI：提交 `8757d06` 的 GitHub Actions `Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部通过（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）。
 
 ## 1. 设计原则
 

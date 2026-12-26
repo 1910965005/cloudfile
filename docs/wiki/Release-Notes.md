@@ -2,7 +2,7 @@
 
 当前版本：`0.3.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `af44915` 已通过 GitHub Actions 全量测试（[run 51935292448](https://github.com/1910965005/cloudfile/actions/runs/51935292448)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+> **全量 CI 状态**：提交 `8757d06` 已通过 GitHub Actions 全量测试（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
 
 ## 0.6 CLI 输出精简、参数统一与下载/stat 优化（2026-12-27）
 
@@ -20,7 +20,7 @@
   - `download <target> [output-dir]`，输出目录默认 `./`；
   - 文件按文件名落盘；文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级；空文件夹创建目标目录并输出明确提示（不再只显示 `0 file(s)`）；
   - `--detail` 输出文件下载明细表，`--json` 增加 `folderName`、`output`（文件夹根）、`empty` 字段。
-- **验证**：待全量 CI 完成后补充结果。
+- **验证**：提交 `8757d06` 通过 GitHub Actions 全量 CI（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试，含 CLI 新增上传/下载/stat/输出测试）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移、Vitest、Web 构建、Compose 模板校验）全部通过。
 
 ## 0.5 CLI 交互式 Shell、设备授权与视觉体验（2026-12-26）
 
