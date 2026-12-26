@@ -9,6 +9,7 @@
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
 | 当前基线 | `main` / `9e60cd5`（v0.9 文档与实现基线；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 cloudfile-cli CLI-1~5 首期已实现，见 [发布说明](Release-Notes.md)） |
 | 最近全量 CI | **成功**（GitHub Actions [run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -26,7 +27,7 @@
 | [cloudfile-cli 使用指南](CLI-Guide.md) | 用户/集成 | 独立 CLI 安装/配置/Token、路径、目录/文件、proxy/direct/续传传输、回收站/版本/分享、搜索/活动/文件请求、本地同步、退出码 |
 | [WebDAV 连接指南](WebDAV-Guide.md) | 用户/客户端/运维 | WebDAV 端点、API Token 密码、Windows/macOS/rclone/Office 配置、`/settings/webdav` 引导 |
 | [管理员手册](Admin-Guide.md) | 平台管理员 | 运维总览、配额管理、应急模式、API Token、Webhook、共享与审计 |
-| [部署指南](Deployment-Guide.md) | 运维/部署人员 | 开发环境、生产 Compose、TLS 反代、直传模式、升级回滚 |
+| [部署指南](Deployment-Guide.md) | 运维/部署人员 | 生产 Compose 组、GHCR 镜像、HTTP/Caddy HTTPS overlay、初始化脚本、TLS 反代、直传模式、升级回滚 |
 | [运维 Runbook](Operations-Runbook.md) | 运维/值班 | 健康检查、指标告警、日志与请求 ID、队列/Worker/回收站/预览/分享故障处理与备份恢复 |
 | [开发指南](Development-Guide.md) | 开发者 | 代码结构、容器内开发、迁移、测试门禁、契约生成、扩展方式 |
 | [API 指南](API-Guide.md) | 集成开发者 | 认证、错误格式、接口分组、curl 示例、异步任务、公开分享与同步 |

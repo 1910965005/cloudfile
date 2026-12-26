@@ -1,14 +1,31 @@
+# cloudfile production base template.
+#
+# The base stack is INTERNAL ONLY: no service publishes a host port. Edge
+# exposure is added with an overlay:
+#   - HTTP (default):  -f compose.yaml -f compose.http.yaml
+#   - HTTPS (Caddy):   -f compose.yaml -f compose.caddy.yaml
+#   - source build:    add -f compose.build.yaml
+#
+# All images are published to GHCR for linux/amd64 using the same vX.Y.Z tag
+# as the CLI release. Override CLOUDFILE_IMAGE_REPO for a mirror or registry.
+
 name: cloudfile-prod
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-rust-env: &rust-env
-  DATABASE_URL: postgres://${POSTGRES_USER:-cloudfile}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cloudfile}?sslmode=disable
+  DATABASE_URL: postgres://${POSTGRES_USER:-cloudfile}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-cloudfile}?sslmode=disable
   CLOUDFILE_S3_ENDPOINT: http://rustfs:9000
   CLOUDFILE_S3_REGION: ${CLOUDFILE_S3_REGION:-us-east-1}
   CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:-cloudfile}
-  CLOUDFILE_S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
-  CLOUDFILE_S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
+  CLOUDFILE_S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+  CLOUDFILE_S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
   CLOUDFILE_S3_FORCE_PATH_STYLE: "true"
-  CLOUDFILE_S3_PUBLIC_ENDPOINT: ${CLOUDFILE_S3_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
+  CLOUDFILE_S3_PUBLIC_ENDPOINT: ${CLOUDFILE_S3_PUBLIC_ENDPOINT:-http://rustfs:9000}
   AWS_EC2_METADATA_DISABLED: "true"
   CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME: ${CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME:-}
   CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD: ${CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD:-}
@@ -19,8 +36,8 @@ x-rust-env: &rust-env
   CLOUDFILE_OIDC_CLIENT_ID: ${CLOUDFILE_OIDC_CLIENT_ID:-}
   CLOUDFILE_OIDC_CLIENT_SECRET: ${CLOUDFILE_OIDC_CLIENT_SECRET:-}
   CLOUDFILE_OIDC_REDIRECT_URI: ${CLOUDFILE_OIDC_REDIRECT_URI:-}
-  CLOUDFILE_WEB_BASE_URL: ${CLOUDFILE_WEB_BASE_URL:?set CLOUDFILE_WEB_BASE_URL}
-  CLOUDFILE_COOKIE_SECURE: ${CLOUDFILE_COOKIE_SECURE:-true}
+  CLOUDFILE_WEB_BASE_URL: ${CLOUDFILE_WEB_BASE_URL:-http://localhost}
+  CLOUDFILE_COOKIE_SECURE: ${CLOUDFILE_COOKIE_SECURE:-false}
   CLOUDFILE_LOG_FORMAT: ${CLOUDFILE_LOG_FORMAT:-json}
   CLOUDFILE_RATE_LIMIT_ENABLED: ${CLOUDFILE_RATE_LIMIT_ENABLED:-true}
   CLOUDFILE_RATE_LIMIT_PER_MINUTE: ${CLOUDFILE_RATE_LIMIT_PER_MINUTE:-1200}
@@ -35,19 +52,26 @@ x-rust-env: &rust-env
   CLOUDFILE_COPY_MAX_FILES: ${CLOUDFILE_COPY_MAX_FILES:-100000}
   CLOUDFILE_TASK_RETENTION_DAYS: ${CLOUDFILE_TASK_RETENTION_DAYS:-7}
   CLOUDFILE_MAX_CONCURRENT_REQUESTS: ${CLOUDFILE_MAX_CONCURRENT_REQUESTS:-256}
-  CLOUDFILE_UPLOAD_DIRECT_ENABLED: ${CLOUDFILE_UPLOAD_DIRECT_ENABLED:-true}
+  CLOUDFILE_UPLOAD_DIRECT_ENABLED: ${CLOUDFILE_UPLOAD_DIRECT_ENABLED:-false}
   CLOUDFILE_PREVIEW_PACK_MIN_ASSETS: ${CLOUDFILE_PREVIEW_PACK_MIN_ASSETS:-32}
   CLOUDFILE_PREVIEW_PACK_MAX_ASSETS: ${CLOUDFILE_PREVIEW_PACK_MAX_ASSETS:-256}
   CLOUDFILE_PREVIEW_PACK_MAX_BYTES: ${CLOUDFILE_PREVIEW_PACK_MAX_BYTES:-67108864}
   CLOUDFILE_PREVIEW_CACHE_MAX_BYTES: ${CLOUDFILE_PREVIEW_CACHE_MAX_BYTES:-16777216}
 
+x-cloudfile-image: &cloudfile-image
+  image: ${CLOUDFILE_IMAGE_REPO:-ghcr.io/1910965005}/cloudfile:${CLOUDFILE_VERSION:-latest}
+
+x-web-image: &web-image
+  image: ${CLOUDFILE_IMAGE_REPO:-ghcr.io/1910965005}/cloudfile-web:${CLOUDFILE_VERSION:-latest}
+
 services:
   postgres:
     image: postgres:18.6
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cloudfile}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-cloudfile}
     volumes:
       - postgres-data:/var/lib/postgresql
@@ -61,12 +85,13 @@ services:
   rustfs:
     image: rustfs/rustfs:1.1.0
     restart: unless-stopped
+    logging: *default-logging
     environment:
-      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
-      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY in .env}
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ENABLE: "false"
-      RUSTFS_CORS_ALLOWED_ORIGINS: ${CLOUDFILE_WEB_BASE_URL:?set CLOUDFILE_WEB_BASE_URL}
+      RUSTFS_CORS_ALLOWED_ORIGINS: ${CLOUDFILE_WEB_BASE_URL:-http://localhost}
       RUSTFS_OBS_LOGGER_LEVEL: warn
       RUSTFS_OBS_LOG_DIRECTORY: /var/log/rustfs/
     volumes:
@@ -80,10 +105,9 @@ services:
       start_period: 5s
 
   api:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile", "api", "--bind", "0.0.0.0:8080"]
     environment:
       <<: *rust-env
@@ -102,10 +126,9 @@ services:
         condition: service_healthy
 
   worker:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile", "worker"]
     environment:
       <<: *rust-env
@@ -116,10 +139,9 @@ services:
         condition: service_healthy
 
   worker-copy:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile", "worker"]
     environment:
       <<: *rust-env
@@ -131,10 +153,9 @@ services:
         condition: service_healthy
 
   worker-scan:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile", "worker"]
     environment:
       <<: *rust-env
@@ -146,10 +167,9 @@ services:
         condition: service_healthy
 
   dav:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile-dav"]
     environment:
       <<: *rust-env
@@ -169,10 +189,9 @@ services:
         condition: service_healthy
 
   preview-worker:
-    build:
-      context: .
-      dockerfile: docker/prod/rust.Dockerfile
+    <<: *cloudfile-image
     restart: unless-stopped
+    logging: *default-logging
     command: ["cloudfile-preview", "worker"]
     environment:
       <<: *rust-env
@@ -183,12 +202,17 @@ services:
         condition: service_healthy
 
   web:
-    build:
-      context: .
-      dockerfile: docker/prod/web.Dockerfile
+    <<: *web-image
     restart: unless-stopped
-    ports:
-      - "${CLOUDFILE_WEB_BIND:-127.0.0.1}:${CLOUDFILE_WEB_PORT:-8088}:8080"
+    logging: *default-logging
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
     depends_on:
       api:
         condition: service_healthy

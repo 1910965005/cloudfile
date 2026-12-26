@@ -68,7 +68,7 @@ cloudfile 是一个 **API-first、自托管、基于对象存储的云盘体系*
 | `web/packages/upload-core` | 独立 workspace 包 `@cloudfile/upload-core`（无 React 依赖，CRC64NVME、分片/续传/直传/中转） |
 | `docker/dev`、`docker/prod` | 开发镜像与生产镜像/Nginx 配置 |
 | `compose.yaml` | 开发 Compose（`app` profile：api/worker/preview-worker/web-dev） |
-| `compose.prod.yaml` | 生产 Compose（独立凭据、健康检查、Postgres/RustFS/API/Worker/Preview/Web） |
+| `deploy/compose/` | 生产 Compose 组（基础/GHCR 内部网络 + HTTP + Caddy HTTPS + 源码构建 overlay、`.env.example`、`scripts/init-prod-env.sh`） |
 | `openapi/openapi.json` | 提交的 OpenAPI 契约 |
 | `docs/`、`docs/wiki/` | 架构、决策、规划、运维、部署、成本与 Wiki 操作手册 |
 
@@ -134,7 +134,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 - 限流与并发：按客户端/类别令牌桶限流（一般/Auth/上传/下载/预览，返回 429 + `Retry-After`），并发槽耗尽返回 503；`/healthz`、`/readyz`、`/metrics` 不参与限流。
 - 指标：`cloudfile_http_requests_total`、请求耗时摘要、限流拒绝、配额调整计数、HTTP 指标进程内计数，数据库抓取 gauge 覆盖任务队列、上传会话、预览资产/pack、同步日志、空间配额。
 - 管理：运维摘要、空间配额调整（审计）、应急模式（审计/会话撤销）。
-- 生产部署：`compose.prod.yaml` + 生产 Web Nginx 镜像（SPA fallback、反代、流式无缓冲、安全头、gzip、`/metrics`/`/dav` 不落 SPA）+ 生产 Rust 非 root 运行镜像 + `.env.production.example` + 部署指南与运维手册。
+- 生产部署：`deploy/compose/` Compose 组（GHCR 镜像 `cloudfile`/`cloudfile-web`、基础模板内部网络、HTTP/Caddy HTTPS overlay、源码构建 overlay）+ 生产 Web Nginx 镜像（SPA fallback、反代、流式无缓冲、安全头、gzip、`/metrics`/`/dav` 不落 SPA）+ 生产 Rust 非 root 运行镜像（含 `cloudfile-cli`）+ `scripts/init-prod-env.sh` + 部署指南与运维手册；统一 `vX.Y.Z` tag 发布流 `.github/workflows/release.yml`。
 - 备份恢复：PostgreSQL 逻辑备份命令与对象存储同步窗口建议已文档化；恢复后需执行迁移/对账/健康检查。
 
 ### 2.8 尚未实现 / 已知边界
@@ -165,7 +165,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | Web 生成类型漂移检查 | `pnpm generate:api && git diff --exit-code -- src/api/schema.d.ts` |
 | Web 构建 | `pnpm build` |
 | Web 测试 | `pnpm test` |
-| 生产 Compose 配置 | `docker compose -f compose.prod.yaml --env-file .env.production.example config` |
+| 生产 Compose 模板 | `cd deploy/compose && docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q`（另校验 Caddy/Build overlay） |
 | 生产 Web 镜像 | `docker build -f docker/prod/web.Dockerfile -t cloudfile-web-prod:test .` + 深链/headers 冒烟 |
 
 > 全量测试执行记录与当前通过数量见 [Wiki 发布说明](wiki/Release-Notes.md) 与文末“验证记录”。

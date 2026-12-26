@@ -4,6 +4,23 @@
 
 > **全量 CI 状态**：提交 `9e60cd5` 已通过 GitHub Actions 全量测试（[run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建）全部步骤成功。
 
+## 0.4 发布流水线、GHCR 镜像与生产 Compose 组模板（2026-12-26）
+
+- **统一发布流水线**：新增 `.github/workflows/release.yml`（`push.tags: v*`；`workflow_dispatch` 仅构建不推送/不创建 Release）：
+  - CLI：Linux x86_64（`cloudfile-cli-linux-x86_64.tar.gz`，Ubuntu 22.04/glibc 2.35+）、Windows x86_64（`cloudfile-cli-windows-x86_64.zip`）、Android arm64-v8a（`cloudfile-cli-android-arm64-v8a.tar.gz`，API 24+ NDK 构建）；
+  - GHCR 镜像（linux/amd64）：`ghcr.io/1910965005/cloudfile:<tag>`（含 `cloudfile`、`cloudfile-dav`、`cloudfile-preview`、`cloudfile-cli`）与 `ghcr.io/1910965005/cloudfile-web:<tag>`；tag 支持 `vX.Y.Z` 与稳定版 `latest`，含 `-` 的 tag 为 prerelease；
+  - GitHub Release：自动汇总三平台 CLI 归档，生成并校验 `SHA256SUMS`，创建/更新 Release；
+  - 服务器镜像 smoke：构建后运行 `cloudfile --version`、`cloudfile cli --version`；Web 镜像 smoke `nginx -v`。
+- **生产 Compose 组**（迁移到 `deploy/compose/`，参考 OpenCloud compose 组）：
+  - `compose.yaml`：默认**不发布任何宿主机端口**，仅在 Docker 容器网络内部运行；使用 GHCR 镜像（`CLOUDFILE_IMAGE_REPO`/`CLOUDFILE_VERSION` 可覆盖）；保留 Postgres/RustFS 内部健康检查、全 Worker 服务、WebDAV、日志轮转（json-file 10m×3）与卷；
+  - `compose.http.yaml`：默认 HTTP edge overlay，仅发布 web `${CLOUDFILE_HTTP_BIND:-0.0.0.0}:${CLOUDFILE_HTTP_PORT:-80}:8080`；
+  - `compose.caddy.yaml`：可选 HTTPS edge overlay，默认 TLS 终结者 Caddy（80/443/443udp），`CLOUDFILE_DOMAIN` 必填，`Caddyfile` 反代 `web:8080` 且 `flush_interval -1` 兼容 SSE/WebDAV/流式；web 保持内部网络无冲突；
+  - `compose.build.yaml`：可选源码构建 overlay（GHCR 不可用/贡献者离线）；
+  - `deploy/compose/.env.example`：简化分组模板；根 `.env.example`（开发）保留；新增 `scripts/init-prod-env.sh` 生成 `deploy/compose/.env`（随机 DB/RustFS/管理员密码、0600、可选 --domain 自动切 https 配置）；
+  - 删除旧根 `compose.prod.yaml` 与 `.env.production.example`，迁移文档与 Makefile 目标；CI 新增 HTTP/Caddy/Build Compose 模板 `config -q` 校验。
+- **文档更新**：重写 `docs/deployment.md` 与 Wiki `Deployment-Guide`（发布/GHCR/Compose 组/HTTPS/备份/升级），同步 CLI-Guide、Development-Guide、Home、Architecture-Overview、INDEX、PROJECT、Release-Notes。
+- **未做/后续**：发布 tag 尚未自动创建；GHCR 首次 package 需手动设为 public；Nginx TLS overlay、外部 DB/S3 overlay 与多架构镜像后续评估；当前发布首发 `linux/amd64`、CLI Linux/Windows x86_64 与 Android arm64-v8a。
+
 ## 0.3 cloudfile-cli 独立化与 CLI-1 ~ CLI-5 首期（2026-12-26）
 
 - **CLI 独立拆分**：新增独立 crate/二进制 `crates/cloudfile-cli`（`cloudfile-cli`）；删除服务端 `cli.rs` 模块与 `cloudfile::cli` 库导出，服务端不再内置 CLI 实现。
@@ -16,7 +33,7 @@
 - **CLI-2 API 对齐命令**：空间 UUID/名称解析、`space:path` 路径解析（后端 `folders/resolve` + 父目录条目精确匹配）；`ls/stat/mkdir（含 --parents）/rename/move/copy/copy-job/copy-cancel`；回收站 `trash list|purge|restore|clear|batch` 与单条 `remove/restore`；`versions/download-version/restore-version/delete-version`；`share create|list|revoke|stats|unlock`（M11 密码/次数/固定版本/解锁）；`search/activity/file-requests/directory/members`。
 - **CLI-3 传输引擎**：`upload` 支持 `--mode auto|proxy|direct`（预签名直传，服务端未启用时允许回退）、CRC64NVME Base64 校验和绑定预签名、单次/分片、`--transfers` 并发分片/文件/下载、`ListParts` 断点续传、`--resume <uploadId>`、失败提示续传 ID、递归目录上传保留结构；`download` 支持 Range 续传、文件夹递归与并发、大小校验；`--dry-run` 预演。
 - **CLI-4 本地同步引擎**：`sync pull|push|status|watch` + `sync snapshot|changes`；状态文件（默认 `<localDir>/.cloudfile-sync.json`）保存 opaque 游标/代次/节点表/远端根/本地文件 size+mtime；snapshot 分页 + changes 增量；`410 sync_reset_required` 自动全量重建；pull 使用 `.cloudfile-part` 临时文件后原子替换、`--delete` 仅删除已跟踪路径；push 创建缺失目录、新文件上传、已有文件上传新版本、`--conflict skip|overwrite|rename`、远端新版本不覆盖、`--delete` 仅将已跟踪且本地缺失的远端节点移入回收站；watch 轮询+Ctrl-C 优雅退出；状态原子写。
-- **CLI-5 契约/生态/三平台**：OpenAPI 路径覆盖由 Mock/真实 API 集成测试约束；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/cli-release.yml`（workflow_dispatch / `cli-v*` tag 构建 Linux/Windows/Android aarch64 产物）；[CLI 使用指南](CLI-Guide.md) 与 [cloudfile-cli 架构与接口规范](../cli-architecture.md) 重写。
+- **CLI-5 契约/生态/三平台**：OpenAPI 路径覆盖由 Mock/真实 API 集成测试约束；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml`（统一 `vX.Y.Z` tag 构建 Linux/Windows/Android arm64-v8a 产物与 GHCR 镜像并创建 GitHub Release）；[CLI 使用指南](CLI-Guide.md) 与 [cloudfile-cli 架构与接口规范](../cli-architecture.md) 重写。
 - **测试**：CLI 单元测试（配置掩码/HTTP 错误映射/CRC64 向量/Content-Type/目标解析）；Mock 服务集成测试（503 重试、401/404/409/网络退出码、tokio 多线程 server、Token 优先级、`--token-stdin`、配置读取）；真实 API 集成测试（配置/profile、路径/目录/stat/rename/move/copy、单次/分片/代理/直传/续传/版本、递归上传下载、分享 M11、异步文件夹复制 job、搜索/活动/文件请求/目录/成员、回收站批量+清空、sync pull/push/status/增量/410 恢复/dry-run）；`cloudfile cli` 自动发现 4 项测试。
 - **行为变更**：`cloudfile cli` 不再由服务端二进制内置执行，需要可用的 `cloudfile-cli`（同目录或 PATH 或 `CLOUDFILE_CLI_BIN`）；旧 `cloudfile cli sync <space>`、`share file <id>` 等首期语法调整为子命令（`sync snapshot/changes/pull/...`、`share create file ...`）。
 - **验证结果**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p cloudfile-cli`（6 单元 + 1 真实 API 集成 + 2 Mock = 9 passed）、`cargo test -p cloudfile --test cli_delegate`（4 passed）本地通过；提交 `9e60cd5` 的 GitHub Actions 全量 CI（run 51893396610）两个 job 全部成功。
@@ -114,9 +131,9 @@
 - `@cloudfile/upload-core` workspace 包独立化。
 
 ### 部署与运维
-- 开发 Compose（`app` profile）与生产 Compose（`compose.prod.yaml`）。
+- 开发 Compose（`app` profile）与生产 Compose（`deploy/compose/compose.yaml`）。
 - 生产 Web 镜像（Nginx 静态 + SPA fallback + `/api` 反代 + 安全头 + gzip + 流式无缓冲）与生产 Rust 非 root 镜像。
-- `.env.production.example`、`docs/deployment.md`、`docs/operations.md`、Wiki 操作手册、项目规划与成本文档。
+- `deploy/compose/.env.example`、`docs/deployment.md`、`docs/operations.md`、Wiki 操作手册、项目规划与成本文档。
 - 备份/恢复指南、故障排查、告警建议、发布/回滚流程。
 
 ## 3. 数据库迁移
@@ -144,7 +161,7 @@
 - **删除 → 回收站**：HTTP `DELETE /api/v1/files/{id}` 与 `/api/v1/folders/{id}` 不再立即释放配额/清理 blob/预览，而是移入回收站；配额保留到永久删除/保留期过期清理。旧内部 `metadata::delete_file/delete_folder` 保留为 legacy 测试路径。升级客户端/集成方需按新语义处理 `GET /api/v1/trash`、恢复/永久删除接口。
 - **文件夹删除**：现在会连同子树一起移入回收站，不再要求文件夹为空；恢复/永久删除作用于整棵子树。
 - **回收站列表/恢复/永久删除** 需要相应 scope；公开分享访问走独立下载类限流。
-- **生产 Web 部署**：建议使用 `compose.prod.yaml` 与生产 Web 镜像；旧 `web-dev` 仅用于开发。
+- **生产 Web 部署**：建议使用 `deploy/compose/` Compose 组与 GHCR 生产镜像；旧 `web-dev` 仅用于开发。
 - **`upload-core` 路径**：源码从 `web/src/upload-core` 移至 `web/packages/upload-core`，包名 `@cloudfile/upload-core`；外部引用需更新导入路径。
 - **限额/限流**：API 默认启用进程内限流（一般 1200/min、auth 60/min、upload/download 600/min、preview 1200/min，并发槽 256）；可通过环境变量调整或关闭。
 
@@ -182,7 +199,7 @@
 - [x] OpenAPI 契约漂移检查（`openapi/openapi.json` 生成一致）
 - [x] Web schema 漂移检查（`web/src/api/schema.d.ts` 生成一致）
 - [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：30 个 Vitest 测试，2 个测试文件）
-- [x] `docker compose -f compose.prod.yaml --env-file .env.production.example config`（配置校验通过）
+- [x] `deploy/compose/` Compose 组模板 `config -q`（HTTP/Caddy/Build overlay 通过）
 - [x] 生产 Web 镜像构建与 SPA/headers 冒烟（镜像构建成功；`/files/space/...`、`/settings`、`/admin/overview` 返回 200 HTML；`/metrics`、`/dav/*` 返回 404；安全响应头与缓存头生效）
 
 > 全量测试命令（推荐）：

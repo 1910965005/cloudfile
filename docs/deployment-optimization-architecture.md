@@ -268,7 +268,7 @@ server {
 
 ### 4.2 Compose 生产 profile 设计
 
-保留现有开发 `app` profile 与 `web-dev` 不破坏开发体验；新增 `prod`/`production` profile 或 `compose.prod.yaml`：
+保留现有开发 `app` profile 与 `web-dev` 不破坏开发体验；新增 `prod`/`production` profile 或 `deploy/compose/compose.yaml`：
 
 | 服务 | 生产配置要点 |
 | --- | --- |
@@ -560,6 +560,6 @@ server {
 
 ## 11. 实施进展快照（2026-12-25）
 
-- 已完成：M1 Web Phase 2 文件管理交互；M2 生产 Web 镜像/Nginx SPA fallback 与 `compose.prod.yaml` + 部署文档（Playwright E2E 待后续）；M3 Web Phase 3 设置/管理后台与管理员空间配额列表 API；M4 首期回收站（含文件夹子树、保留期 Worker 清理）、文件与文件夹只读分享链接、文件复制与 `/s/{token}` 公开只读页。
+- 已完成：M1 Web Phase 2 文件管理交互；M2 生产 Web 镜像/Nginx SPA fallback 与 `deploy/compose/compose.yaml` + 部署文档（Playwright E2E 待后续）；M3 Web Phase 3 设置/管理后台与管理员空间配额列表 API；M4 首期回收站（含文件夹子树、保留期 Worker 清理）、文件与文件夹只读分享链接、文件复制与 `/s/{token}` 公开只读页。
 - 部分完成：M5 `upload-core` 已抽为 `web/packages/upload-core` workspace 包、生产 Nginx 启用 gzip；文件版本（`file_version` 与新版本上传）、视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、CLI/桌面端、OTel 与 Playwright E2E 仍按阶段 12/13 与后续迭代推进。
 - 需要补跑：完整 `cargo test --workspace --all-targets` 与 Playwright E2E 门禁。

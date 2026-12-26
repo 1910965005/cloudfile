@@ -1,0 +1,9 @@
+# Caddy automatically obtains/renews TLS certificates for CLOUDFILE_DOMAIN.
+# For local/LAN testing use a name such as "localhost" (Caddy internal CA).
+{$CLOUDFILE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:8080 {
+		# Disable response buffering for SSE, WebDAV and streaming uploads/downloads.
+		flush_interval -1
+	}
+}

@@ -1,0 +1,27 @@
+# Optional source-build overlay for contributors / offline builds:
+#   docker compose -f compose.yaml -f compose.http.yaml -f compose.build.yaml build
+#   docker compose -f compose.yaml -f compose.http.yaml -f compose.build.yaml up -d
+# The image names stay the same as the published GHCR tags.
+x-rust-build: &rust-build
+  context: ../..
+  dockerfile: docker/prod/rust.Dockerfile
+
+x-web-build: &web-build
+  context: ../..
+  dockerfile: docker/prod/web.Dockerfile
+
+services:
+  api:
+    build: *rust-build
+  worker:
+    build: *rust-build
+  worker-copy:
+    build: *rust-build
+  worker-scan:
+    build: *rust-build
+  dav:
+    build: *rust-build
+  preview-worker:
+    build: *rust-build
+  web:
+    build: *web-build

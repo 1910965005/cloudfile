@@ -1,0 +1,27 @@
+# Optional HTTPS edge overlay using Caddy as the default TLS terminator.
+# Combined with compose.yaml:
+#   docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
+# Required in .env: CLOUDFILE_DOMAIN=drive.example.com
+# Recommended: CLOUDFILE_WEB_BASE_URL=https://drive.example.com
+#              CLOUDFILE_COOKIE_SECURE=true
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CLOUDFILE_DOMAIN: ${CLOUDFILE_DOMAIN:?set CLOUDFILE_DOMAIN for HTTPS overlay}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  caddy-data:
+  caddy-config:

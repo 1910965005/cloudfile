@@ -116,7 +116,7 @@ sudo docker compose logs --tail=100 api web-dev
 
 ### Q20：升级后页面仍是旧版本
 - 生产 Web 镜像需重新构建并重启 `web` 服务；确认反向代理未缓存 `index.html`（Nginx 已设置 `Cache-Control: no-cache` 于 `/`，`/assets/` 长缓存带哈希）。
-- 检查 API/Worker 镜像是否已更新（`docker compose -f compose.prod.yaml --env-file .env build && up -d`）。
+- 检查 API/Worker 镜像是否已更新（更新 `deploy/compose/.env` 的 `CLOUDFILE_VERSION` 后执行 `cd deploy/compose && docker compose -f compose.yaml -f compose.http.yaml --env-file .env pull && docker compose -f compose.yaml -f compose.http.yaml --env-file .env up -d`；HTTPS 使用 `compose.caddy.yaml`）。
 
 ### Q21：SSE 同步不推送、上传/下载流慢
 - 检查外层反向代理是否关闭 `proxy_buffering`/`proxy_request_buffering`、超时 >300s、body 限制 0；Web 内置代理已配置，外部代理需同样配置。

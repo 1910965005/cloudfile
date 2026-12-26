@@ -34,7 +34,7 @@ api
   └── preview 队列 ← preview-worker（图片预览生成/pack 封口/清理）
 
 开发环境：compose.yaml（app profile：postgres/rustfs/dex/api/worker/preview-worker/worker-copy/worker-scan/dav/web-dev）
-生产环境：compose.prod.yaml（生产 Rust 非 root 镜像、Nginx Web 静态镜像、PostgreSQL/RustFS、独立凭据与健康检查）
+生产环境：deploy/compose/ Compose 组（GHCR 镜像；基础模板仅内部网络；compose.http.yaml 默认 HTTP 80；compose.caddy.yaml Caddy HTTPS 80/443；compose.build.yaml 源码构建）
 客户端：Web SPA、独立 cloudfile-cli（cloudfile cli 自动发现并转交）、WebDAV 客户端；CLI 只走公开 REST API + Token，不访问数据库/对象存储 SDK
 ```
 

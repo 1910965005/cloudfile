@@ -163,7 +163,7 @@ http/、协议网关协议层（WebDAV 等）
 5. 审计：配额调整、回收站/永久删除、分享创建/撤销/访问、版本恢复/删除、复制/批量任务、应急模式、Token 生命周期等写 `audit_log`（actor/tenant/action/target/metadata/time）。
 6. 媒体/文档转换、内容扫描、WebDAV 等不可信输入处理必须隔离与设限（输入大小/像素/页数/时长/并发/超时/内存/无外网/非 root）。
 7. 请求上下文：保留 `x-request-id` 校验/生成与 tracing span；日志可按 request/task id 检索；生产 JSON 日志。
-8. 密钥与配置：不提交真实密钥；`.env.example`/`.env.production.example` 只保留占位/示例；生产不沿用开发默认密码/存储密钥。
+8. 密钥与配置：不提交真实密钥；`.env.example`/`deploy/compose/.env.example` 只保留占位/示例；生产不沿用开发默认密码/存储密钥。
 
 ## 8. Web 前端标准
 
@@ -185,7 +185,7 @@ http/、协议网关协议层（WebDAV 等）
 3. 日志 JSON 可开关、分级合理、request/task id 关联；避免记录 token/密码/密钥/分享明文/大请求体。
 4. 生产镜像：多阶段构建、非 root 运行、固定版本基础镜像、健康检查、最小运行时依赖；容器通过环境变量/secrets 配置。
 5. 数据库/对象存储备份纳入变更影响评估；迁移可回滚/向后兼容；发布前备份/健康检查/回滚路径文档化。
-6. 配置项必须同步 `.env.example`/`.env.production.example`/部署文档/Wiki；新增环境变量需给默认值与安全范围。
+6. 配置项必须同步 `.env.example`/`deploy/compose/.env.example`/部署文档/Wiki；新增环境变量需给默认值与安全范围。
 7. 反向代理/Web 静态配置需明确 SPA fallback、`/api`、`/dav` 独立路由、`/metrics` 不公网、流式上传下载/SSE 无缓冲与超时、安全头、缓存策略。
 
 ## 10. 测试与质量门禁标准

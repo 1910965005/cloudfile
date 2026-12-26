@@ -119,3 +119,10 @@ jobs:
       - name: Web build
         working-directory: web
         run: pnpm build
+      - name: Validate production compose templates
+        working-directory: deploy/compose
+        run: |
+          docker compose -f compose.yaml --env-file .env.example config -q
+          docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q
+          CLOUDFILE_DOMAIN=drive.example.com docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env.example config -q
+          docker compose -f compose.yaml -f compose.http.yaml -f compose.build.yaml --env-file .env.example config -q

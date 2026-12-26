@@ -19,7 +19,8 @@
 | 发现与集成 | 文件请求 `/r/{token}`（公开单文件受限提交）、搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity`、Webhook（HMAC-SHA256、重试/死信、`scan` 队列） |
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
-| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建；GitHub-hosted CI 自动执行 |
+| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建、生产 Compose 组模板校验；GitHub-hosted CI 自动执行 |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
@@ -46,7 +47,7 @@ api（Rust/Axum：认证/空间/元数据/上传/下载/配额/版本/分享/搜
 - **Worker**：`cloudfile worker`（cleanup）、`worker-copy`、`worker-scan`、`cloudfile-preview worker`（preview）。
 - **Web**：React + TypeScript strict + Vite + pnpm + TanStack Router/Query + openapi-fetch + Radix + lucide + Vitest；独立 workspace 包 `@cloudfile/upload-core`。
 - **契约**：OpenAPI 3.1 由 Rust DTO/utoipa 生成并提交；`web/src/api/schema.d.ts` 由契约生成，不手改。
-- **部署**：开发 Compose（`compose.yaml` app profile）与生产 Compose（`compose.prod.yaml` + Nginx Web 静态镜像 + Rust 非 root 镜像）。
+- **部署**：开发 Compose（根 `compose.yaml` app profile）与生产 Compose 组（`deploy/compose/`：GHCR 镜像基础模板 + 可选 HTTP/Caddy HTTPS/源码构建 overlay；默认内部网络，不发布宿主机端口；`scripts/init-prod-env.sh` 生成 `.env`）。
 
 ## 仓库结构
 

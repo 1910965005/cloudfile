@@ -2,7 +2,7 @@ FROM rust:1.100.1-bookworm AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release -p cloudfile -p cloudfile-preview -p cloudfile-dav
+RUN cargo build --release -p cloudfile -p cloudfile-preview -p cloudfile-dav -p cloudfile-cli
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -12,6 +12,7 @@ RUN apt-get update \
 COPY --from=build /build/target/release/cloudfile /usr/local/bin/cloudfile
 COPY --from=build /build/target/release/cloudfile-preview /usr/local/bin/cloudfile-preview
 COPY --from=build /build/target/release/cloudfile-dav /usr/local/bin/cloudfile-dav
+COPY --from=build /build/target/release/cloudfile-cli /usr/local/bin/cloudfile-cli
 USER cloudfile
 WORKDIR /home/cloudfile
 CMD ["cloudfile", "api", "--bind", "0.0.0.0:8080"]

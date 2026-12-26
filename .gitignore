@@ -32,5 +32,7 @@ __pycache__/
 *.pyc
 
 # 本地数据与上传缓存
+backups/
+deploy/compose/backups/
 /data/
 /uploads/

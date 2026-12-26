@@ -1,0 +1,7 @@
+# Default HTTP edge overlay: publish the web container on port 80.
+# Combined with compose.yaml:
+#   docker compose -f compose.yaml -f compose.http.yaml --env-file .env up -d
+services:
+  web:
+    ports:
+      - "${CLOUDFILE_HTTP_BIND:-0.0.0.0}:${CLOUDFILE_HTTP_PORT:-80}:8080"

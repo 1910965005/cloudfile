@@ -18,14 +18,27 @@ tools:
 api:
 	$(DC) --profile app up --build api worker preview-worker web-dev
 
+PROD_DIR = deploy/compose
+PROD_COMPOSE = -f $(PROD_DIR)/compose.yaml -f $(PROD_DIR)/compose.http.yaml --env-file $(PROD_DIR)/.env
+PROD_COMPOSE_HTTPS = -f $(PROD_DIR)/compose.yaml -f $(PROD_DIR)/compose.caddy.yaml --env-file $(PROD_DIR)/.env
+
+prod-init:
+	./scripts/init-prod-env.sh
+
 prod-config:
-	$(DC) -f compose.prod.yaml --env-file .env config
+	$(DC) $(PROD_COMPOSE) config -q
+
+prod-config-https:
+	$(DC) $(PROD_COMPOSE_HTTPS) config -q
 
 prod-up:
-	$(DC) -f compose.prod.yaml --env-file .env up -d --build
+	$(DC) $(PROD_COMPOSE) up -d
+
+prod-up-https:
+	$(DC) $(PROD_COMPOSE_HTTPS) up -d
 
 prod-down:
-	$(DC) -f compose.prod.yaml --env-file .env down
+	$(DC) $(PROD_COMPOSE) down
 
 rust-fmt:
 	$(DC) run --rm rust cargo fmt --all -- --check

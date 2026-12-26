@@ -13,3 +13,5 @@ coverage
 !.env.production.example
 data
 uploads
+backups
+deploy/compose/backups

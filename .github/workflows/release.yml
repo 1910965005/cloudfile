@@ -1,0 +1,214 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  cli-linux:
+    name: CLI Linux x86_64
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-cli-release-linux
+      - name: Build cloudfile-cli
+        run: cargo build --release -p cloudfile-cli
+      - name: Smoke test binary
+        run: ./target/release/cloudfile-cli --version
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp target/release/cloudfile-cli dist/cloudfile-cli
+          tar -C dist -czf cloudfile-cli-linux-x86_64.tar.gz cloudfile-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudfile-cli-linux-x86_64
+          path: cloudfile-cli-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  cli-windows:
+    name: CLI Windows x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-cli-release-windows
+      - name: Build cloudfile-cli
+        shell: bash
+        run: cargo build --release -p cloudfile-cli
+      - name: Smoke test binary
+        shell: pwsh
+        run: .\target\release\cloudfile-cli.exe --version
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\cloudfile-cli.exe dist\
+          Compress-Archive -Path dist\cloudfile-cli.exe -DestinationPath cloudfile-cli-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudfile-cli-windows-x86_64
+          path: cloudfile-cli-windows-x86_64.zip
+          if-no-files-found: error
+
+  cli-android:
+    name: CLI Android arm64-v8a
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-cli-release-android
+      - name: Build cloudfile-cli for Android arm64-v8a
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$ndk" ]; then
+            for candidate in "${ANDROID_HOME:-/nonexistent}"/ndk/*; do
+              if [ -d "$candidate" ]; then
+                ndk="$candidate"
+              fi
+            done
+          fi
+          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+            echo "Android NDK not found" >&2
+            exit 1
+          fi
+          toolchain="$(ls -d "$ndk"/toolchains/llvm/prebuilt/* | head -n 1)/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$toolchain/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$toolchain/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$toolchain/llvm-ar"
+          cargo build --release -p cloudfile-cli --target aarch64-linux-android
+      - name: Smoke test metadata
+        run: file target/aarch64-linux-android/release/cloudfile-cli
+      - name: Package
+        run: tar -C target/aarch64-linux-android/release -czf cloudfile-cli-android-arm64-v8a.tar.gz cloudfile-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudfile-cli-android-arm64-v8a
+          path: cloudfile-cli-android-arm64-v8a.tar.gz
+          if-no-files-found: error
+
+  images:
+    name: Image ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: cloudfile
+            dockerfile: docker/prod/rust.Dockerfile
+          - image: cloudfile-web
+            dockerfile: docker/prod/web.Dockerfile
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - name: Smoke test server image
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.image == 'cloudfile'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$(echo '${{ steps.meta.outputs.tags }}' | head -n 1)"
+          docker run --rm "$image" cloudfile --version
+          docker run --rm "$image" cloudfile cli --version
+      - name: Smoke test web image
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.image == 'cloudfile-web'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$(echo '${{ steps.meta.outputs.tags }}' | head -n 1)"
+          docker run --rm "$image" nginx -v
+
+  release:
+    name: GitHub Release
+    needs:
+      - cli-linux
+      - cli-windows
+      - cli-android
+      - images
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Create checksums
+        run: |
+          set -euo pipefail
+          cd release-artifacts
+          sha256sum cloudfile-cli-* > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ls -lh
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          prerelease=""
+          case "$tag" in *-*) prerelease="--prerelease" ;; esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-artifacts/* --clobber
+          else
+            gh release create "$tag" release-artifacts/* \
+              --title "cloudfile ${tag}" \
+              --generate-notes $prerelease
+          fi

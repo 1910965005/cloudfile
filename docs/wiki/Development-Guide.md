@@ -85,7 +85,7 @@ sudo docker compose exec -T web-dev sh -c 'pnpm generate:api'
 git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
 
 # 生产 Compose 配置检查
-sudo docker compose -f compose.prod.yaml --env-file .env.production.example config >/dev/null
+(cd deploy/compose && sudo docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q)
 ```
 
 ## 4. 数据库与迁移
@@ -129,7 +129,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 
 ## 8. 测试与质量门禁
 
-- **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/cli-release.yml` 支持 Windows/Linux/Android aarch64 构建。
+- **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上构建 CLI 三平台产物与 GHCR 镜像（linux/amd64）并创建 GitHub Release。
 - **GitHub Actions 全量 CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）；最近一次提交 `e4e9a17` 全部成功（run 51862860456）。
 - 提交前至少：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build。
 - 阶段合并前：完整 `cargo test --workspace --all-targets`、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）。
@@ -143,4 +143,4 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 - 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。
 - 媒体/Office 预览：放独立 Worker 或转换进程，严格输入/资源/超时限制，按部署开关启用，不阻塞上传下载。
 - CLI/桌面端：Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)），复用 OpenAPI 契约与 API Token；`@cloudfile/upload-core` 已抽为独立包，后续升级 IndexedDB 可同时服务 Web 与 Tauri。
-- 新增部署组件：更新 `compose.prod.yaml`、`.env.production.example`、`docs/deployment.md` 与 Wiki 部署/运维页。
+- 新增部署组件：更新 `deploy/compose/` 的 Compose 组、`.env.example`、`scripts/init-prod-env.sh`、`docs/deployment.md` 与 Wiki 部署/运维页；发布相关改 `.github/workflows/release.yml`。

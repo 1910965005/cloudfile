@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11 与独立 cloudfile-cli 首期实现收敛） |
+| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11、独立 cloudfile-cli 与发布/Compose 组首期实现收敛） |
 | 架构版本 | v0.9.1 |
 | 日期 | 2026-12-26 |
 | 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
@@ -879,6 +879,18 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **命令覆盖**：whoami/doctor/spaces/ls/stat/mkdir/rename/move/copy/copy-job/copy-cancel、upload/download/download-version/versions/restore-version/delete-version、trash（batch purge/restore/clear）/remove/restore、share（M11 create/list/revoke/stats/unlock）、search/activity/file-requests/directory/members、sync（snapshot/changes/pull/push/status/watch）、config/completion。
 - **传输引擎**：单次/分片、代理/预签名直传（`--mode auto|proxy|direct`，服务端允许时直传并支持回退）、CRC64NVME 校验和绑定直传、分片并发（`--transfers`）、Range 续传下载、指数退避重试、失败附带 `--resume <uploadId>`。
 - **同步引擎**：状态文件 `.cloudfile-sync.json`（cursor/generation/全量节点表/远端根/本地文件 size+mtime 戳）；snapshot 分页 + changes 增量；`410 sync_reset_required` 自动全量重建；pull 先临时文件后原子替换、`--delete` 仅删已跟踪路径；push 对比远端/本地变化按 `--conflict skip|overwrite|rename` 处理，`--delete` 仅将已跟踪且本地缺失的远端节点移入回收站；watch 轮询并优雅退出；状态原子写。
-- **三平台**：纯 Rust 安全代码与 rustls；Linux（GNU/musl）、Windows（MSVC/GNU）、Android（Termux 原生构建或 NDK 交叉编译 `aarch64-linux-android`）；提供 `scripts/build-cli.sh` 与 `.github/workflows/cli-release.yml`（workflow_dispatch / `cli-v*` tag）。
+- **三平台**：纯 Rust 安全代码与 rustls；Linux（GNU/musl）、Windows（MSVC/GNU）、Android（Termux 原生构建或 NDK 交叉编译 `aarch64-linux-android`）；提供 `scripts/build-cli.sh` 与 `.github/workflows/release.yml`（统一 `vX.Y.Z` tag：CLI 产物 + GHCR 镜像 + GitHub Release）。
 - **验证**：CLI 单元/配置/错误映射/CRC64 测试、Mock 服务重试/退出码/Token 优先级测试、真实 API 集成测试（目录/上传单次/分片/直传/续传/版本/回收站/分享/搜索/活动/文件请求/同步 pull+push+410/删除/复制 job）、`cloudfile cli` 自动发现测试；纳入全量 `cargo test --workspace --all-targets` CI。
 - 详细设计/状态格式/命令/接口映射见 [cloudfile-cli 架构与接口规范](cli-architecture.md) 与 [CLI 指南](wiki/CLI-Guide.md)。
+
+## 26. 发布流水线与生产 Compose 组（v0.9.1 实现补充）
+
+- **统一发布 tag**：`vX.Y.Z` 同时触发 `.github/workflows/release.yml`：构建 CLI 三平台产物（Linux x86_64、Windows x86_64、Android arm64-v8a）、`linux/amd64` GHCR 镜像（`ghcr.io/1910965005/cloudfile:<tag>` 含 `cloudfile`/`cloudfile-dav`/`cloudfile-preview`/`cloudfile-cli`；`ghcr.io/1910965005/cloudfile-web:<tag>`）、生成并校验 `SHA256SUMS`、创建 GitHub Release；含 `-` 的 tag 为 prerelease；`workflow_dispatch` 仅构建不推送。
+- **Compose 组**：生产模板迁移到 `deploy/compose/`：
+  - `compose.yaml`：基础栈默认**不发布任何宿主机端口**（仅 Docker 网络内部）；使用 GHCR 镜像（`CLOUDFILE_IMAGE_REPO`/`CLOUDFILE_VERSION`）与内部健康检查/日志轮转；
+  - `compose.http.yaml`：默认 HTTP edge overlay（仅 `web` 发布 `${CLOUDFILE_HTTP_PORT:-80}:8080`）；
+  - `compose.caddy.yaml` + `Caddyfile`：可选 HTTPS edge overlay，默认 Caddy 终结 TLS（80/443/443udp），`CLOUDFILE_DOMAIN` 必填，反代 `web:8080` 且 `flush_interval -1`；
+  - `compose.build.yaml`：可选源码构建 overlay；
+  - `.env.example` + `scripts/init-prod-env.sh`：简化配置模板、随机密钥生成、0600 权限；根 `.env.example` 保留为开发模板。
+- **安全/运维约定**：基础模板只内部网络；HTTP/HTTPS 由 edge overlay 显式选择；HTTPS 要求 `CLOUDFILE_WEB_BASE_URL=https://domain` 与 `CLOUDFILE_COOKIE_SECURE=true`；Postgres/RustFS/API/DAV 不暴露公网；CI 校验 HTTP/Caddy/Build Compose 配置合并结果。
+- 完整步骤见 [生产部署与发布指南](deployment.md)；实现状态与未做项见 [发布说明](wiki/Release-Notes.md) 0.4 节。

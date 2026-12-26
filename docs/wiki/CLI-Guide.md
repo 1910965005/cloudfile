@@ -26,7 +26,7 @@ scripts/build-cli.sh windows-gnu      # Linux 上交叉编译 Windows GNU（需 
 scripts/build-cli.sh android-aarch64  # Android NDK 交叉编译（需 ANDROID_NDK_HOME/ROOT）
 scripts/build-cli.sh android-termux   # 在 Android/Termux 内原生构建
 ```
-`.github/workflows/cli-release.yml` 支持手动触发或推送 `cli-v*` tag，生成 Linux x86_64、Windows x86_64、Android aarch64 构建产物。
+`.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上同时构建 Linux x86_64、Windows x86_64、Android arm64-v8a CLI 产物、GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）并创建 GitHub Release（含 `SHA256SUMS`）；`workflow_dispatch` 可做无推送构建验证。
 
 构建后：
 

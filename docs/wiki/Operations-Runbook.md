@@ -26,9 +26,9 @@ curl -fsS http://127.0.0.1:8080/healthz
 curl -fsS http://127.0.0.1:8080/readyz
 
 # 生产
-curl -fsS http://127.0.0.1:8088/healthz
-curl -fsS http://127.0.0.1:8088/readyz
-sudo docker compose -f compose.prod.yaml --env-file .env ps
+curl -fsS http://127.0.0.1/healthz
+curl -fsS http://127.0.0.1/readyz
+sudo docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.http.yaml --env-file deploy/compose/.env ps
 ```
 
 - `/healthz` 仅表示 API 进程存活。
@@ -39,7 +39,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env ps
 抓取端点（仅内网）：
 
 ```bash
-sudo docker compose -f compose.prod.yaml --env-file .env exec api \
+sudo docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.http.yaml --env-file deploy/compose/.env exec api \
   curl -fsS http://127.0.0.1:8080/metrics
 ```
 
@@ -64,7 +64,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env exec api \
 
 ```bash
 # 对外返回/浏览器 Network 中取 x-request-id
-sudo docker compose -f compose.prod.yaml --env-file .env logs api | grep '<request-id>'
+sudo docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.http.yaml --env-file deploy/compose/.env logs api | grep '<request-id>'
 ```
 
 - 任务日志带 `task_id`、`kind`、`attempts`；死信为 error 级别日志，预览 Worker 同样记录。
@@ -81,8 +81,8 @@ sudo docker compose -f compose.prod.yaml --env-file .env logs api | grep '<reque
 - 常见运维命令：
 
 ```bash
-sudo docker compose -f compose.prod.yaml --env-file .env logs -f worker
-sudo docker compose -f compose.prod.yaml --env-file .env logs -f preview-worker
+sudo docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.http.yaml --env-file deploy/compose/.env logs -f worker
+sudo docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.http.yaml --env-file deploy/compose/.env logs -f preview-worker
 # 单次处理（开发/排障，按实际命令）
 sudo docker compose exec worker cloudfile worker --once
 sudo docker compose exec preview-worker cloudfile-preview worker --once

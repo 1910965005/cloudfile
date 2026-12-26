@@ -1,152 +1,203 @@
-# cloudfile 生产部署指南
+# cloudfile 生产部署与发布指南
 
 | 项目 | 内容 |
 | --- | --- |
-| 适用范围 | `compose.prod.yaml` + 生产 Web 静态镜像 + 反向代理 TLS 部署 |
-| 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[架构设计 v0.7](architecture.md) |
-| 说明 | 开发环境仍使用 `compose.yaml` 的 `app` profile；生产部署使用独立 `compose.prod.yaml`，互不覆盖 |
+| 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
+| 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
+| 说明 | 开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
-## 1. 部署拓扑
+## 1. 发布产物（统一 `vX.Y.Z` tag）
 
-```text
-Internet ──TLS(443)──▶ 反向代理 (Caddy/Nginx/云 LB)
-                              │
-                              ▼
-                  web (nginx 静态 + /api 反代)  :8088 (仅内网/本机发布)
-                    ├── /api/*  ──▶ api:8080
-                    ├── /healthz, /readyz ──▶ api:8080
-                    ├── /metrics ──▶ 404 (仅内网 API 抓取)
-                    └── SPA fallback /files/* /settings /admin/*
-                              │
-                  api / worker / preview-worker
-                     ├── postgres (内部)
-                     └── rustfs (内部；可选受控直传入口)
-```
+每个 `vX.Y.Z` tag 同时发布 CLI 二进制、Docker 镜像与 GitHub Release：
 
-## 2. 快速启动
+### 1.1 CLI Release 产物
 
-1. 准备生产环境变量（不要提交真实密钥）：
+| 平台 | 产物 | 说明 |
+| --- | --- | --- |
+| Linux x86_64 | `cloudfile-cli-linux-x86_64.tar.gz` | Ubuntu 22.04 构建（glibc 2.35+；Ubuntu 22.04+/Debian 12+） |
+| Windows x86_64 | `cloudfile-cli-windows-x86_64.zip` | MSVC 构建，内含 `cloudfile-cli.exe` |
+| Android arm64-v8a | `cloudfile-cli-android-arm64-v8a.tar.gz` | `aarch64-linux-android`（API 24+），Termux/NDK 场景使用 |
+| 校验和 | `SHA256SUMS` | 覆盖上述三个归档 |
+
+### 1.2 Docker 镜像（GHCR，`linux/amd64`）
+
+| 镜像 | 包含 | 使用服务 |
+| --- | --- | --- |
+| `ghcr.io/1910965005/cloudfile:<tag>` | `cloudfile`、`cloudfile-dav`、`cloudfile-preview`、`cloudfile-cli` | api / worker / worker-copy / worker-scan / dav / preview-worker；容器内也可直接运行 `cloudfile cli` |
+| `ghcr.io/1910965005/cloudfile-web:<tag>` | Nginx + SPA 静态资源 + `/api`、`/dav`、`/s/*/download`、`/healthz` 反代 | web |
+
+- tag 与 release tag 一致（例如 `v0.1.0`），稳定发布同时更新 `latest`；预发布 tag（含 `-`）不会更新 `latest`。
+- 首发仅构建 `linux/amd64`；Windows/Linux/Android CLI 二进制独立发布，不通过容器镜像分发。
+- 镜像与 CLI 均由 `.github/workflows/release.yml` 在 `v*` tag 上构建；`workflow_dispatch` 可手动构建但不推送/不创建 Release。
+- **GHCR 可见性**：公开仓库首次推送的 package 可能仍为 private；发布后在 GitHub Packages 设置中将 `cloudfile` 与 `cloudfile-web` 设为 public，用户才能匿名 `docker pull`。
+
+发布前检查清单：
+
+1. 更新 `Cargo.toml`/各 crate 版本与 tag 一致，更新 [发布说明](wiki/Release-Notes.md)；
+2. main 分支全量 CI 通过；
+3. 打 tag 并推送：`git tag v0.1.0 && git push origin v0.1.0`；
+4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.1.0`/`latest` 镜像可拉取；
+5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.1.0`（或文档说明）。
+
+## 2. 生产 Compose 组（`deploy/compose/`）
+
+参考 OpenCloud compose 组思路，生产模板拆成**基础模板 + 可选 edge/build overlay**，使用 `COMPOSE_FILE` 或 `-f` 组合。基础模板**不发布任何宿主机端口**，只在 Docker 容器网络内部运行；HTTP/HTTPS 由 edge overlay 暴露。
+
+| 文件 | 作用 |
+| --- | --- |
+| `deploy/compose/compose.yaml` | 生产基础栈：GHCR 镜像 + postgres/rustfs/api/worker/worker-copy/worker-scan/dav/preview-worker/web；无宿主机端口 |
+| `deploy/compose/compose.http.yaml` | 默认 HTTP 入口 overlay：仅发布 `web` 到 `${CLOUDFILE_HTTP_PORT:-80}:8080` |
+| `deploy/compose/compose.caddy.yaml` | 可选 HTTPS 入口 overlay：Caddy 终结 TLS（HTTP 80 → HTTPS 443，支持 HTTP/3 UDP），`web` 保持内部网络 |
+| `deploy/compose/compose.build.yaml` | 可选源码构建 overlay：将服务 image 映射为本地 `build`（贡献者/离线/未发布镜像时） |
+| `deploy/compose/Caddyfile` | Caddy 默认反代配置：`CLOUDFILE_DOMAIN` 站点、`reverse_proxy web:8080`、`flush_interval -1` |
+| `deploy/compose/.env.example` | 简化分组的生产配置模板（根 `.env.example` 仍为开发模板，保留不动） |
+| `scripts/init-prod-env.sh` | 从模板生成 `deploy/compose/.env`，随机生成 DB/RustFS/管理员密码并 `chmod 600` |
+
+源码构建 overlay 使用：
 
 ```bash
-cp .env.production.example .env
-# 编辑 .env：强密码、公网 URL、OIDC（可选）、直传开关等
-chmod 600 .env
+# 仅 HTTP + 本地源码构建
+cd deploy/compose
+docker compose -f compose.yaml -f compose.http.yaml -f compose.build.yaml --env-file .env up -d --build
+
+# HTTPS + 本地源码构建
+docker compose -f compose.yaml -f compose.caddy.yaml -f compose.build.yaml --env-file .env up -d --build
 ```
 
-2. 构建并启动生产栈：
+## 3. 快速启动（GHCR 镜像）
+
+### 3.1 默认 HTTP（端口 80）
 
 ```bash
-sudo docker compose -f compose.prod.yaml --env-file .env up -d --build
+cd deploy/compose
+# 方法 A：使用初始化脚本（推荐，自动生成强随机密钥）
+../../scripts/init-prod-env.sh
+# 方法 B：手动复制模板并修改密钥
+# cp .env.example .env && chmod 600 .env && $EDITOR .env
+
+# 基础栈默认不暴露端口；加上 HTTP edge overlay 后才发布 80
+docker compose -f compose.yaml -f compose.http.yaml --env-file .env up -d
+# 或使用 COMPOSE_FILE：
+# COMPOSE_FILE=compose.yaml:compose.http.yaml docker compose --env-file .env up -d
 ```
 
-3. 检查状态：
+访问 `http://<host>/`；若 80 被占用或使用 rootless Docker：
 
 ```bash
-sudo docker compose -f compose.prod.yaml --env-file .env ps
-curl -fsS http://127.0.0.1:8088/healthz
-curl -fsS http://127.0.0.1:8088/readyz
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/files/space/demo
+CLOUDFILE_HTTP_PORT=8080 docker compose -f compose.yaml -f compose.http.yaml --env-file .env up -d
+# 同时把 .env 中 CLOUDFILE_WEB_BASE_URL 改为 http://<host>:8080
 ```
 
-默认 Web 仅绑定 `127.0.0.1:8088`，由同机反向代理提供公网 HTTPS；如需直接暴露可设置 `CLOUDFILE_WEB_BIND=0.0.0.0`（不推荐无 TLS 直接暴露）。
+验证：
 
-4. 首次登录：使用 `.env` 中 `CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME/PASSWORD` 创建/使用的本地管理员，登录后可在设置中管理 API Token。生产部署完成后可按需清空 bootstrap 密码变量（下次启动不会覆盖已有账号）。
-
-## 3. 反向代理 TLS 示例
-
-### Caddy
-
-```caddyfile
-drive.example.com {
-    encode zstd gzip
-    reverse_proxy 127.0.0.1:8088
-}
+```bash
+docker compose -f compose.yaml -f compose.http.yaml --env-file .env ps
+curl -fsS http://127.0.0.1/healthz
+curl -fsS http://127.0.0.1/readyz
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1/files/space/demo
+# /metrics 经 Web 应为 404；内网 API 可抓取：
+docker compose -f compose.yaml -f compose.http.yaml --env-file .env exec api \
+  curl -fsS http://127.0.0.1:8080/metrics | head
 ```
 
-### Nginx
+> 仅内部网络运行（不发布任何端口）：直接 `docker compose -f compose.yaml --env-file .env up -d`，由同 Docker 网络中的反向代理/其他容器访问 `web:8080`。
 
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name drive.example.com;
-    ssl_certificate /etc/letsencrypt/live/drive.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/drive.example.com/privkey.pem;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+### 3.2 HTTPS（默认 TLS 终结者为 Caddy）
 
-    client_max_body_size 0;
-    location / {
-        proxy_pass http://127.0.0.1:8088;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_read_timeout 300s;
-    }
-}
+要求域名已解析到服务器，且公网/目标网络可访问 80/443：
+
+```bash
+cd deploy/compose
+../../scripts/init-prod-env.sh --domain drive.example.com
+# 或手动编辑 .env：
+#   CLOUDFILE_DOMAIN=drive.example.com
+#   CLOUDFILE_WEB_BASE_URL=https://drive.example.com
+#   CLOUDFILE_COOKIE_SECURE=true
+
+docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
+# 或：COMPOSE_FILE=compose.yaml:compose.caddy.yaml docker compose --env-file .env up -d
 ```
 
-使用 HTTPS 时务必设置 `CLOUDFILE_COOKIE_SECURE=true`、`CLOUDFILE_WEB_BASE_URL=https://drive.example.com`，并将 OIDC 回调地址设置为 `https://drive.example.com/api/v1/auth/oidc/{slug}/callback`。
+- Caddy 自动向 Let's Encrypt/ZeroSSL 申请与续期证书（卷 `caddy-data`/`caddy-config` 持久化）；
+- Caddy 反代 `web:8080`，`flush_interval -1` 关闭响应缓冲，保证 SSE、WebDAV 与上传/下载流式；
+- `.env` 必须同步设置 `CLOUDFILE_WEB_BASE_URL=https://drive.example.com`、`CLOUDFILE_COOKIE_SECURE=true`，OIDC 回调使用 `https://drive.example.com/...`；
+- 局域网/自签测试可把 `CLOUDFILE_DOMAIN` 设为 `localhost`（Caddy 使用内部 CA），或按需在 Caddyfile 调整 `tls internal`；
+- 默认 HTTPS overlay 发布 80/443（含 443/udp）；若使用云 LB/外部 Nginx/Traefik 终结 TLS，可只使用基础模板（内部网络）或 HTTP overlay。
 
-## 4. 上传/下载部署模式
+## 4. 环境变量（`deploy/compose/.env`）
 
-### 模式 A：同源中转（推荐默认）
+`deploy/compose/.env.example` 只保留常用项，按组分块；未列出的高级项在基础模板已有安全默认值，可按需追加。
 
-- `.env`：`CLOUDFILE_UPLOAD_DIRECT_ENABLED=false`；对象存储完全内网。
-- 所有上传/下载走站点 `/api/*` 流式中转；`web` 的 Nginx 与外部代理均关闭缓冲并放大 body 限制。
-- 无需公网暴露 `rustfs` 或 `CLOUDFILE_S3_PUBLIC_ENDPOINT`。
+### 4.1 必填/核心
+
+| 变量 | 说明 |
+| --- | --- |
+| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.1.0`；与 GHCR 镜像一致 |
+| `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 凭据；`POSTGRES_PASSWORD` 必填，脚本随机生成 |
+| `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |
+| `CLOUDFILE_WEB_BASE_URL` | 访问站点 URL；HTTP 默认 `http://localhost`（按实际 host/端口修改），HTTPS 为 `https://<域名>` |
+| `CLOUDFILE_COOKIE_SECURE` | HTTP 默认 `false`；HTTPS 必须 `true` |
+| `CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME/PASSWORD` | 首次启动本地管理员（脚本随机生成密码）；登录后可按需清空密码变量 |
+
+### 4.2 常用可选
+
+| 变量 | 默认/说明 |
+| --- | --- |
+| `CLOUDFILE_DOMAIN` | HTTPS overlay 必填：域名（Caddy 站点地址） |
+| `CLOUDFILE_HTTP_BIND` / `CLOUDFILE_HTTP_PORT` | HTTP overlay 监听地址/端口，默认 `0.0.0.0:80` |
+| `CLOUDFILE_BACKUP_DIR` | 挂载到 postgres `/backups`，默认 `./backups` |
+| `CLOUDFILE_UPLOAD_DIRECT_ENABLED` | 默认 `false`（模式 A 同源中转）；模式 B 需设为 `true` 并提供浏览器可达 `CLOUDFILE_S3_PUBLIC_ENDPOINT` |
+| `CLOUDFILE_S3_BUCKET` / `CLOUDFILE_S3_REGION` / `CLOUDFILE_S3_PUBLIC_ENDPOINT` | bucket/区域；对象存储公网地址（仅模式 B 需要） |
+| `CLOUDFILE_OIDC_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URI` / `_INTERNAL_BASE` | 可选 OIDC；留空不启用 |
+| `CLOUDFILE_DAV_ENABLED` / `CLOUDFILE_DAV_MAX_UPLOAD_BYTES` | WebDAV 开关/上传上限（默认启用，5 GiB） |
+| `CLOUDFILE_RATE_LIMIT_*`、`CLOUDFILE_MAX_CONCURRENT_REQUESTS`、`CLOUDFILE_PREVIEW_*`、`CLOUDFILE_COPY_MAX_FILES`、`CLOUDFILE_TASK_RETENTION_DAYS` | 性能/限流/任务保留调优，默认通常无需修改 |
+
+## 5. 上传/下载部署模式
+
+### 模式 A：同源中转（默认）
+
+- `CLOUDFILE_UPLOAD_DIRECT_ENABLED=false`；对象存储完全内网，不上传宿主机端口。
+- 所有上传/下载走 Web `/api/*` 流式中转；Nginx 与 Caddy 均关闭响应缓冲。
+- 不需要公网暴露 RustFS 或设置 `CLOUDFILE_S3_PUBLIC_ENDPOINT`。
 
 ### 模式 B：受控直传
 
-- 为对象存储准备浏览器可达的 HTTPS 域名（反向代理只暴露签名 URL 所需路径/CORS，不暴露管理控制台与任意读）。
-- `.env` 设置 `CLOUDFILE_UPLOAD_DIRECT_ENABLED=true`、`CLOUDFILE_S3_PUBLIC_ENDPOINT=https://storage.example.com`、`RUSTFS_CORS_ALLOWED_ORIGINS`/Compose 中 CORS 对应站点域名。
-- 浏览器通过预签名 URL 直传/直下；API 仍负责权限、配额与会话校验。
+- 需要为对象存储准备浏览器可达的 HTTPS 域名（仅暴露签名 URL 所需路径/CORS，不暴露管理控制台）。
+- `.env` 设置 `CLOUDFILE_UPLOAD_DIRECT_ENABLED=true`、`CLOUDFILE_S3_PUBLIC_ENDPOINT=https://storage.example.com`，并确保对象存储 CORS 允许站点域名；
+- 当前基础模板不发布 RustFS 端口；模式 B 需要额外受控入口/覆盖配置，按部署环境接入外部 S3 或独立反代。
 
-## 5. 可观测性与运维
+## 6. 运维、升级与备份
 
-- `/metrics` 不通过 Web 暴露；在 Docker 内部网络抓取 `http://api:8080/metrics`，或临时执行：
-  `sudo docker compose -f compose.prod.yaml --env-file .env exec api curl -fsS http://127.0.0.1:8080/metrics`
-- API/Worker 日志为 JSON（`CLOUDFILE_LOG_FORMAT=json`），请求带 `x-request-id`；请将容器日志接入日志采集。
-- 管理员运维摘要：`GET /api/v1/admin/ops/summary`；空间配额：`GET/PUT /api/v1/admin/spaces/{space_id}/quota`。
-- 反向代理层建议额外启用共享限流（多实例/多副本时进程内限流不共享）。
-
-## 6. 备份与恢复
-
-- PostgreSQL 备份（示例）：
+- **日志**：基础模板为所有服务配置 `json-file` 10m × 3 轮转；API/Worker JSON 日志带 `x-request-id`，请接入日志采集。
+- **指标**：`/metrics` 不通过 Web 暴露；在 Docker 网络内抓取 `http://api:8080/metrics`。
+- **升级**：
   ```bash
-  sudo docker compose -f compose.prod.yaml --env-file .env exec -T postgres \
+  # 修改 deploy/compose/.env 中 CLOUDFILE_VERSION=vX.Y.Z
+  cd deploy/compose
+  docker compose -f compose.yaml -f compose.http.yaml --env-file .env pull
+  docker compose -f compose.yaml -f compose.http.yaml --env-file .env up -d
+  ```
+  HTTPS 模式把 `compose.http.yaml` 换成 `compose.caddy.yaml`。数据库迁移由 API 启动时幂等执行。
+- **回滚**：把 `CLOUDFILE_VERSION` 改回上一 tag 并 `pull && up -d`；回滚前确认数据库迁移向后兼容（expand/contract）。
+- **备份 PostgreSQL**：
+  ```bash
+  cd deploy/compose
+  docker compose -f compose.yaml --env-file .env exec -T postgres \
     pg_dump -U "${POSTGRES_USER:-cloudfile}" -d "${POSTGRES_DB:-cloudfile}" -Fc > backups/cloudfile-$(date +%F).dump
   ```
-  `compose.prod.yaml` 已把 `CLOUDFILE_BACKUP_DIR` 挂载到 postgres 容器 `/backups`。
-- 对象存储：复制 `rustfs-data` 卷或使用兼容 S3 快照/复制工具；数据库与对象存储备份尽量同一时间窗口。
-- 恢复：停止 `api`/`worker`/`preview-worker`/`web`，恢复 PostgreSQL 与对象存储，再启动；检查 `/readyz`、任务队列与配额对账。
-- 发布/回滚：迁移遵循 expand/contract；回滚镜像前确认数据库变更向后兼容。详细排障见 [operations.md](operations.md)。
+- **对象存储**：复制 `rustfs-data` 卷或使用兼容 S3 快照/复制工具；数据库与对象存储备份尽量同一时间窗口；恢复后启动栈并检查 `/readyz`、任务队列与配额对账。
+- **WebDAV/SSE/大文件**：Caddy overlay 已关闭响应缓冲；外部 Nginx/代理需关闭 `proxy_buffering`/`proxy_request_buffering`、放大 body/timeout，并将 `/dav/` 反代到 `dav:8081`（使用内置 Web 镜像时已内建）。
+- **健康检查**：`docker compose ... ps` 应全部 healthy；`/healthz`、`/readyz` 正常；`/metrics` 公网 404。
 
-## 7. 更新升级
+## 7. 验证清单
 
-```bash
-git pull
-sudo docker compose -f compose.prod.yaml --env-file .env build
-sudo docker compose -f compose.prod.yaml --env-file .env up -d
-sudo docker compose -f compose.prod.yaml --env-file .env ps
-```
+- [ ] `CLOUDFILE_VERSION` 指向已发布且公开可拉取的 GHCR tag
+- [ ] Postgres/RustFS/api/worker/dav/preview 无宿主机端口；仅 HTTP edge 的 80 或 Caddy 的 80/443 对外
+- [ ] HTTP 默认模式或 HTTPS+Caddy 模式可登录、浏览、上传/下载、预览、WebDAV、SSE
+- [ ] `/metrics` 公网不可访问；管理员配额/死信摘要可查
+- [ ] 备份文件可恢复演练；日志轮转/磁盘空间正常
+- [ ] 所有模板密码/密钥已替换；HTTPS 时 `CLOUDFILE_COOKIE_SECURE=true`
+- [ ] `scripts/init-prod-env.sh` 生成的 `.env` 权限为 0600
 
-数据库迁移由 API 启动时幂等执行；先等待 `api` 健康检查通过，再验证 Web 深链、登录、上传/下载/预览与 `/readyz`。
-
-## 7.1 规划中的 WebDAV 网关部署（v0.8）
-
-- 后续将新增独立 `cloudfile-dav` 服务容器，复用相同 PostgreSQL/对象存储配置，仅内网暴露；反向代理将 `/dav/` 转发到 DAV 服务（绝不回退 SPA）。Web 静态配置对 `/dav/` 当前返回 404，启用后由边缘代理优先转发。
-- 认证仅 API Token/应用专用密码（Basic/Bearer，HTTPS），不使用 Cookie；Web `/settings/webdav` 根据 `CLOUDFILE_DAV` 启用能力展示引导。**当前只规划 WebDAV 网关，不做 S3/SFTP/FTP/SMB/NFS 网关**；详见 [共享与 WebDAV 网关架构](sharing-webdav-architecture.md)。
-
-## 8. 验证清单
-
-- [ ] 仅 TLS 入口暴露公网；postgres/rustfs/api/worker/preview-worker 未发布公网端口
-- [ ] `GET /files/space/...`、`/settings`、`/admin/overview` 深链刷新返回 SPA
-- [ ] `/metrics` 经公网 Web 返回 404，内网 API 返回 Prometheus 文本
-- [ ] 登录（本地管理员/OIDC）、浏览、上传（模式 A/B 至少一种）、下载、预览正常
-- [ ] SSE `/api/v1/sync/events` 经代理保持连接（无缓冲）
-- [ ] 失败登录/频繁请求触发限流 429，审计/请求 ID 可检索
-- [ ] 备份文件可恢复演练；磁盘/卷与日志轮转已配置
-- [ ] 已替换所有示例默认密码与开发密钥
+更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
