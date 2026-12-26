@@ -1,6 +1,8 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.1.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 已实现并冻结在 v0.9 文档基线，M11 共享安全与授权管理首期正在推进，后续计划见 [项目详细规划](../project-planning.md)。
+当前版本：`0.1.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
+
+> **全量 CI 状态**：提交 `e4e9a17` 已通过 GitHub Actions 全量测试（[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建）全部步骤成功。
 
 ## 0.2 v0.9 文档与接口契约加固（2026-12-26）
 
@@ -48,9 +50,9 @@
 - Web 体验与回收站修复（二轮）：长文件名在列表/网格/详情/搜索页省略与换行约束不再溢出；文件页将原空间面包屑与“当前位于/路径跳转”合并为单一位置栏（面包屑可点击、编辑路径切换输入，支持 `/` 返回根目录）；登录页简化为居中卡片，仅保留品牌、登录方式与“控制面/对象存储”紧凑状态提醒；搜索结果显示区分文件类型图标与类型列，支持点击名称/“详情”进入所在目录并打开文件详情抽屉；修复回收站永久删除含上传文件的文件夹因 `upload_session_parent_same_space` 外键 500 的问题（清理前终止/解绑对应上传会话、释放预留配额并入队清理）；移动端侧边栏使用 `100dvh` 与安全区 padding，Android Chrome 地址栏变化时退出登录与底部账户区完整可见。
 - 首期已完成；仍待后续：公开分享水印/二维码与访问分析图表、内部共享更完整用户/团队后台、文件请求管理 UI/审核与更强匿名限流、搜索全文/trigram 索引、Webhook 管理 UI/通知渠道、Rust CLI 直传/集成测试与 SDK/桌面端。
 
-## 0. v0.8 设计与文档基线（2026-12-25）
+## 0. 历史基线：v0.8 设计与文档基线（2026-12-25，已由 M6-M11 落地）
 
-已确认并文档化（**尚未实现**）：
+当时确认并文档化（后续已按 M6-M11 首期实现，保留历史记录）：
 - 共享分层与路由：内部共享 `/shares`（received/outgoing/public、授权边界）、公开只读 `/s/{token}` 与 `/s/{token}/download`（文件/zip/tar.gz、`entry`/`path`/`?download=1`、manifest 规划）。
 - 文件多版本：`file_version`、恢复生成新版本、保留版本计配额、默认保留 10 个/90 天、版本清理与 Web 版本历史。
 - WebDAV 网关：独立 `cloudfile-dav`（只做 WebDAV；不做 S3/SFTP/FTP/SMB/NFS 网关），`/dav/spaces/{spaceId}`、`/dav/me`，Token/应用密码，协议/锁/流式，Web `/settings/webdav` 配置引导。
@@ -146,8 +148,10 @@
 - [x] M11 后端定向测试：`m11_sharing`（密码解锁/Count/固定版本/清单/目录与成员）、`share_links`、`shares_internal`、`versions`、`api` 全部通过
 - [x] M9/M10 定向回归：`async_jobs`（含文件夹 purge 解绑上传会话回归）、`worker`、`m10_features` 通过
 - [x] Web `pnpm typecheck`、`pnpm build`、`pnpm test`（通过：51 passed，2 个测试文件；新增密码分享/解锁/内部授权/成员管理测试）
-- [x] 开发栈真实 HTTP 冒烟：搜索/活动/共享/回收站/能力探测/目录路径解析/上传/版本 200；文件夹异步复制成功；回收站含上传文件文件夹批量永久删除 `succeeded`（4/4，释放 11 字节）
-- [ ] 全量 `cargo test --workspace --all-targets`（需 `CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000`；低资源主机建议 CI 或阶段末后台执行）
+- [x] 开发栈真实 HTTP 冒烟：搜索/活动/共享/回收站/能力探测/目录路径解析/上传/版本 200；文件夹异步复制成功；回收站含上传文件文件夹批量永久删除 `succeeded`（4/4，释放 11 字节）；M11 密码解锁/次数/固定版本/manifest/目录与成员 API 冒烟通过
+- [x] **GitHub Actions 全量 CI 通过**（提交 `e4e9a17`，[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)）：
+  - `Rust workspace + integration`：format、clippy、Wait for RustFS、`cargo test --workspace --all-targets`（含全量 SQLx 集成测试）、`cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture` 全部成功
+  - `OpenAPI contract + Web`：OpenAPI 契约漂移检查、TypeScript schema 漂移检查、Web tests（51 passed）、Web build 全部成功
 
 ### 2026-12-25 全量验证结果
 - [x] `cargo fmt --all -- --check`（通过）

@@ -54,7 +54,7 @@
 - 后台队列与 Worker：`cleanup`（`worker`）、`preview`（`preview-worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）；均支持 `--once` 与任务归档/死信。
 - 运维：`GET /api/v1/admin/ops/summary`、`/metrics` 覆盖 HTTP/限流/配额/上传/预览/pack/同步/任务/copy/trash 指标；运维手册与 Runbook 已更新。
 - 契约：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 由 Rust DTO 生成并检查漂移；跨模块约定见 [API 契约与接口规范](api-contract.md)。
-- 验证基线：2026-12-26 定向回归（`async_jobs`、`worker`、`m10_features`、Web 51 tests）与 `cargo fmt`/`clippy` 通过；M11 后端 `m11_sharing`/`share_links`/`shares_internal`/`versions`/`api` 定向测试通过；开发栈真实 HTTP 冒烟通过（文件夹复制、回收站批量永久删除、搜索/活动/版本/路径解析等）。全量测试命令与已知资源约束见 §6。
+- 验证基线：2026-12-26 **GitHub Actions 全量 CI 通过**（提交 `e4e9a17`，[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)：fmt/clippy/全量 SQLx 集成测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 51 tests/Web build）；本地定向回归与开发栈真实 HTTP 冒烟（M11 密码解锁/次数/固定版本/manifest/目录与成员、文件夹复制、回收站批量永久删除等）同样通过。全量测试命令与已知资源约束见 §6。
 
 ### 1.3 当前边界与已知缺口
 

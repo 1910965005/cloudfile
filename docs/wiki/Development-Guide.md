@@ -123,6 +123,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 
 ## 8. 测试与质量门禁
 
+- **GitHub Actions 全量 CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）；最近一次提交 `e4e9a17` 全部成功（run 51862860456）。
 - 提交前至少：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build。
 - 阶段合并前：完整 `cargo test --workspace --all-targets`、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）。
 - 资源不足时可把全量测试放后台执行，期间只做文档/非 Cargo 工作，避免同时启动多个 Cargo 任务。

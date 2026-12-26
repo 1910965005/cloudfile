@@ -7,7 +7,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `main` / v0.9 文档与实现基线（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现，见 [发布说明](Release-Notes.md)） |
+| 当前基线 | `main` / `e4e9a17`（v0.9 文档与实现基线；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现，见 [发布说明](Release-Notes.md)） |
+| 最近全量 CI | **成功**（GitHub Actions [run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -18,6 +19,7 @@
 
 | 文档 | 适用读者 | 内容 |
 | --- | --- | --- |
+| [架构总览](Architecture-Overview.md) | 所有人/开发者 | 系统边界、进程拓扑、模块地图、核心数据流、数据模型与文档阅读路线 |
 | [快速开始](Getting-Started.md) | 所有人 | 启动开发栈、登录、首次验证 |
 | [用户操作手册](User-Guide.md) | 普通用户 | 登录、文件浏览/上传/下载/预览/版本/回收站/分享/搜索/活动/设置 |
 | [共享操作指南](Sharing-Guide.md) | 用户/集成 | 内部共享/公开分享、密码与次数限制、固定版本、`/s/{token}` 下载与 manifest/aria2 |

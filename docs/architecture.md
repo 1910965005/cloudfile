@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效架构基线（v0.8 首批能力实现收敛） |
+| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10 与 M11 首期实现收敛） |
 | 架构版本 | v0.9 |
 | 日期 | 2026-12-26 |
 | 上一版本 | v0.8 |
-| 关联文档 | [决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
+| 关联文档 | [API 契约与接口规范](api-contract.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
 ## 版本记录
@@ -20,7 +20,7 @@
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
 | v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
 | v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
-| v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程 |
+| v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程（M11 已于 2026-12-26 首期落地） |
 
 历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 

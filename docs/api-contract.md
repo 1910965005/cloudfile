@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范（实现对齐 v0.9） |
+| 文档状态 | 当前有效接口契约规范（实现对齐 v0.9 + M11，已通过 GitHub Actions 契约漂移检查） |
 | 日期 | 2026-12-26 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
@@ -102,11 +102,13 @@
 
 - 共享总览：`GET /api/v1/shares/received|outgoing|public-links`（分页）；`GET /api/v1/grants/{node_type}/{node_id}`（admin+）。
 - 授权写入：`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`（空间 admin+；变更写 `access_changed` 与审计）。
-- 目录查找（M11）：`GET /api/v1/directory/users?q=&limit=`、`GET /api/v1/directory/teams?q=&limit=`，仅当前租户活跃用户/当前用户所属团队，返回最小字段（ID、显示名、邮箱/团队名）；需 `spaces:read`。
+- 目录查找（M11）：`GET /api/v1/directory/users?q=&limit=`、`GET /api/v1/directory/teams?q=&limit=`，仅当前租户活跃用户/当前用户所属团队，返回最小字段（ID、显示名、邮箱/团队名；`email` 可为 `null`，如本地管理员无邮箱）；需 `spaces:read`。
 - 空间成员（M11）：`GET /api/v1/spaces/{space_id}/members`（成员可见，返回用户 ID/显示名/邮箱/角色/加入时间）；写入复用 `PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`（owner/admin 权限边界、至少保留一个 owner）。
 - `/shares` 页面提供 outgoing 权限调整、节点授权对话框（文件详情创建/调整/移除）与团队空间成员管理；后端始终强制校验。
 
 ## 9. 端点目录（实现态，按模块）
+
+> **路由覆盖校验（2026-12-26）**：Axum 注册路由 90 个，其中 88 个业务/认证/管理端点全部登记在 `openapi/openapi.json` 并由 `crates/cloudfile/tests/api.rs` 契约测试校验；仅 `/metrics` 与 `/api/v1/openapi.json` 两个运维/契约端点不在 OpenAPI schema 中。契约漂移由 GitHub Actions `OpenAPI contract + Web` job 检查（提交 `e4e9a17` run 51862860456 通过）。
 
 ### 9.1 系统/认证
 `GET /healthz`、`GET /readyz`、`GET /api/v1/system/info`、`GET /api/v1/system/capabilities`、
