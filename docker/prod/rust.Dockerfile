@@ -2,7 +2,7 @@ FROM rust:1.100.1-bookworm AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release -p cloudfile -p cloudfile-preview -p cloudfile-dav -p cloudfile-cli
+RUN cargo build --release --locked -p cloudfile -p cloudfile-preview -p cloudfile-dav -p cloudfile-cli
 
 FROM debian:bookworm-slim
 RUN apt-get update \
