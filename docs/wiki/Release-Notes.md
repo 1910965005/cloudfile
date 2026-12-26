@@ -20,7 +20,8 @@
   - 删除旧根 `compose.prod.yaml` 与 `.env.production.example`，迁移文档与 Makefile 目标；CI 新增 HTTP/Caddy/Build Compose 模板 `config -q` 校验。
 - **文档更新**：重写 `docs/deployment.md` 与 Wiki `Deployment-Guide`（发布/GHCR/Compose 组/HTTPS/备份/升级），同步 CLI-Guide、Development-Guide、Home、Architecture-Overview、INDEX、PROJECT、Release-Notes。
 - **验证与修复**：提交 `0e9669b` 通过全量 CI（[run 51902453812](https://github.com/1910965005/cloudfile/actions/runs/51902453812)）；期间修复 `cloudfile-cli` 的 rustls 加密提供者与工作区 `aws-lc-rs` 冲突（恢复 `hyper-rustls` 默认特性），补充 release workflow `--locked`/prerelease `latest` 控制/workflow_dispatch 本地镜像 smoke，Caddy 日志轮转，以及 `init-prod-env.sh` 无 openssl 环境的随机数回退。
-- **未做/后续**：发布 tag 尚未自动创建；GHCR 首次 package 需手动设为 public；Nginx TLS overlay、外部 DB/S3 overlay 与多架构镜像后续评估；当前发布首发 `linux/amd64`、CLI Linux/Windows x86_64 与 Android arm64-v8a。
+- **首发发布**：正式 tag 为 `v0.1.0`，同时触发 CLI 三平台产物、`linux/amd64` GHCR 镜像（`cloudfile`、`cloudfile-web`）与 GitHub Release。
+- **未做/后续**：GHCR 首次 package 需手动设为 public；Nginx TLS overlay、外部 DB/S3 overlay 与多架构镜像后续评估；当前发布首发 `linux/amd64`、CLI Linux/Windows x86_64 与 Android arm64-v8a。
 
 ## 0.3 cloudfile-cli 独立化与 CLI-1 ~ CLI-5 首期（2026-12-26）
 
