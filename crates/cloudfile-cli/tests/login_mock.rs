@@ -162,8 +162,8 @@ async fn token_login_verifies_saves_0600_and_logout_clears() {
     );
 
     let saved: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
-    assert_eq!(saved["defaultProfile"], "default");
-    assert_eq!(saved["profiles"]["default"]["apiUrl"], url);
+    assert_eq!(saved["default_profile"], "default");
+    assert_eq!(saved["profiles"]["default"]["api_url"], url);
     assert_eq!(saved["profiles"]["default"]["token"], "good-token");
     #[cfg(unix)]
     {
@@ -207,7 +207,7 @@ async fn token_login_verifies_saves_0600_and_logout_clears() {
     );
     assert!(output.status.success());
     let saved: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
-    assert_eq!(saved["defaultProfile"], "default");
+    assert_eq!(saved["default_profile"], "default");
     assert_eq!(saved["profiles"]["work"]["token"], "work-token");
 
     let output = run_cli(&["--config", &config, "--json", "logout"], &[]);
@@ -216,7 +216,7 @@ async fn token_login_verifies_saves_0600_and_logout_clears() {
     assert_eq!(value["profile"], "default");
     assert_eq!(value["loggedOut"], true);
     let saved: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
-    assert_eq!(saved["profiles"]["default"]["apiUrl"], url);
+    assert_eq!(saved["profiles"]["default"]["api_url"], url);
     assert!(saved["profiles"]["default"].get("token").is_none());
 
     handle.abort();
@@ -265,7 +265,7 @@ async fn device_login_polls_and_saves_verified_token() {
     );
     let saved: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
     assert_eq!(saved["profiles"]["default"]["token"], "cf_device_token");
-    assert_eq!(saved["profiles"]["default"]["apiUrl"], url);
+    assert_eq!(saved["profiles"]["default"]["api_url"], url);
 
     handle.abort();
     let _ = fs::remove_dir_all(dir);
