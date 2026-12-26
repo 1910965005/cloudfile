@@ -1,8 +1,29 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.1.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
+当前版本：`0.2.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `404e83c` 已通过 GitHub Actions 全量测试（[run 51911782054](https://github.com/1910965005/cloudfile/actions/runs/51911782054)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+> **全量 CI 状态**：提交 `ffce852` 已通过 GitHub Actions 全量测试（[run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+
+## 0.5 CLI 交互式 Shell、设备授权与视觉体验（2026-12-26）
+
+- **CLI-6 交互式 Shell**：
+  - 新增 `cloudfile-cli shell [--no-color] [--no-highlight] [--no-history]`，仅 TTY 启动；`reedline` 行编辑、Tab 补全菜单、历史、hint/validator；
+  - 提示符 `<displayName>@<space>:<path> $`（非默认 profile 增加 `<profile>/`）；内置 `cd`（含 `cd -`）、`pwd`、`use`、`profile`、`ll`、`history`、`clear`、`help`、`exit/quit`；普通 cloudfile 命令对远程路径按当前目录解析；
+  - 默认结果输出与非 shell 完全一致（TSV/JSON/文本）；`ll` 为显式表格命令；历史 `0600`、去重、敏感参数（`--token`/`--password` 等）不落盘；补全覆盖命令/子命令/flag/枚举/profile/space，不做远程/本地路径补全与 Tab 网络请求；执行中 Ctrl-C 可取消当前命令；
+  - 明确不做：管道/重定向/`!cmd`、shell rc/alias、主题系统。
+- **CLI-7 高亮与错误体验**：
+  - 全局 `--color auto|always|never`、`--no-color`，尊重 `NO_COLOR`/`TERM=dumb`；shell 输入行语法高亮（命令、参数、字符串、路径、数字/UUID、未闭合引号）；非 TTY/`--json`/TSV 保持纯文本无 ANSI；
+  - `CliError` 增加 `code`/`hint`，TTY 下输出 `error[CODE]: ...` + `help:` 提示；非 TTY 保持原纯文本格式与退出码；`doctor --json`/shell 对 7 天内/过期 token 输出 warning。
+- **CLI-8 设备授权登录（全栈）**：
+  - 服务端迁移 `0014_cli_device_auth.sql`；API `POST /api/v1/auth/device/authorize`、`POST /api/v1/auth/device/token`、`GET /api/v1/auth/device`、`POST /api/v1/auth/device/approve|deny`；device/user code 仅存哈希、10 分钟过期、一次性兑换、slow_down、限流与审计；API Token 默认 scopes `spaces:read`+`spaces:write`、30 天过期、只存哈希；
+  - CLI `login --api-url ...`（打开/打印授权链接、轮询、验证 `/auth/me` 后保存 profile）、`login --token`/`--token-stdin`、`logout`；`--profile`/`--make-default`/`--no-browser`/`--client-name`；失败不覆盖已有 profile；token 不输出/不写历史；
+  - Web 新增 `/device` 授权页：未登录跳转登录并回跳、显示当前账号/设备名/scope/有效期、Approve/Deny、Origin/CSRF 保护；`/api/v1/auth/me` 对 API Token 追加 `apiScopes`/`apiTokenExpiresAt`；
+  - 明确不做：loopback PKCE、keyring、独立 `cloudfile-cli` 登录 token 存储替代。
+- **验证结果**：
+  - 提交 `ffce852` 通过 GitHub Actions 全量 CI（[run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试，含新增 `device_auth_api` 2 个集成测试、`login_mock` 3 个登录/Mock 测试、shell 6 个单元测试、`doctor` token 过期提醒测试）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移、Vitest 53 tests、Web 生产构建、生产 Compose 模板校验）全部通过；
+  - 本地 `cargo fmt --all`、`cargo clippy -p cloudfile -p cloudfile-cli --all-targets -- -D warnings`、`cargo check -p cloudfile-cli --all-targets`、Web `pnpm typecheck` / `pnpm test` / `pnpm build` 通过；
+  - 期间补充 CI 失败注解以输出失败测试名与 panic 上下文；另记录到既有 `async_jobs` 集成测试在 CI 偶发失败（与本次变更无关，重跑通过）。
+- **发布**：统一发布版本 `v0.2.0`（CLI 三平台产物 + `cloudfile`/`cloudfile-web` 镜像），需在 tag 后验证 Release workflow、GHCR 公开拉取与 Release 附件。
 
 ## 0.4 发布流水线、GHCR 镜像与生产 Compose 组模板（2026-12-26）
 
@@ -19,7 +40,7 @@
   - `deploy/compose/.env.example`：简化分组模板；根 `.env.example`（开发）保留；新增 `scripts/init-prod-env.sh` 生成 `deploy/compose/.env`（随机 DB/RustFS/管理员密码、0600、可选 --domain 自动切 https 配置）；
   - 删除旧根 `compose.prod.yaml` 与 `.env.production.example`，迁移文档与 Makefile 目标；CI 新增 HTTP/Caddy/Build Compose 模板 `config -q` 校验。
 - **文档更新**：重写 `docs/deployment.md` 与 Wiki `Deployment-Guide`（发布/GHCR/Compose 组/HTTPS/备份/升级），同步 CLI-Guide、Development-Guide、Home、Architecture-Overview、INDEX、PROJECT、Release-Notes。
-- **验证与修复**：提交 `0e9669b` 与发布收尾提交 `404e83c` 均通过全量 CI（最新 [run 51911782054](https://github.com/1910965005/cloudfile/actions/runs/51911782054)）；期间修复 `cloudfile-cli` 的 rustls 加密提供者与工作区 `aws-lc-rs` 冲突（恢复 `hyper-rustls` 默认特性），补充 release workflow `--locked`/prerelease `latest` 控制/workflow_dispatch 本地镜像 smoke，Caddy 日志轮转，以及 `init-prod-env.sh` 无 openssl 环境的随机数回退。
+- **验证与修复**：提交 `0e9669b` 与发布收尾提交 `404e83c` 均通过全量 CI（最新 [run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）；期间修复 `cloudfile-cli` 的 rustls 加密提供者与工作区 `aws-lc-rs` 冲突（恢复 `hyper-rustls` 默认特性），补充 release workflow `--locked`/prerelease `latest` 控制/workflow_dispatch 本地镜像 smoke，Caddy 日志轮转，以及 `init-prod-env.sh` 无 openssl 环境的随机数回退。
 - **首发发布 `v0.1.0`**：[GitHub Release](https://github.com/1910965005/cloudfile/releases/tag/v0.1.0) 已发布，包含 `cloudfile-cli-linux-x86_64.tar.gz`、`cloudfile-cli-windows-x86_64.zip`、`cloudfile-cli-android-arm64-v8a.tar.gz` 与 `SHA256SUMS`；GHCR `ghcr.io/1910965005/cloudfile`、`ghcr.io/1910965005/cloudfile-web` 的 `v0.1.0`/`latest`（`linux/amd64`）已推送并设为 public，已验证匿名 manifest 拉取可用，OCI labels 含 source/revision/version。发布 workflow 成功（[run 51908804037](https://github.com/1910965005/cloudfile/actions/runs/51908804037)）；过程修复了 GitHub Release job 下载 buildx artifact 导致解压失败及缺少 git checkout 两个问题（`1760640`、`28155c9`）。
 - **未做/后续**：Nginx TLS overlay、外部 DB/S3 overlay 与多架构镜像后续评估；当前发布首发 `linux/amd64`、CLI Linux/Windows x86_64 与 Android arm64-v8a。
 

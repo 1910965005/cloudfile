@@ -895,7 +895,9 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **安全/运维约定**：基础模板只内部网络；HTTP/HTTPS 由 edge overlay 显式选择；HTTPS 要求 `CLOUDFILE_WEB_BASE_URL=https://domain` 与 `CLOUDFILE_COOKIE_SECURE=true`；Postgres/RustFS/API/DAV 不暴露公网；CI 校验 HTTP/Caddy/Build Compose 配置合并结果。
 - 完整步骤见 [生产部署与发布指南](deployment.md)；实现状态与未做项见 [发布说明](wiki/Release-Notes.md) 0.4 节。
 
-## 27. 交互式 CLI Shell 与设备授权（v0.2.0 设计基线）
+## 27. 交互式 CLI Shell、设备授权与视觉体验（v0.2.0 实现）
 
-- **交互式 Shell**：`cloudfile-cli shell` 使用 `reedline`/`rustyline` 提供提示符（displayName@space:path）、cd/pwd/use/profile 等内置命令、持久化脱敏历史、静态补全（命令/子命令/flag/枚举/profile/space，不做路径补全）与 TTY 安全的中断处理；默认结果输出与非 shell 完全一致（TSV/JSON/文本），仅输入行语法高亮与 stderr 错误在 TTY 下着色。
-- **设备授权**：待实现 CLI-8：服务端新增 `cli_device_auth` 表与 `/api/v1/auth/device/*` 端点（RFC 8628 Device Flow），Web 新增 `/device` 授权页；API token 默认 30 天有效期、只存哈希、一次性兑换、限流/审计；不做 loopback PKCE 与 keyring。详细契约见 [API 契约](api-contract.md) 2.1 与 [CLI 架构](cli-architecture.md) 第 15 节。
+- **交互式 Shell（CLI-6）**：`cloudfile-cli shell` 使用 `reedline` 实现提示符（`displayName@space:path`，非默认 profile 显示 profile）、`cd`/`pwd`/`use`/`profile`/`ll`/`history`/`clear`/`help`/`exit` 等内置命令；普通命令复用现有 dispatcher 并对远程路径做 cwd 解析；默认结果输出与非 shell 完全一致（TSV/JSON/文本），`ll` 为显式表格。历史写配置目录 `history`（`0600`、去重、敏感参数过滤、`--no-history`）；补全仅命令/子命令/flag/枚举/profile/space，不做路径补全/Tab 网络请求；执行中 Ctrl-C 可取消当前命令。
+- **视觉/错误体验（CLI-7）**：全局 `--color auto|always|never`、`--no-color`；`reedline` 输入行高亮（命令、flag、字符串、路径、数字/UUID、未闭合引号）；`CliError` 增加可选 `code`/`hint`，TTY 下 stderr 输出 `error[CODE]: ...` + `help:` 提示，非 TTY 保持原有纯文本错误与退出码；`doctor --json`/shell 对 7 天内或已过期 API Token 输出 warning。
+- **设备授权（CLI-8）**：服务端新增迁移 `0014_cli_device_auth.sql` 与 `/api/v1/auth/device/authorize|token`、`GET /api/v1/auth/device`、`POST /api/v1/auth/device/approve|deny`（RFC 8628 Device Flow）；device_code/user_code 只存 SHA-256 哈希、10 分钟过期、一次性消费、轮询 slow_down、限流与审计；token 默认 `spaces:read` + `spaces:write`、30 天有效期、明文仅 exchange 返回一次。CLI 新增 `login --api-url`（浏览器打开 + 轮询）/`--token`/`--token-stdin` 与 `logout`，验证 `/auth/me` 后写入 `0600` profile；Web 新增 `/device` 授权页（登录跳转、当前账号提示、scope 展示、Approve/Deny、Origin/CSRF 保护）。`/api/v1/auth/me` 对 API Token 认证追加 `apiScopes` 与 `apiTokenExpiresAt`。
+- **明确不做**：管道/重定向/`!cmd` 本地命令、loopback PKCE、keyring、主题系统、shell rc/alias、路径补全；详细契约见 [API 契约](api-contract.md) 2.1 与 [CLI 架构](cli-architecture.md) 第 15 节。

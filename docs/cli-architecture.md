@@ -394,7 +394,7 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - 新 API 使用：先登记到 [API 契约与接口规范](api-contract.md)/OpenAPI，再在 CLI 中实现并补集成测试。
 - CLI 行为/选项/退出码/配置格式变化同步更新本文件与 [Wiki CLI 指南](wiki/CLI-Guide.md) 与 [发布说明](wiki/Release-Notes.md)。
 - 每次版本发布记录三平台构建产物与验证结果；不得把待实现命令写入“已实现”列表。
-## 15. 交互式 Shell、登录与视觉体验（CLI-6 ~ CLI-8 设计基线）
+## 15. 交互式 Shell、登录与视觉体验（CLI-6 ~ CLI-8 实现基线）
 
 ### 15.1 `shell` 交互式 Shell（CLI-6）
 
