@@ -2,7 +2,7 @@
 
 当前版本：`0.1.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `e4e9a17` 已通过 GitHub Actions 全量测试（[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建）全部步骤成功。
+> **全量 CI 状态**：提交 `9e60cd5` 已通过 GitHub Actions 全量测试（[run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建）全部步骤成功。
 
 ## 0.3 cloudfile-cli 独立化与 CLI-1 ~ CLI-5 首期（2026-12-26）
 
@@ -19,6 +19,7 @@
 - **CLI-5 契约/生态/三平台**：OpenAPI 路径覆盖由 Mock/真实 API 集成测试约束；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/cli-release.yml`（workflow_dispatch / `cli-v*` tag 构建 Linux/Windows/Android aarch64 产物）；[CLI 使用指南](CLI-Guide.md) 与 [cloudfile-cli 架构与接口规范](../cli-architecture.md) 重写。
 - **测试**：CLI 单元测试（配置掩码/HTTP 错误映射/CRC64 向量/Content-Type/目标解析）；Mock 服务集成测试（503 重试、401/404/409/网络退出码、tokio 多线程 server、Token 优先级、`--token-stdin`、配置读取）；真实 API 集成测试（配置/profile、路径/目录/stat/rename/move/copy、单次/分片/代理/直传/续传/版本、递归上传下载、分享 M11、异步文件夹复制 job、搜索/活动/文件请求/目录/成员、回收站批量+清空、sync pull/push/status/增量/410 恢复/dry-run）；`cloudfile cli` 自动发现 4 项测试。
 - **行为变更**：`cloudfile cli` 不再由服务端二进制内置执行，需要可用的 `cloudfile-cli`（同目录或 PATH 或 `CLOUDFILE_CLI_BIN`）；旧 `cloudfile cli sync <space>`、`share file <id>` 等首期语法调整为子命令（`sync snapshot/changes/pull/...`、`share create file ...`）。
+- **验证结果**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test -p cloudfile-cli`（6 单元 + 1 真实 API 集成 + 2 Mock = 9 passed）、`cargo test -p cloudfile --test cli_delegate`（4 passed）本地通过；提交 `9e60cd5` 的 GitHub Actions 全量 CI（run 51893396610）两个 job 全部成功。
 - **未实现/后续**：`sync watch` 仍为轮询（无 SSE/文件事件/FUSE 挂载）、无后台守护进程、无 keyring/OIDC 设备登录、无三方文本合并；Android 以 Termux/NDK 构建为主；发布流水线需手动触发或 tag。
 
 ## 0.2 v0.9 文档与接口契约加固（2026-12-26）

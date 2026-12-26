@@ -7,8 +7,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `main` / `e4e9a17`（v0.9 文档与实现基线；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现，见 [发布说明](Release-Notes.md)） |
-| 最近全量 CI | **成功**（GitHub Actions [run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过） |
+| 当前基线 | `main` / `9e60cd5`（v0.9 文档与实现基线；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 cloudfile-cli CLI-1~5 首期已实现，见 [发布说明](Release-Notes.md)） |
+| 最近全量 CI | **成功**（GitHub Actions [run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |

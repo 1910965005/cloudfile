@@ -12,7 +12,7 @@
 | 管理员 | [管理员手册](wiki/Admin-Guide.md) → [运维 Runbook](wiki/Operations-Runbook.md) → [生产部署指南](deployment.md) |
 | 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
 | 集成开发者 | [API 契约与接口规范](api-contract.md) → [API 指南](wiki/API-Guide.md) → [OpenAPI 契约](../openapi/openapi.json) → [cloudfile-cli 架构](cli-architecture.md) → [CLI 指南](wiki/CLI-Guide.md) |
-| 开发者 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
+| 开发者 | [设计与工程标准](design-standards.md) → [架构设计 v0.9.1](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
 | 架构/评审 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [决策记录 v0.9](decisions.md) → 专项架构设计文档 |
 | 项目/预算 | [项目详细规划](project-planning.md) → [当前状态与任务规划 v0.9](roadmap.md) → [成本与价格文档](pricing-and-cost.md) |
 
@@ -20,7 +20,7 @@
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [架构设计 v0.9](architecture.md) | 当前有效 | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛与下一阶段边界 |
+| [架构设计 v0.9.1](architecture.md) | 当前有效 | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛与下一阶段边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
 | [API 契约与接口规范](api-contract.md) | 当前有效 | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook 与端点目录 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | 当前有效（CLI-1~CLI-5 首期） | CLI 独立拆分与自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与集成测试 |
@@ -49,7 +49,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`（fmt、clippy、全量 SQLx 集成测试、RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI 漂移、TypeScript schema 漂移、Vitest、生产构建）。
-- 最近一次全量 CI：提交 `e4e9a17` **成功**（[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)）。本地开发栈真实 HTTP 冒烟与 Web 51 个组件测试同样通过，详情见 [发布说明](wiki/Release-Notes.md)。
+- 最近一次全量 CI：提交 `9e60cd5` **成功**（[run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)），覆盖 cloudfile-cli 单元/Mock/真实 API 集成测试、cloudfile 自动发现测试、既有后端与 Web 测试、OpenAPI/TS schema 漂移检查。本地开发栈真实 HTTP 冒烟与 Web 51 个组件测试同样通过，详情见 [发布说明](wiki/Release-Notes.md)。
 - 当前环境未接入自动化 Playwright E2E（按决定暂缓）；质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest 与容器冒烟承担。
 
 ## 5. 文档维护要求

@@ -3,8 +3,8 @@
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
 - **当前架构基线**：v0.9（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
-- **最新代码提交**：`e4e9a17`（`feat: add share security and internal authorization (M11)`）
-- **最近全量 CI**：GitHub Actions **成功**（[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)，Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过）
+- **最新代码提交**：`9e60cd5`（`feat: split standalone cloudfile-cli with CLI-1~5 and sync engine`）
+- **最近全量 CI**：GitHub Actions **成功**（[run 51893396610](https://github.com/1910965005/cloudfile/actions/runs/51893396610)，Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过；含 cloudfile-cli 全部单元/Mock/真实 API 集成测试）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
 ## 当前已实现能力（首期/可运行基线）

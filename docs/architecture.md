@@ -1,11 +1,11 @@
-# cloudfile 架构设计（v0.9）
+# cloudfile 架构设计（v0.9.1）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10 与 M11 首期实现收敛） |
-| 架构版本 | v0.9 |
+| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11 与独立 cloudfile-cli 首期实现收敛） |
+| 架构版本 | v0.9.1 |
 | 日期 | 2026-12-26 |
-| 上一版本 | v0.8 |
+| 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
 | 关联文档 | [API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
