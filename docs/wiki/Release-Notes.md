@@ -2,7 +2,7 @@
 
 当前版本：`0.2.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `ffce852` 已通过 GitHub Actions 全量测试（[run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+> **全量 CI 状态**：提交 `af44915` 已通过 GitHub Actions 全量测试（[run 51935292448](https://github.com/1910965005/cloudfile/actions/runs/51935292448)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
 
 ## 0.5 CLI 交互式 Shell、设备授权与视觉体验（2026-12-26）
 
@@ -23,7 +23,7 @@
   - 提交 `ffce852` 通过 GitHub Actions 全量 CI（[run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试，含新增 `device_auth_api` 2 个集成测试、`login_mock` 3 个登录/Mock 测试、shell 6 个单元测试、`doctor` token 过期提醒测试）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移、Vitest 53 tests、Web 生产构建、生产 Compose 模板校验）全部通过；
   - 本地 `cargo fmt --all`、`cargo clippy -p cloudfile -p cloudfile-cli --all-targets -- -D warnings`、`cargo check -p cloudfile-cli --all-targets`、Web `pnpm typecheck` / `pnpm test` / `pnpm build` 通过；
   - 期间补充 CI 失败注解以输出失败测试名与 panic 上下文；另记录到既有 `async_jobs` 集成测试在 CI 偶发失败（与本次变更无关，重跑通过）。
-- **发布**：统一发布版本 `v0.2.0`（CLI 三平台产物 + `cloudfile`/`cloudfile-web` 镜像），需在 tag 后验证 Release workflow、GHCR 公开拉取与 Release 附件。
+- **发布验证**：统一版本 `v0.2.0` 已发布（Release workflow [run 51935677165](https://github.com/1910965005/cloudfile/actions/runs/51935677165) success）：[GitHub Release v0.2.0](https://github.com/1910965005/cloudfile/releases/tag/v0.2.0) 含三平台 CLI 归档与 `SHA256SUMS`；GHCR `ghcr.io/1910965005/cloudfile`、`cloudfile-web` 的 `v0.2.0`/`latest` 均匿名 manifest 200（`linux/amd64`）。
 
 ## 0.4 发布流水线、GHCR 镜像与生产 Compose 组模板（2026-12-26）
 
@@ -40,7 +40,7 @@
   - `deploy/compose/.env.example`：简化分组模板；根 `.env.example`（开发）保留；新增 `scripts/init-prod-env.sh` 生成 `deploy/compose/.env`（随机 DB/RustFS/管理员密码、0600、可选 --domain 自动切 https 配置）；
   - 删除旧根 `compose.prod.yaml` 与 `.env.production.example`，迁移文档与 Makefile 目标；CI 新增 HTTP/Caddy/Build Compose 模板 `config -q` 校验。
 - **文档更新**：重写 `docs/deployment.md` 与 Wiki `Deployment-Guide`（发布/GHCR/Compose 组/HTTPS/备份/升级），同步 CLI-Guide、Development-Guide、Home、Architecture-Overview、INDEX、PROJECT、Release-Notes。
-- **验证与修复**：提交 `0e9669b` 与发布收尾提交 `404e83c` 均通过全量 CI（最新 [run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)）；期间修复 `cloudfile-cli` 的 rustls 加密提供者与工作区 `aws-lc-rs` 冲突（恢复 `hyper-rustls` 默认特性），补充 release workflow `--locked`/prerelease `latest` 控制/workflow_dispatch 本地镜像 smoke，Caddy 日志轮转，以及 `init-prod-env.sh` 无 openssl 环境的随机数回退。
+- **验证与修复**：提交 `0e9669b` 与发布收尾提交 `404e83c` 均通过全量 CI（[run 51911782054](https://github.com/1910965005/cloudfile/actions/runs/51911782054)）；期间修复 `cloudfile-cli` 的 rustls 加密提供者与工作区 `aws-lc-rs` 冲突（恢复 `hyper-rustls` 默认特性），补充 release workflow `--locked`/prerelease `latest` 控制/workflow_dispatch 本地镜像 smoke，Caddy 日志轮转，以及 `init-prod-env.sh` 无 openssl 环境的随机数回退。
 - **首发发布 `v0.1.0`**：[GitHub Release](https://github.com/1910965005/cloudfile/releases/tag/v0.1.0) 已发布，包含 `cloudfile-cli-linux-x86_64.tar.gz`、`cloudfile-cli-windows-x86_64.zip`、`cloudfile-cli-android-arm64-v8a.tar.gz` 与 `SHA256SUMS`；GHCR `ghcr.io/1910965005/cloudfile`、`ghcr.io/1910965005/cloudfile-web` 的 `v0.1.0`/`latest`（`linux/amd64`）已推送并设为 public，已验证匿名 manifest 拉取可用，OCI labels 含 source/revision/version。发布 workflow 成功（[run 51908804037](https://github.com/1910965005/cloudfile/actions/runs/51908804037)）；过程修复了 GitHub Release job 下载 buildx artifact 导致解压失败及缺少 git checkout 两个问题（`1760640`、`28155c9`）。
 - **未做/后续**：Nginx TLS overlay、外部 DB/S3 overlay 与多架构镜像后续评估；当前发布首发 `linux/amd64`、CLI Linux/Windows x86_64 与 Android arm64-v8a。
 

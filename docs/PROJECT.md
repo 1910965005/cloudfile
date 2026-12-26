@@ -4,7 +4,7 @@
 
 - **当前架构基线**：v0.9（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
 - **最新代码提交**：`9e60cd5`（`feat: split standalone cloudfile-cli with CLI-1~5 and sync engine`）
-- **最近全量 CI**：GitHub Actions **成功**（[run 51933299890](https://github.com/1910965005/cloudfile/actions/runs/51933299890)，提交 `ffce852`；Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验）
+- **最近全量 CI**：GitHub Actions **成功**（[run 51935292448](https://github.com/1910965005/cloudfile/actions/runs/51935292448)，提交 `af44915`；Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
 ## 当前已实现能力（首期/可运行基线）
@@ -20,7 +20,7 @@
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
 | 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建、生产 Compose 组模板校验；GitHub-hosted CI 自动执行 |
-| 发布与部署 | 已发布 [`v0.1.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.1.0)：统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 发布与部署 | 已发布 [`v0.2.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.2.0)（CLI-6~8：交互式 shell、语法/错误高亮、Web 设备授权登录与 `login/logout`）；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
