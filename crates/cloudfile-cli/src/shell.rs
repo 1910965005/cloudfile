@@ -266,7 +266,6 @@ impl ShellSession {
         };
         let profile_names: Vec<String> = file.profiles.keys().cloned().collect();
         let space_names: Vec<String> = spaces.iter().map(|space| space.name.clone()).collect();
-        let mut global = global;
         let profile = config.profile.clone();
         if global.profile.is_none() {
             global.profile = Some(profile.clone());
@@ -813,12 +812,13 @@ impl ShellSession {
             if token.starts_with('-') {
                 out.push(token.clone());
                 let takes_value = value_flags.contains(&token.as_str()) || token == "--parents";
-                if takes_value && !token.contains('=') {
-                    if let Some(value) = args.get(i + 1) {
-                        out.push(value.clone());
-                        i += 2;
-                        continue;
-                    }
+                if takes_value
+                    && !token.contains('=')
+                    && let Some(value) = args.get(i + 1)
+                {
+                    out.push(value.clone());
+                    i += 2;
+                    continue;
                 }
                 i += 1;
                 continue;
@@ -1332,15 +1332,11 @@ fn should_record_history(line: &str) -> bool {
         return false;
     }
     let lower = line.to_ascii_lowercase();
-    if lower.contains("--token")
+    !(lower.contains("--token")
         || lower.contains("--password")
         || lower.contains("password=")
         || lower.contains("cfat_")
-        || lower.contains("cf_")
-    {
-        return false;
-    }
-    true
+        || lower.contains("cf_"))
 }
 
 struct ShellHistory {
@@ -1707,10 +1703,8 @@ impl Completer for ShellCompleter {
                                 .extend(root.subcommands.iter().map(|name| (name.clone(), None)));
                         }
                     }
-                    "history" => {
-                        if tokens.len() >= 2 {
-                            candidates.push(("clear".to_owned(), None));
-                        }
+                    "history" if tokens.len() >= 2 => {
+                        candidates.push(("clear".to_owned(), None));
                     }
                     _ => {}
                 }

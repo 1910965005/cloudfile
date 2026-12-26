@@ -186,6 +186,28 @@ impl From<serde_json::Error> for CliError {
 
 pub type CliResult<T> = Result<T, CliError>;
 
+/// Format an error for stderr. Non-TTY keeps the historical plain format
+/// (`error: message`); interactive terminals add a highlighted code and hint.
+pub fn format_error(error: &CliError, color: bool) -> String {
+    if !color {
+        return format!("error: {error}");
+    }
+    use crate::color::{CYAN, DIM, RED_BOLD, paint};
+    let label = match error.code.as_deref().filter(|code| !code.is_empty()) {
+        Some(code) => format!("error[{code}]"),
+        None => "error".to_owned(),
+    };
+    let mut rendered = format!("{}: {}", paint(&label, RED_BOLD, true), error.message);
+    if let Some(hint) = error.effective_hint() {
+        rendered.push_str(&format!(
+            "\n  {}: {}",
+            paint("help", CYAN, true),
+            paint(&hint, DIM, false)
+        ));
+    }
+    rendered
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,26 +240,4 @@ mod tests {
             EXIT_CONFLICT
         );
     }
-}
-
-/// Format an error for stderr. Non-TTY keeps the historical plain format
-/// (`error: message`); interactive terminals add a highlighted code and hint.
-pub fn format_error(error: &CliError, color: bool) -> String {
-    if !color {
-        return format!("error: {error}");
-    }
-    use crate::color::{CYAN, DIM, RED_BOLD, paint};
-    let label = match error.code.as_deref().filter(|code| !code.is_empty()) {
-        Some(code) => format!("error[{code}]"),
-        None => "error".to_owned(),
-    };
-    let mut rendered = format!("{}: {}", paint(&label, RED_BOLD, true), error.message);
-    if let Some(hint) = error.effective_hint() {
-        rendered.push_str(&format!(
-            "\n  {}: {}",
-            paint("help", CYAN, true),
-            paint(&hint, DIM, false)
-        ));
-    }
-    rendered
 }
