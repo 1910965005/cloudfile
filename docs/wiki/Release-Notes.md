@@ -4,6 +4,23 @@
 
 > **全量 CI 状态**：提交 `e4e9a17` 已通过 GitHub Actions 全量测试（[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建）全部步骤成功。
 
+## 0.3 cloudfile-cli 独立化与 CLI-1 ~ CLI-5 首期（2026-12-26）
+
+- **CLI 独立拆分**：新增独立 crate/二进制 `crates/cloudfile-cli`（`cloudfile-cli`）；删除服务端 `cli.rs` 模块与 `cloudfile::cli` 库导出，服务端不再内置 CLI 实现。
+- **自动发现**：`cloudfile cli ...` 按 `CLOUDFILE_CLI_BIN` → 同目录 `cloudfile-cli(.exe)` → `PATH` 查找独立二进制，透传全部参数/标准流并原样返回退出码；未找到时输出明确错误。新增 `crates/cloudfile/tests/cli_delegate.rs` 覆盖环境变量、同目录、PATH 与缺失场景。
+- **CLI-1 工程稳定与脚本友好**：
+  - 全局选项：`--api-url/--token/--token-stdin/--profile/--config/--json/--quiet/--verbose/--no-progress/--dry-run/--timeout/--retries`（可前后置）；
+  - JSON 配置 + 多 profile（Linux/Android `~/.config/cloudfile/config.json`、Windows `%APPDATA%\cloudfile\config.json`；Unix `0600` 原子写）；`config path|list|get|set|use|remove`；Token 优先级 `--token`/`--token-stdin` > `CLOUDFILE_API_TOKEN` > profile；Token 掩码不回显；
+  - stdout 仅结果、默认 TSV / `--json` JSON；统一退出码 0/1/2/3/4/5/6/7/8/9；幂等请求重试与 429 `Retry-After` 退避，POST 不自动重试；
+  - `doctor` 检查 system-info/auth-me/capabilities/spaces/healthz；`completion bash|zsh|fish|powershell|elvish` 输出补全模板。
+- **CLI-2 API 对齐命令**：空间 UUID/名称解析、`space:path` 路径解析（后端 `folders/resolve` + 父目录条目精确匹配）；`ls/stat/mkdir（含 --parents）/rename/move/copy/copy-job/copy-cancel`；回收站 `trash list|purge|restore|clear|batch` 与单条 `remove/restore`；`versions/download-version/restore-version/delete-version`；`share create|list|revoke|stats|unlock`（M11 密码/次数/固定版本/解锁）；`search/activity/file-requests/directory/members`。
+- **CLI-3 传输引擎**：`upload` 支持 `--mode auto|proxy|direct`（预签名直传，服务端未启用时允许回退）、CRC64NVME Base64 校验和绑定预签名、单次/分片、`--transfers` 并发分片/文件/下载、`ListParts` 断点续传、`--resume <uploadId>`、失败提示续传 ID、递归目录上传保留结构；`download` 支持 Range 续传、文件夹递归与并发、大小校验；`--dry-run` 预演。
+- **CLI-4 本地同步引擎**：`sync pull|push|status|watch` + `sync snapshot|changes`；状态文件（默认 `<localDir>/.cloudfile-sync.json`）保存 opaque 游标/代次/节点表/远端根/本地文件 size+mtime；snapshot 分页 + changes 增量；`410 sync_reset_required` 自动全量重建；pull 使用 `.cloudfile-part` 临时文件后原子替换、`--delete` 仅删除已跟踪路径；push 创建缺失目录、新文件上传、已有文件上传新版本、`--conflict skip|overwrite|rename`、远端新版本不覆盖、`--delete` 仅将已跟踪且本地缺失的远端节点移入回收站；watch 轮询+Ctrl-C 优雅退出；状态原子写。
+- **CLI-5 契约/生态/三平台**：OpenAPI 路径覆盖由 Mock/真实 API 集成测试约束；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/cli-release.yml`（workflow_dispatch / `cli-v*` tag 构建 Linux/Windows/Android aarch64 产物）；[CLI 使用指南](CLI-Guide.md) 与 [cloudfile-cli 架构与接口规范](../cli-architecture.md) 重写。
+- **测试**：CLI 单元测试（配置掩码/HTTP 错误映射/CRC64 向量/Content-Type/目标解析）；Mock 服务集成测试（503 重试、401/404/409/网络退出码、tokio 多线程 server、Token 优先级、`--token-stdin`、配置读取）；真实 API 集成测试（配置/profile、路径/目录/stat/rename/move/copy、单次/分片/代理/直传/续传/版本、递归上传下载、分享 M11、异步文件夹复制 job、搜索/活动/文件请求/目录/成员、回收站批量+清空、sync pull/push/status/增量/410 恢复/dry-run）；`cloudfile cli` 自动发现 4 项测试。
+- **行为变更**：`cloudfile cli` 不再由服务端二进制内置执行，需要可用的 `cloudfile-cli`（同目录或 PATH 或 `CLOUDFILE_CLI_BIN`）；旧 `cloudfile cli sync <space>`、`share file <id>` 等首期语法调整为子命令（`sync snapshot/changes/pull/...`、`share create file ...`）。
+- **未实现/后续**：`sync watch` 仍为轮询（无 SSE/文件事件/FUSE 挂载）、无后台守护进程、无 keyring/OIDC 设备登录、无三方文本合并；Android 以 Termux/NDK 构建为主；发布流水线需手动触发或 tag。
+
 ## 0.2 v0.9 文档与接口契约加固（2026-12-26）
 
 - 架构文档升级到 v0.9：新增“实现收敛、接口加固与下一阶段边界”章节（已实现能力矩阵、进程/队列拓扑、接口契约约定、数据与事务完整性、Web 交互加固、下一大进程边界），并修正共享/WebDAV/文件版本/异步清理章节中过期的“规划”状态。

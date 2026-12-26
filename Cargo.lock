@@ -752,6 +752,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloudfile-cli"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "cloudfile",
+ "cloudfile-storage",
+ "crc64fast-nvme",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "cloudfile-dav"
 version = "0.1.0"
 dependencies = [

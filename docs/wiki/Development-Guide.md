@@ -32,6 +32,7 @@ crates/
   cloudfile-storage/     S3 适配与 RustFS 兼容套件
   cloudfile-preview/     独立预览 Worker crate（图片解码缩放/清理/pack 封口）
   cloudfile-dav/         独立 WebDAV 网关 crate（Token 认证/锁/流式）
+  cloudfile-cli/         独立 CLI crate（cloudfile-cli：配置/API 客户端/传输/同步/集成测试）
 web/
   src/
     app/                路由、AppShell、Context、ToastProvider、router.tsx
@@ -58,6 +59,11 @@ make clean        # 删除数据卷（慎用）
 
 # Rust
 sudo docker compose exec -T api cargo fmt --all -- --check
+sudo docker compose exec -T -e CARGO_NET_OFFLINE=true api cargo test -p cloudfile-cli
+sudo docker compose exec -T api cargo build -p cloudfile-cli --release
+# 注：cloudfile-cli 的 tests/cli_api.rs 通过 #[sqlx::test] 使用 PostgreSQL 与 S3 环境；
+# 低资源环境运行 CLI 集成测试时需覆盖公开 endpoint（与全量测试相同）：
+sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api cargo test -p cloudfile-cli
 sudo docker compose exec -T api cargo clippy --workspace --all-targets -- -D warnings
 # 在 api 容器内跑全量测试时覆盖公开 endpoint，避免预签名下载测试访问容器 loopback：
 sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api \
@@ -123,6 +129,7 @@ sudo docker compose -f compose.prod.yaml --env-file .env.production.example conf
 
 ## 8. 测试与质量门禁
 
+- **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/cli-release.yml` 支持 Windows/Linux/Android aarch64 构建。
 - **GitHub Actions 全量 CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）；最近一次提交 `e4e9a17` 全部成功（run 51862860456）。
 - 提交前至少：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build。
 - 阶段合并前：完整 `cargo test --workspace --all-targets`、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）。

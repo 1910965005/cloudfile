@@ -15,11 +15,11 @@
 | 文件与传输 | 空间/目录/文件元数据、重命名、同空间移动、文件复制与文件夹异步复制（`copy_job`/staging/配额预占/进度/取消）、单次/分片/中转/直传上传、续传、代理/预签名下载（Range）、图片缩略图与预览灯箱、pack 封存/GC/LRU 缓存 |
 | 生命周期 | 回收站软删除/恢复/永久删除、批量 purge/restore/清空（`trash_batch`/`trash_batch_item` 异步逐项结果）、保留期清理、文件多版本（上传新版本/历史下载/恢复/删除/清理）、配额预占/结算/释放/对账 |
 | 共享与安全 | 公开只读分享 `/s/{token}` 与统一 `/s/{token}/download`（文件/zip/tar.gz、`entry`/`path`、`?download=1`）；M11 密码保护（Argon2id + 30 分钟访问会话）、最大访问/下载次数、固定版本保护、访问/下载统计、JSON/aria2 manifest；内部共享 `received/outgoing/public-links`、目录查找、节点授权/团队空间成员管理 UI |
-| 协议与客户端 | 独立 WebDAV 网关 `cloudfile-dav`（`/dav/`、Token Basic/Bearer、锁/版本/回收站/配额/限流）、Web `/settings/webdav` 引导、Rust CLI `cloudfile cli`（目录/上传/续传下载/回收站/版本/分享/同步基础）、Web SPA |
+| 协议与客户端 | 独立 WebDAV 网关 `cloudfile-dav`（`/dav/`、Token Basic/Bearer、锁/版本/回收站/配额/限流）、Web `/settings/webdav` 引导、独立 Rust CLI **`cloudfile-cli`**（配置/profile/临时 Token、路径解析、目录/文件操作、proxy/direct/分片并发/续传传输、完整分享/回收站/版本/搜索/活动/文件请求、快照+游标本地同步引擎 pull/push/status/watch；`cloudfile cli` 自动发现转交；Windows/Linux/Android 构建支持）、Web SPA |
 | 发现与集成 | 文件请求 `/r/{token}`（公开单文件受限提交）、搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity`、Webhook（HMAC-SHA256、重试/死信、`scan` 队列） |
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
-| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建；GitHub-hosted CI 自动执行 |
+| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建；GitHub-hosted CI 自动执行 |
 
 ## 架构一句话
 
@@ -52,7 +52,8 @@ api（Rust/Axum：认证/空间/元数据/上传/下载/配额/版本/分享/搜
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0013`、任务队列/Worker、OpenAPI 生成、CLI 子命令 |
+| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0013`、任务队列/Worker、OpenAPI 生成 |
+| `crates/cloudfile-cli/` | 独立 CLI `cloudfile-cli`（配置/传输/同步引擎/命令/集成测试） |
 | `crates/cloudfile-storage/` | S3 适配、流式上传/下载、预签名、校验、RustFS 兼容套件 |
 | `crates/cloudfile-preview/` | 独立预览 Worker |
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关 |
@@ -86,6 +87,7 @@ sudo docker compose exec -T web-dev sh -c 'pnpm typecheck && pnpm test && pnpm b
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 架构、数据流、模块/队列/安全边界与文档阅读路线 |
 | [架构设计 v0.9](architecture.md) | 总体架构、模块边界、各子系统与 v0.9 实现收敛/接口加固 |
 | [API 契约与接口规范](api-contract.md) | 认证/错误/分页/202 异步/能力 Token/Webhook 约定与端点目录 |
+| [cloudfile-cli 架构与接口规范](cli-architecture.md) | CLI 拆分/自动发现、配置与 Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [OpenAPI 契约](../openapi/openapi.json) | 字段级可机读契约 |
 | [决策记录](decisions.md) | D/O/T/P/W/S/SH/RV/GW/AJ/R 与 v0.9 C1-C7 决策 |
 | [设计与工程标准](design-standards.md) | 架构/URL/API/DB/存储/任务/安全/前端/测试/文档统一标准 |
@@ -103,6 +105,7 @@ sudo docker compose exec -T web-dev sh -c 'pnpm typecheck && pnpm test && pnpm b
 
 ## 当前边界（未实现/后续讨论项）
 
+- CLI 后续：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
 - Web 批量选择/批量操作、TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；OpenAPI SDK、Tauri 2 桌面端/PWA；OTel、多实例共享限流、`cargo nextest`/`cargo deny`、自动化告警；Playwright E2E 暂缓。

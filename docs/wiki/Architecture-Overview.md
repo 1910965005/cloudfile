@@ -35,6 +35,7 @@ api
 
 开发环境：compose.yaml（app profile：postgres/rustfs/dex/api/worker/preview-worker/worker-copy/worker-scan/dav/web-dev）
 生产环境：compose.prod.yaml（生产 Rust 非 root 镜像、Nginx Web 静态镜像、PostgreSQL/RustFS、独立凭据与健康检查）
+客户端：Web SPA、独立 cloudfile-cli（cloudfile cli 自动发现并转交）、WebDAV 客户端；CLI 只走公开 REST API + Token，不访问数据库/对象存储 SDK
 ```
 
 队列隔离避免长复制、外部 Webhook、清理与媒体解码互相阻塞；所有 Worker 通过租约、幂等键、重试/死信与优雅停机运行。
@@ -56,6 +57,7 @@ api
 | `crates/cloudfile-storage/` | S3 适配、流式传输、预签名、校验、RustFS 兼容 | [RustFS 兼容性](../rustfs-compatibility.md) |
 | `crates/cloudfile-preview/` | 独立预览 Worker（图片解码/缩放、EXIF、pack 封口/GC） | [架构 §7](../architecture.md) |
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关（Token、锁、流式、版本/回收站） | [共享与 WebDAV 架构 §6](../sharing-webdav-architecture.md) |
+| `crates/cloudfile-cli/` | 独立官方 CLI `cloudfile-cli`：配置/profile/临时 Token、API 客户端、传输引擎（proxy/direct/分片并发/CRC64NVME/续传）、本地同步引擎（pull/push/status/watch）、集成测试 | [cloudfile-cli 架构](../cli-architecture.md) |
 | `web/` | React SPA + `@cloudfile/upload-core` + Vitest | [Web 界面指南](../web-ui-guide.md) |
 | `crates/cloudfile/migrations/0001..0013` | 数据库迁移（只追加） | [项目规划 §2.3](../project-planning.md) |
 

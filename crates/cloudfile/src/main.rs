@@ -1,6 +1,12 @@
 #![forbid(unsafe_code)]
 
-use std::{net::SocketAddr, path::PathBuf, time::Duration};
+use std::{
+    env,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    process::Command as ProcessCommand,
+    time::Duration,
+};
 
 use clap::{Args, Parser, Subcommand};
 use cloudfile::{
@@ -35,8 +41,15 @@ enum Command {
     Openapi(OpenapiArgs),
     /// Run the background lifecycle worker.
     Worker(WorkerArgs),
-    /// Interact with the REST API using an API token.
-    Cli(cloudfile::cli::CliArgs),
+    /// Run the standalone cloudfile-cli binary (auto-discovered).
+    Cli(CliPassthroughArgs),
+}
+
+#[derive(Debug, Args)]
+struct CliPassthroughArgs {
+    /// Arguments forwarded verbatim to cloudfile-cli.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -85,9 +98,62 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Migrate => run_migrate().await?,
         Command::Openapi(args) => write_openapi(args)?,
         Command::Worker(args) => run_worker(args).await?,
-        Command::Cli(args) => cloudfile::cli::run(args).await?,
+        Command::Cli(args) => {
+            let code = run_external_cli(&args.args)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
     }
     Ok(())
+}
+
+/// Locate the standalone `cloudfile-cli` binary:
+/// 1. CLOUDFILE_CLI_BIN override;
+/// 2. sibling of the current `cloudfile` executable;
+/// 3. first matching executable in PATH.
+fn find_cloudfile_cli() -> Option<PathBuf> {
+    if let Some(path) = env::var_os("CLOUDFILE_CLI_BIN") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let binary_name = if cfg!(windows) {
+        "cloudfile-cli.exe"
+    } else {
+        "cloudfile-cli"
+    };
+    if let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let candidate = dir.join(binary_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        let candidate = dir.join(binary_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn run_external_cli(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> {
+    let Some(binary) = find_cloudfile_cli() else {
+        return Err(
+            "cloudfile-cli executable not found; build it with `cargo build -p cloudfile-cli` or set CLOUDFILE_CLI_BIN"
+                .into(),
+        );
+    };
+    let status = ProcessCommand::new(&binary)
+        .args(args)
+        .status()
+        .map_err(|error| format!("failed to launch {}: {error}", Path::new(&binary).display()))?;
+    Ok(status.code().unwrap_or(1))
 }
 
 async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {

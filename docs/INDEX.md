@@ -11,7 +11,7 @@
 | 新用户 | [项目概览](PROJECT.md) → [Wiki 快速开始](wiki/Getting-Started.md) → [架构总览](wiki/Architecture-Overview.md) → [用户操作手册](wiki/User-Guide.md) → [共享指南](wiki/Sharing-Guide.md) → [WebDAV 连接指南](wiki/WebDAV-Guide.md) |
 | 管理员 | [管理员手册](wiki/Admin-Guide.md) → [运维 Runbook](wiki/Operations-Runbook.md) → [生产部署指南](deployment.md) |
 | 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
-| 集成开发者 | [API 契约与接口规范](api-contract.md) → [API 指南](wiki/API-Guide.md) → [OpenAPI 契约](../openapi/openapi.json) → [CLI 指南](wiki/CLI-Guide.md) |
+| 集成开发者 | [API 契约与接口规范](api-contract.md) → [API 指南](wiki/API-Guide.md) → [OpenAPI 契约](../openapi/openapi.json) → [cloudfile-cli 架构](cli-architecture.md) → [CLI 指南](wiki/CLI-Guide.md) |
 | 开发者 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
 | 架构/评审 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [决策记录 v0.9](decisions.md) → 专项架构设计文档 |
 | 项目/预算 | [项目详细规划](project-planning.md) → [当前状态与任务规划 v0.9](roadmap.md) → [成本与价格文档](pricing-and-cost.md) |
@@ -23,6 +23,7 @@
 | [架构设计 v0.9](architecture.md) | 当前有效 | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛与下一阶段边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
 | [API 契约与接口规范](api-contract.md) | 当前有效 | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook 与端点目录 |
+| [cloudfile-cli 架构与接口规范](cli-architecture.md) | 当前有效（CLI-1~CLI-5 首期） | CLI 独立拆分与自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与集成测试 |
 | [决策记录 v0.9](decisions.md) | 当前有效 | D/O/T/P/W/S/SH/RV/GW/AJ/R 与 v0.9 C1-C7 决策、理由与取舍 |
 | [设计与工程标准 v0.9](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
 | [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现（含 7.1/7.2 M11） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关、文件请求/搜索/活动/Webhook 衔接 |
@@ -42,7 +43,7 @@
 | [成本与价格文档](pricing-and-cost.md) | 成本公式、档位预算、假设参数示例、可选商业化定价、成本优化与采购清单 |
 | [生产部署指南](deployment.md) | 生产 Compose、生产镜像、TLS 反代、直传模式、备份恢复、上线清单 |
 | [运维手册](operations.md) | Prometheus 指标、请求 ID、限流、回收站/分享/预览/备份、队列与告警 |
-| [Wiki 操作手册首页](wiki/Home.md) | 用户/管理员/共享/WebDAV/部署/运维/开发/API/排障/发布说明 |
+| [Wiki 操作手册首页](wiki/Home.md) | 用户/管理员/共享/WebDAV/CLI/部署/运维/开发/API/排障/发布说明 |
 | [发布说明与里程碑](wiki/Release-Notes.md) | 每个里程碑的迁移、行为变更与验证记录 |
 
 ## 4. 测试与验证状态

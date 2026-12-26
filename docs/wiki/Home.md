@@ -23,7 +23,7 @@
 | [快速开始](Getting-Started.md) | 所有人 | 启动开发栈、登录、首次验证 |
 | [用户操作手册](User-Guide.md) | 普通用户 | 登录、文件浏览/上传/下载/预览/版本/回收站/分享/搜索/活动/设置 |
 | [共享操作指南](Sharing-Guide.md) | 用户/集成 | 内部共享/公开分享、密码与次数限制、固定版本、`/s/{token}` 下载与 manifest/aria2 |
-| [Rust CLI 使用指南](CLI-Guide.md) | 用户/集成 | API Token、目录、分片/续传上传、续传下载、回收站/版本/分享/同步 |
+| [cloudfile-cli 使用指南](CLI-Guide.md) | 用户/集成 | 独立 CLI 安装/配置/Token、路径、目录/文件、proxy/direct/续传传输、回收站/版本/分享、搜索/活动/文件请求、本地同步、退出码 |
 | [WebDAV 连接指南](WebDAV-Guide.md) | 用户/客户端/运维 | WebDAV 端点、API Token 密码、Windows/macOS/rclone/Office 配置、`/settings/webdav` 引导 |
 | [管理员手册](Admin-Guide.md) | 平台管理员 | 运维总览、配额管理、应急模式、API Token、Webhook、共享与审计 |
 | [部署指南](Deployment-Guide.md) | 运维/部署人员 | 开发环境、生产 Compose、TLS 反代、直传模式、升级回滚 |
@@ -34,6 +34,7 @@
 | [发布说明与里程碑](Release-Notes.md) | 所有人 | 阶段/标签、迁移、破坏性变更、测试与验证记录 |
 | [文档中心](../INDEX.md) | 所有人 | 全部文档导航与状态说明 |
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
+| [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | 领域详细设计 |
@@ -59,7 +60,8 @@
 - 文件：浏览、本地搜索过滤、排序、新建文件夹、上传（中转/直传/分片/续传）、下载（代理/直连/Range）、图片缩略图与预览灯箱、文件/文件夹复制（文件夹异步 job）、回收站批量/清空、文件多版本（上传新版本/历史下载/恢复/删除/清理）
 - 分享：公开只读分享 `/s/{token}` 与统一 `/s/{token}/download`（文件/zip/tar.gz、`entry`/`path`、`?download=1`）、内部共享 `received/outgoing/public-links`、授权边界路径；M11 起支持公开分享密码/访问与下载次数限制/固定版本/统计/manifest/aria2、目录查找与授权/成员管理 UI
 - 文件请求、搜索、活动、Webhook：`/r/{token}` 公开提交页、`/api/v1/search` 元数据搜索、`/api/v1/activity` 审计时间线、平台管理员 Webhook + HMAC-SHA256 重试/死信
-- WebDAV：独立 `cloudfile-dav` 服务、`/dav/`、Token Basic/Bearer、锁、版本覆盖、回收站、配额 507、限流、`/settings/webdav` 引导；Rust CLI `cloudfile cli`
+- WebDAV：独立 `cloudfile-dav` 服务、`/dav/`、Token Basic/Bearer、锁、版本覆盖、回收站、配额 507、限流、`/settings/webdav` 引导
+- CLI：独立 `cloudfile-cli`（`cloudfile cli` 自动发现转交）；配置 profile/临时 Token、完整元数据/分享/回收站/版本/搜索/活动/文件请求命令、proxy/direct/分片并发/CRC64NVME/续传传输、快照+游标本地同步 pull/push/status/watch；Linux/Windows/Android 构建
 - Web：Nextcloud 式应用壳、稳定 ID 路由、主题 Token、位置栏融合面包屑与路径跳转、搜索类型图标与详情直达、居中简化登录页、移动端 `100dvh` 侧边栏与安全区适配
 - 设置/管理：主题、API Token、上传偏好、WebDAV 引导、管理员运维总览/空间配额/应急模式
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、多队列 Worker 隔离、任务归档与指标、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南

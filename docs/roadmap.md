@@ -31,11 +31,12 @@
 | 阶段 9（Phase 1-3 + v0.9 收敛） | 已完成 | 应用壳/稳定 ID 路由/Fluent 主题、文件列表/网格/预览/上传/详情/移动/复制/回收站、设置/API Token/上传偏好、管理员配额/应急模式、`upload-core` workspace 包、位置栏融合/长文件名/搜索/登录/移动端体验收敛 |
 | 阶段 10（首期） | 已完成 | `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒、`compact_space`/`prune_expired_changes`、Web SSE Query 失效联动 |
 | 阶段 11 / v0.8 首批（M6-M10） | 首期已实现 | 回收站（含批量/清空）、公开只读分享与统一 `/s/{token}/download`、内部共享列表/授权边界、文件多版本、WebDAV 网关、Rust CLI、异步文件夹复制、高性能清理、文件请求 `/r/{token}`、搜索 `/search`、活动 `/activity`、Webhook；Web M9/M10 页面；仍待公开分享增强与授权管理 UI |
+| CLI-1 ~ CLI-5（cloudfile-cli） | 首期已实现 | 独立 `crates/cloudfile-cli` + `cloudfile cli` 自动发现；配置/profile/临时 Token/退出码/JSON；完整 API 对齐命令；proxy/direct/CRC64NVME/分片并发/续传传输；快照+游标本地同步 pull/push/status/watch；Mock+真实 API 集成测试；Linux/Windows/Android 构建脚本/发布流程 |
 | M11 共享安全与授权管理（7.1/7.2 首期） | 首期已实现 | 公开分享密码解锁/访问与下载次数/固定版本/访问统计/manifest+aria2；目录查找、节点授权编辑与管理页、团队空间成员管理 UI；水印/二维码、审核与通知渠道后续 |
 
 ### 1.2 代码与数据结构现状
 
-- 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker、OpenAPI）、`crates/cloudfile-storage`（S3 适配/流式/预签名/RustFS 兼容）、`crates/cloudfile-preview`（预览 Worker）、`crates/cloudfile-dav`（WebDAV 网关）。
+- 后端：`crates/cloudfile`（API、领域模块、迁移、任务 Worker、OpenAPI）、`crates/cloudfile-cli`（独立 CLI/传输/同步引擎）、`crates/cloudfile-storage`（S3 适配/流式/预签名/RustFS 兼容）、`crates/cloudfile-preview`（预览 Worker）、`crates/cloudfile-dav`（WebDAV 网关）。
 - 前端：`web/`（React + TypeScript strict + Vite + pnpm + TanStack Router + TanStack Query + openapi-fetch + Radix + Tailwind + lucide + Vitest）。
 - 数据库迁移（`crates/cloudfile/migrations/`）：
   - `0001_task_queue.sql`：`task`

@@ -1,0 +1,88 @@
+name: CLI release builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "cli-v*"
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  desktop:
+    name: cloudfile-cli (${{ matrix.artifact_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact_name: cloudfile-cli-linux-x86_64
+            artifact_path: target/release/cloudfile-cli
+          - os: windows-latest
+            artifact_name: cloudfile-cli-windows-x86_64
+            artifact_path: target/release/cloudfile-cli.exe
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-cli-release
+      - name: Build cloudfile-cli
+        shell: bash
+        run: cargo build --release -p cloudfile-cli
+      - name: Smoke test binary
+        shell: bash
+        run: ${{ matrix.artifact_path }} --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+
+  android-aarch64:
+    name: cloudfile-cli (android-aarch64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-cli-release
+      - name: Build cloudfile-cli for Android aarch64
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$ndk" ]; then
+            for candidate in "${ANDROID_HOME:-/nonexistent}"/ndk/*; do
+              if [ -d "$candidate" ]; then
+                ndk="$candidate"
+              fi
+            done
+          fi
+          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+            echo "Android NDK not found" >&2
+            exit 1
+          fi
+          toolchain="$(ls -d "$ndk"/toolchains/llvm/prebuilt/* | head -n 1)/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$toolchain/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$toolchain/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$toolchain/llvm-ar"
+          cargo build --release -p cloudfile-cli --target aarch64-linux-android
+      - name: Smoke test metadata
+        run: file target/aarch64-linux-android/release/cloudfile-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudfile-cli-android-aarch64
+          path: target/aarch64-linux-android/release/cloudfile-cli
+          if-no-files-found: error

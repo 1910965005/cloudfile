@@ -5,7 +5,7 @@
 | 文档状态 | v0.9 当前状态与后续规划（v0.8 首批 M6-M10 与 M11 共享安全与授权管理首期已实现） |
 | 日期 | 2026-12-26 |
 | 当前实现基线 | `main`（v0.9 文档基线；v0.8 首批实现提交 `ec9fa11` 及后续 M11 提交，见 `git log`） |
-| 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
+| 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
 ## 1. 项目定位与目标
@@ -241,7 +241,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | 编号 | 任务 | 内容与交付 | 依赖 | 验收 |
 | --- | --- | --- | --- | --- |
 | 13-U1 | `upload-core` 持久化升级 | 将 localStorage 续传元数据升级为 IndexedDB（配额/事务/清理），保持无 React 依赖与现有 API；Web 集成测试 | `@cloudfile/upload-core` | 续传恢复/多文件/取消/清理测试；浏览器兼容 |
-| 13-C1 | Rust CLI | 基于 OpenAPI 契约与 API Token：配置、上传（单次/分片/续传/直传）、下载、目录操作、回收站、分享、版本、基础同步（**首期已实现 `cloudfile cli`：目录/单次+分片+续传上传/续传下载/回收站/版本/分享/同步；直传会话快捷流程与对容器 API 的自动化集成测试待补**） | 稳定 API/Token | CLI 集成测试（对容器 API）、脚本友好输出/退出码 |
+| 13-C1 | 独立 cloudfile-cli | 独立 crate/二进制 `cloudfile-cli`；`cloudfile cli` 自动发现转交；配置/profile/临时 Token/退出码；元数据/版控/分享/搜索/活动/文件请求/成员命令；proxy/direct/CRC64NVME/分片并发/续传传输；快照+游标本地同步 pull/push/status/watch；**CLI-1~CLI-5 首期已实现**（文档：[cli-architecture.md](cli-architecture.md)；测试：单元 + Mock + 真实 API 集成 + 自动发现） | 稳定 API/Token | CLI 集成测试（真实 API）、脚本友好输出/退出码、Windows/Linux/Android 构建支持 |
 | 13-C2 | OpenAPI SDK 策略 | 明确生成器/支持语言与兼容策略；CI 检查契约兼容；按需发布 SDK | OpenAPI 契约 | 生成器流程与 CI 文档；示例客户端 |
 | 13-D1 | Tauri 2 桌面端 | 复用 Web SPA + upload-core + 统一同步协议（snapshot→SSE/轮询→拉取→本地事务应用+cursor），本地同步库、离线队列、安全 Token 存储 | 同步协议/upload-core/CLI 经验 | 上传/下载/续传/预览/增量同步核心流程；断网恢复与游标重置 |
 | 13-M1 | 移动端/PWA 评估 | 评估响应式 Web、PWA 安装/推送/后台同步限制与原生需求；输出评估报告与后续计划 | Web 响应式 | 评估文档与 go/no-go 决策 |
@@ -270,7 +270,8 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | M12 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
 | M13 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
 | M14 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
-| M15 | upload-core IndexedDB + 客户端同步库评估/原型（13-U1/D1） | 8-15 人日 | IndexedDB 续传、桌面端核心上传/下载/同步原型与评估 |
+| M15（CLI 首期已实现） | 独立 cloudfile-cli + 同步引擎前身（13-C1） | 6-10 人日 | 独立 crate/自动发现、CLI-1~5 首期、真实 API 集成测试、三平台构建脚本/流程 |
+| M16 | upload-core IndexedDB + 客户端同步库评估/原型（13-U1/D1） | 8-15 人日 | IndexedDB 续传、桌面端核心上传/下载/同步原型与评估 |
 
 > 投入为工程估算而非承诺，需结合实际需求优先级、媒体依赖/镜像大小和部署环境调整。
 

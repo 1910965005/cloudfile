@@ -1,0 +1,549 @@
+//! Command-line definitions for `cloudfile-cli`.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use uuid::Uuid;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "cloudfile-cli",
+    version,
+    about = "Official automation and sync CLI for cloudfile",
+    long_about = "cloudfile-cli is the script-friendly REST API client and local sync engine for cloudfile. It uses API tokens and never accesses PostgreSQL or object storage directly."
+)]
+pub struct Cli {
+    #[command(flatten)]
+    pub global: GlobalOpts,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct GlobalOpts {
+    /// Base URL of the cloudfile API.
+    #[arg(long, global = true, env = "CLOUDFILE_API_URL")]
+    pub api_url: Option<String>,
+    /// API token used as a Bearer credential (temporary override).
+    #[arg(
+        long,
+        global = true,
+        env = "CLOUDFILE_API_TOKEN",
+        hide_env_values = true
+    )]
+    pub token: Option<String>,
+    /// Read the API token from standard input.
+    #[arg(long, global = true)]
+    pub token_stdin: bool,
+    /// Configuration profile name.
+    #[arg(long, global = true, env = "CLOUDFILE_PROFILE")]
+    pub profile: Option<String>,
+    /// Path to the JSON configuration file.
+    #[arg(long, global = true, env = "CLOUDFILE_CONFIG")]
+    pub config: Option<PathBuf>,
+    /// Emit JSON (or NDJSON) on stdout.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// Reduce non-essential output.
+    #[arg(long, short = 'q', global = true)]
+    pub quiet: bool,
+    /// Print request/transfer diagnostics to stderr.
+    #[arg(long, short = 'v', global = true)]
+    pub verbose: bool,
+    /// Disable progress output on stderr.
+    #[arg(long, global = true)]
+    pub no_progress: bool,
+    /// Preview write operations without performing them.
+    #[arg(long, global = true)]
+    pub dry_run: bool,
+    /// HTTP request/stream timeout in seconds (default 300).
+    #[arg(long, global = true)]
+    pub timeout: Option<u64>,
+    /// Maximum retries for transient failures (default 3).
+    #[arg(long, global = true)]
+    pub retries: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CompletionShell {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+    Elvish,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum NodeTypeArg {
+    File,
+    Folder,
+}
+
+impl NodeTypeArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Folder => "folder",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum UploadModeArg {
+    Auto,
+    Proxy,
+    Direct,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CopyConflictArg {
+    Fail,
+    Rename,
+}
+
+impl CopyConflictArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fail => "fail",
+            Self::Rename => "rename",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SyncConflictArg {
+    Skip,
+    Overwrite,
+    Rename,
+}
+
+impl SyncConflictArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::Overwrite => "overwrite",
+            Self::Rename => "rename",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Show the authenticated user and token information.
+    Whoami,
+    /// Check connectivity, authentication, API version and capabilities.
+    Doctor,
+    /// List spaces visible to the token owner.
+    Spaces,
+    /// Local configuration profiles and tokens.
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Generate shell completion scripts.
+    Completion {
+        #[arg(value_enum)]
+        shell: CompletionShell,
+    },
+    /// List a space root or a directory path/folder.
+    Ls {
+        space: String,
+        /// Remote directory path inside the space (defaults to root).
+        path: Option<String>,
+        /// Folder ID (legacy/direct alternative to path).
+        #[arg(long)]
+        folder: Option<Uuid>,
+    },
+    /// Show metadata for a file or folder.
+    Stat {
+        /// Node UUID, `space:path`, absolute `/path`, or path under default space.
+        target: String,
+    },
+    /// Create a folder (supports multi-level paths with --parents).
+    Mkdir {
+        space: String,
+        path: String,
+        #[arg(long)]
+        parents: bool,
+        /// Parent folder ID (legacy/direct alternative to path nesting).
+        #[arg(long)]
+        parent: Option<Uuid>,
+    },
+    /// Rename a file or folder.
+    Rename { target: String, new_name: String },
+    /// Move a file or folder to another folder in the same space.
+    Move {
+        target: String,
+        /// Destination folder: folder UUID, `space:path`, or path.
+        dest: String,
+    },
+    /// Copy a file or folder. Folders use the asynchronous copy-job API.
+    Copy {
+        target: String,
+        /// Destination parent folder: folder UUID, `space:path`, or path.
+        dest: String,
+        /// New name (optional; defaults to source name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Folder conflict policy.
+        #[arg(long, value_enum, default_value = "fail")]
+        conflict: CopyConflictArg,
+        /// For folders: wait until the asynchronous copy job finishes.
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Show status of an asynchronous folder copy job.
+    CopyJob { job_id: Uuid },
+    /// Cancel an asynchronous folder copy job.
+    CopyCancel { job_id: Uuid },
+    /// Upload local file(s) or directories (proxy or presigned direct mode).
+    Upload {
+        space: String,
+        files: Vec<PathBuf>,
+        /// Destination folder ID (legacy/direct alternative to --dest).
+        #[arg(long)]
+        parent: Option<Uuid>,
+        /// Destination directory path inside the space (defaults to root).
+        #[arg(long)]
+        dest: Option<String>,
+        /// Override remote file name (single file uploads only).
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        content_type: Option<String>,
+        /// Resume an existing upload session ID.
+        #[arg(long)]
+        resume: Option<Uuid>,
+        /// Upload as a new version of an existing file.
+        #[arg(long)]
+        target_file: Option<String>,
+        /// Upload transport mode.
+        #[arg(long, value_enum, default_value = "auto")]
+        mode: UploadModeArg,
+        /// Concurrent file/part transfers (1-16).
+        #[arg(long, default_value_t = 1)]
+        transfers: usize,
+    },
+    /// Download a file or recursively download a folder.
+    Download {
+        target: String,
+        output: PathBuf,
+        /// Resume a partial local file using HTTP Range.
+        #[arg(long)]
+        resume: bool,
+        /// Concurrent file downloads for recursive folder downloads.
+        #[arg(long, default_value_t = 1)]
+        transfers: usize,
+    },
+    /// Download a historical file version.
+    DownloadVersion {
+        target: String,
+        version: String,
+        output: PathBuf,
+        #[arg(long)]
+        resume: bool,
+    },
+    /// List retained versions of a file.
+    Versions { target: String },
+    /// Restore a historical version as a new current version.
+    RestoreVersion { target: String, version: String },
+    /// Delete a non-current historical version.
+    DeleteVersion { target: String, version: String },
+    /// Recycle bin: list, batch purge/restore, clear, or inspect batch status.
+    Trash {
+        #[command(subcommand)]
+        action: Option<TrashAction>,
+    },
+    /// Move a file/folder to the recycle bin (by ID or path target).
+    Remove {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        targets: Vec<String>,
+    },
+    /// Restore a single recycle-bin root by ID.
+    Restore {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        id: Uuid,
+    },
+    /// Public share links (create/list/revoke/stats/unlock).
+    Share {
+        #[command(subcommand)]
+        action: ShareAction,
+    },
+    /// Search files and folders across accessible spaces.
+    Search {
+        query: String,
+        #[arg(long)]
+        space: Option<String>,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long)]
+        owner: Option<Uuid>,
+        #[arg(long)]
+        updated_after: Option<String>,
+        #[arg(long)]
+        updated_before: Option<String>,
+        #[arg(long)]
+        min_size: Option<i64>,
+        #[arg(long)]
+        max_size: Option<i64>,
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        offset: Option<i64>,
+    },
+    /// Show audit activity timeline.
+    Activity {
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        offset: Option<i64>,
+        #[arg(long)]
+        action: Option<String>,
+        #[arg(long)]
+        space: Option<String>,
+    },
+    /// File request management.
+    FileRequests {
+        #[command(subcommand)]
+        action: FileRequestsAction,
+    },
+    /// Directory lookup for users/teams (sharing/member pickers).
+    Directory {
+        #[command(subcommand)]
+        action: DirectoryAction,
+    },
+    /// Space membership management.
+    Members {
+        #[command(subcommand)]
+        action: MembersAction,
+    },
+    /// Raw sync snapshot/changes and local sync engine.
+    Sync {
+        #[command(subcommand)]
+        action: SyncAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigAction {
+    /// Print the effective config file path.
+    Path,
+    /// List configured profiles (tokens masked).
+    List,
+    /// Show the selected profile (token masked).
+    Get,
+    /// Create or update the selected profile using global flags.
+    Set {
+        /// Default space UUID or name for path-based commands.
+        #[arg(long)]
+        default_space: Option<String>,
+        /// Mark this profile as the default profile.
+        #[arg(long)]
+        make_default: bool,
+    },
+    /// Set the default profile.
+    Use { profile: String },
+    /// Remove a profile.
+    Remove { profile: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TrashAction {
+    /// List recycle-bin root entries.
+    List,
+    /// Permanently delete recycle-bin roots asynchronously.
+    Purge {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        ids: Vec<Uuid>,
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Restore recycle-bin roots asynchronously.
+    Restore {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        ids: Vec<Uuid>,
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Clear all visible recycle-bin roots asynchronously.
+    Clear {
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Inspect a trash batch status/result.
+    Batch { batch_id: Uuid },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ShareAction {
+    /// Create a public read-only share link.
+    Create {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        target: String,
+        #[arg(long)]
+        expires: Option<String>,
+        #[arg(long)]
+        password: Option<String>,
+        #[arg(long)]
+        max_views: Option<i64>,
+        #[arg(long)]
+        max_downloads: Option<i64>,
+        #[arg(long)]
+        pinned_version: Option<String>,
+    },
+    /// List active public links for a node.
+    List {
+        #[arg(value_enum)]
+        node_type: NodeTypeArg,
+        target: String,
+    },
+    /// Revoke a share link.
+    Revoke { link_id: Uuid },
+    /// List my active public links with counters and protection metadata.
+    Stats {
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        offset: Option<i64>,
+    },
+    /// Unlock a password-protected public share (prints access token/expiry only).
+    Unlock {
+        token: String,
+        #[arg(long)]
+        password: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FileRequestsAction {
+    List {
+        space: String,
+    },
+    Create {
+        space: String,
+        #[arg(long)]
+        folder: Uuid,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        expires: Option<String>,
+        #[arg(long)]
+        max_files: Option<i32>,
+        #[arg(long)]
+        max_total_bytes: Option<i64>,
+        #[arg(long)]
+        max_file_bytes: Option<i64>,
+        #[arg(long, value_delimiter = ',')]
+        allowed_content_types: Option<Vec<String>>,
+    },
+    Get {
+        request_id: Uuid,
+    },
+    Revoke {
+        request_id: Uuid,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DirectoryAction {
+    Users {
+        q: Option<String>,
+        #[arg(long)]
+        limit: Option<i64>,
+    },
+    Teams {
+        q: Option<String>,
+        #[arg(long)]
+        limit: Option<i64>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MembersAction {
+    List {
+        space: String,
+    },
+    Set {
+        space: String,
+        user_id: Uuid,
+        role: String,
+    },
+    Remove {
+        space: String,
+        user_id: Uuid,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SyncAction {
+    /// Raw consistent snapshot output.
+    Snapshot {
+        space: String,
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        page_token: Option<String>,
+    },
+    /// Raw incremental changes output.
+    Changes {
+        space: String,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long)]
+        limit: Option<i64>,
+    },
+    /// Pull remote snapshot/incremental changes into a local directory.
+    Pull {
+        space: String,
+        local_dir: PathBuf,
+        #[arg(long)]
+        state: Option<PathBuf>,
+        /// Delete locally tracked files that were removed remotely.
+        #[arg(long)]
+        delete: bool,
+    },
+    /// Push local directory changes to the remote space/directory.
+    Push {
+        space: String,
+        local_dir: PathBuf,
+        /// Remote destination directory path (defaults to space root).
+        #[arg(long)]
+        dest: Option<String>,
+        #[arg(long)]
+        state: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "overwrite")]
+        conflict: SyncConflictArg,
+        /// Move remote tracked files/folders missing locally to the recycle bin.
+        #[arg(long)]
+        delete: bool,
+        #[arg(long, default_value_t = 1)]
+        transfers: usize,
+    },
+    /// Show local sync state summary.
+    Status {
+        space: String,
+        local_dir: PathBuf,
+        #[arg(long)]
+        state: Option<PathBuf>,
+    },
+    /// Poll incremental changes and pull repeatedly.
+    Watch {
+        space: String,
+        local_dir: PathBuf,
+        #[arg(long)]
+        state: Option<PathBuf>,
+        #[arg(long, default_value_t = 5)]
+        interval: u64,
+        #[arg(long)]
+        once: bool,
+        #[arg(long)]
+        delete: bool,
+    },
+}

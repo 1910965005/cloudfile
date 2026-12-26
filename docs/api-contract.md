@@ -8,7 +8,7 @@
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
 | 关联文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[API 指南（Wiki）](wiki/API-Guide.md) |
 
-本文档定义跨模块统一的接口约定、错误码与端点目录。字段级定义、请求/响应 schema 与示例以提交的 OpenAPI 3.1 文档为准；若本文档与 OpenAPI 不一致，应视为契约漂移并修正。
+本文档定义跨模块统一的接口约定、错误码与端点目录。字段级定义、请求/响应 schema 与示例以提交的 OpenAPI 3.1 文档为准；若本文档与 OpenAPI 不一致，应视为契约漂移并修正。官方命令行客户端 `cloudfile-cli` 与本地同步引擎对这些接口的使用/退出码/状态格式见 [cloudfile-cli 架构与接口规范](cli-architecture.md) 与 [CLI 指南](wiki/CLI-Guide.md)。
 
 ## 1. 基础约定
 

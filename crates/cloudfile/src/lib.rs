@@ -7,7 +7,6 @@
 //! binary layout (`api`, `worker`, `cli`) stable.
 
 pub mod audit;
-pub mod cli;
 pub mod copy;
 pub mod copy_job;
 pub mod db;

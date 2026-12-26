@@ -6,7 +6,7 @@
 | 架构版本 | v0.9 |
 | 日期 | 2026-12-26 |
 | 上一版本 | v0.8 |
-| 关联文档 | [API 契约与接口规范](api-contract.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
+| 关联文档 | [API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
 
 ## 版本记录
@@ -20,6 +20,7 @@
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
 | v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
 | v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
+| v0.9.1 | 2026-12-26 | 将 CLI 从服务端二进制剥离为独立 crate/二进制 `cloudfile-cli`（`cloudfile cli` 自动发现并转交）；落地 CLI-1 ~ CLI-5 首期：配置/profile/临时 Token、脚本约定与退出码、完整 API 对齐命令、proxy/direct/CRC64NVME/分片并发/续传传输引擎、基于快照+游标的本地 pull/push/status/watch 同步引擎、真实 API 集成测试与三平台构建支持 |
 | v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程（M11 已于 2026-12-26 首期落地） |
 
 历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
@@ -868,3 +869,16 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 3. **后续项（未实施）**：水印/二维码、访问分析图表、分享设置修改 API、文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道；其后评估阶段 12 媒体/PDF/Office 预览、全文/trigram 搜索与 WebDAV 后续增强。
 
 详细契约见 [共享与 WebDAV 架构](sharing-webdav-architecture.md) 第 8 节与 [API 契约与接口规范](api-contract.md)，任务与验收见 [项目详细规划](project-planning.md) 与 [当前状态与任务规划](roadmap.md)。
+
+## 25. cloudfile-cli 独立化与同步引擎（v0.1，CLI-1 ~ CLI-5 首期）
+
+- **独立边界**：`crates/cloudfile-cli` 生成独立二进制 `cloudfile-cli`，不依赖服务端 crate/数据库/对象存储 SDK，只通过公开 REST API + API Token 工作；`crates/cloudfile` 不再包含 CLI 源码。
+- **自动发现**：`cloudfile cli ...` 按 `CLOUDFILE_CLI_BIN` → 同目录 `cloudfile-cli(.exe)` → `PATH` 顺序查找并透传全部参数/标准流/退出码；未找到时输出明确错误。
+- **配置与 Token**：JSON 配置（Unix 0600、原子写）+ 多 profile；优先级 `--token`/`--token-stdin` > `CLOUDFILE_API_TOKEN` > profile；`config path/list/get/set/use/remove`；Token 永不回显/写日志。
+- **脚本约定**：stdout 仅结果（默认 TSV，`--json` 输出 JSON）、stderr 进度/诊断、统一退出码分类（0/2 用法、3 认证、4 不存在、5 冲突、6 网络、7 本地 IO、8 服务端、9 校验）；幂等请求重试/退避，POST 不自动重试；`--dry-run` 预演。
+- **命令覆盖**：whoami/doctor/spaces/ls/stat/mkdir/rename/move/copy/copy-job/copy-cancel、upload/download/download-version/versions/restore-version/delete-version、trash（batch purge/restore/clear）/remove/restore、share（M11 create/list/revoke/stats/unlock）、search/activity/file-requests/directory/members、sync（snapshot/changes/pull/push/status/watch）、config/completion。
+- **传输引擎**：单次/分片、代理/预签名直传（`--mode auto|proxy|direct`，服务端允许时直传并支持回退）、CRC64NVME 校验和绑定直传、分片并发（`--transfers`）、Range 续传下载、指数退避重试、失败附带 `--resume <uploadId>`。
+- **同步引擎**：状态文件 `.cloudfile-sync.json`（cursor/generation/全量节点表/远端根/本地文件 size+mtime 戳）；snapshot 分页 + changes 增量；`410 sync_reset_required` 自动全量重建；pull 先临时文件后原子替换、`--delete` 仅删已跟踪路径；push 对比远端/本地变化按 `--conflict skip|overwrite|rename` 处理，`--delete` 仅将已跟踪且本地缺失的远端节点移入回收站；watch 轮询并优雅退出；状态原子写。
+- **三平台**：纯 Rust 安全代码与 rustls；Linux（GNU/musl）、Windows（MSVC/GNU）、Android（Termux 原生构建或 NDK 交叉编译 `aarch64-linux-android`）；提供 `scripts/build-cli.sh` 与 `.github/workflows/cli-release.yml`（workflow_dispatch / `cli-v*` tag）。
+- **验证**：CLI 单元/配置/错误映射/CRC64 测试、Mock 服务重试/退出码/Token 优先级测试、真实 API 集成测试（目录/上传单次/分片/直传/续传/版本/回收站/分享/搜索/活动/文件请求/同步 pull+push+410/删除/复制 job）、`cloudfile cli` 自动发现测试；纳入全量 `cargo test --workspace --all-targets` CI。
+- 详细设计/状态格式/命令/接口映射见 [cloudfile-cli 架构与接口规范](cli-architecture.md) 与 [CLI 指南](wiki/CLI-Guide.md)。
