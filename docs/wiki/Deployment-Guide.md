@@ -19,6 +19,8 @@
 - `ghcr.io/1910965005/cloudfile:<tag>`（api/worker/dav/preview-worker；内含 `cloudfile-cli`）
 - `ghcr.io/1910965005/cloudfile-web:<tag>`
 
+当前 `v0.1.0` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
+
 ```bash
 cd deploy/compose
 

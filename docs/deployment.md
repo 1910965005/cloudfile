@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 首次发布：[`v0.1.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.1.0)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -29,7 +29,7 @@
 - tag 与 release tag 一致（例如 `v0.1.0`），稳定发布同时更新 `latest`；预发布 tag（含 `-`）不会更新 `latest`。
 - 首发仅构建 `linux/amd64`；Windows/Linux/Android CLI 二进制独立发布，不通过容器镜像分发。
 - 镜像与 CLI 均由 `.github/workflows/release.yml` 在 `v*` tag 上构建；`workflow_dispatch` 可手动构建但不推送/不创建 Release。
-- **GHCR 可见性**：公开仓库首次推送的 package 可能仍为 private；发布后在 GitHub Packages 设置中将 `cloudfile` 与 `cloudfile-web` 设为 public，用户才能匿名 `docker pull`。
+- **GHCR 可见性**：首次发布的 `cloudfile` 与 `cloudfile-web` package 已设为 public（`v0.1.0`/`latest`，`linux/amd64`），可匿名 `docker pull`；若 fork 到其他账号/组织首次推送，仍需在 Package settings → Danger Zone → Change visibility 中设为 Public（公开后不可改回 private），否则目标环境需先 `docker login ghcr.io`。
 
 发布前检查清单：
 
