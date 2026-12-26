@@ -919,6 +919,16 @@ async fn cmd_stat(
     target: &str,
 ) -> CliResult<()> {
     let node = resolve_node_any(client, config, target).await?;
+    let file_detail = if node.kind == NodeKind::File {
+        Some(
+            client
+                .get_json(&format!("/api/v1/files/{}", node.id))
+                .await?,
+        )
+    } else {
+        None
+    };
+    let raw = file_detail.as_ref().unwrap_or(&node.raw);
     let child_count = if node.kind == NodeKind::Folder {
         client
             .get_json(&format!("/api/v1/folders/{}/entries", node.id))
@@ -928,9 +938,9 @@ async fn cmd_stat(
     } else {
         None
     };
-    let version_count = node.raw.get("versionCount").and_then(Value::as_i64);
+    let version_count = raw.get("versionCount").and_then(Value::as_i64);
     if output.json {
-        let mut value = node.raw.clone();
+        let mut value = raw.clone();
         if !value.is_object() {
             value = json!({});
         }
@@ -950,7 +960,6 @@ async fn cmd_stat(
         }
         output.print_json(&value);
     } else {
-        let raw = &node.raw;
         let mut pairs: Vec<(&str, String)> = vec![
             ("kind", node.kind.as_str().to_owned()),
             ("name", node.name.clone()),

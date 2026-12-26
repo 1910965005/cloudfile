@@ -62,7 +62,7 @@ pub struct FileDto {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-    /// Retained version count; populated by the single-file detail endpoint.
+    // Retained version count; populated by the single-file detail endpoint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version_count: Option<i64>,
 }
