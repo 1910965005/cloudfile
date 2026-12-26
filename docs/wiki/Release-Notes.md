@@ -1,8 +1,18 @@
 # 发布说明与里程碑（Release Notes）
 
-当前版本：`0.3.0`（文档架构基线 v0.9）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
+当前稳定版本：`0.3.0`（文档架构基线 v0.9）；`v0.4.0` 首批开发中（方向 A/B/D1/D2/E1）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
 > **全量 CI 状态**：提交 `8757d06` 已通过 GitHub Actions 全量测试（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+
+## 0.7 v0.4 首批：Web 批量操作、PWA、活跃会话、审计导出与搜索索引（方向 A/B/D1/D2/E1，开发中）
+
+- **A Web 协作体验（首轮）**：文件列表/网格支持多选，批量移动（同空间，复用单条移动 API）与批量移入回收站；新增批量操作栏与确认对话框，切换目录清空选择。虚拟滚动、IndexedDB 续传、管理后台增强等留待后续迭代。
+- **B 搜索升级（首轮）**：迁移 `0015_search_trgm.sql` 启用 `pg_trgm`，为未删除文件/文件夹名称建立 `lower(name)` GIN trigram 索引，加速现有 `GET /api/v1/search` 模糊查询；API 契约不变。全文/标签/收藏/跨空间移动后续。
+- **D1 账号安全（首轮）**：新增活跃会话管理 API `GET /api/v1/auth/sessions`、`DELETE /api/v1/auth/sessions/{session_id}`、`POST /api/v1/auth/sessions/revoke-others`；设置页“活跃会话”卡片可查看并撤销其他浏览器会话，写 `auth.session_revoked`/`auth.sessions_revoked` 审计。TOTP/Passkey 后续。
+- **D2 Token 与权限（首轮）**：新增平台管理员审计导出 `GET /api/v1/admin/audit/export`（JSON/CSV、时间范围/action 过滤、上限 20000），Web 活动页提供导出按钮；导出请求写 `audit.exported`。
+- **E1 PWA**：新增 `web/public/manifest.webmanifest`、`icon-192.png`/`icon-512.png`、静态壳 Service Worker `/sw.js`；生产构建注册，仅缓存静态壳与离线回退，不缓存 API/登录/设备授权/WebDAV/指标/健康检查响应。
+- **契约与测试**：OpenAPI 与 `web/src/api/schema.d.ts` 重新生成（新增 4 个路径与 `SessionDto`/`RevokeOthersResponse`/`AuditExportQuery`/`AuditExportResponse`）；新增 `crates/cloudfile/tests/session_audit_api.rs` 覆盖会话列表/撤销/撤销其他/越权 404 与审计导出权限、JSON/CSV 格式、非法 format 400。
+- **本地验证（2026-12-27）**：`cargo check --workspace`、`cargo fmt --all -- --check`、`cargo clippy -p cloudfile --all-targets -- -D warnings` 通过；`cargo test -p cloudfile --test session_audit_api` 2 passed（含迁移 `0015_search_trgm.sql`）；Web `pnpm typecheck`、`pnpm test`（53 passed）、`pnpm build` 通过，构建产物包含 `manifest.webmanifest`/`sw.js`/图标；OpenAPI 生成成功。GitHub Actions 全量验证结果待推送后补充。
 
 ## 0.6 CLI 输出精简、参数统一与下载/stat 优化（2026-12-27）
 

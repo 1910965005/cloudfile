@@ -1,11 +1,12 @@
 use axum::{
     Json,
     extract::{Query, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -18,7 +19,7 @@ fn db_error(error: sqlx::Error) -> ApiError {
 use crate::{
     http::{
         error::{ApiError, ErrorResponse},
-        session::{authenticate, database, require_scope},
+        session::{authenticate, database, require_platform_admin, require_scope},
         spaces::SCOPE_SPACES_READ,
     },
     state::AppState,
@@ -56,6 +57,187 @@ struct ActivityRow {
     target_id: Option<Uuid>,
     metadata: Value,
     created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditExportQuery {
+    pub format: Option<String>,
+    pub from: Option<DateTime<Utc>>,
+    pub to: Option<DateTime<Utc>>,
+    pub action: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditExportResponse {
+    pub exported_at: DateTime<Utc>,
+    pub count: usize,
+    pub events: Vec<ActivityEventDto>,
+}
+
+fn csv_escape(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+/// Export tenant audit events for platform administrators (JSON or CSV).
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/audit/export",
+    tag = "activity",
+    operation_id = "exportAudit",
+    params(
+        ("format" = Option<String>, Query, description = "json (default) or csv"),
+        ("from" = Option<DateTime<Utc>>, Query, description = "Inclusive start time"),
+        ("to" = Option<DateTime<Utc>>, Query, description = "Inclusive end time"),
+        ("action" = Option<String>, Query, description = "Exact audit action filter"),
+        ("limit" = Option<i64>, Query, description = "Maximum rows (1-20000, default 1000)")
+    ),
+    responses(
+        (status = 200, description = "Audit export (JSON wrapper or CSV text)", body = AuditExportResponse),
+        (status = 400, description = "Invalid query", body = ErrorResponse),
+        (status = 403, description = "Platform administrator required", body = ErrorResponse)
+    )
+)]
+pub async fn export_audit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AuditExportQuery>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_platform_admin(&context)?;
+    let format = query
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("json")
+        .to_ascii_lowercase();
+    if !matches!(format.as_str(), "json" | "csv") {
+        return Err(ApiError::bad_request("format must be json or csv"));
+    }
+    if let (Some(from), Some(to)) = (query.from, query.to)
+        && from > to
+    {
+        return Err(ApiError::bad_request("from must not be after to"));
+    }
+    let limit = query.limit.unwrap_or(1000).clamp(1, 20_000);
+    let action = query
+        .action
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let rows = sqlx::query_as::<_, ActivityRow>(
+        "SELECT a.id, a.action, a.actor_user_id, u.display_name AS actor_name, \
+                a.target_type, a.target_id, a.metadata, a.created_at \
+         FROM audit_log a \
+         LEFT JOIN app_user u ON u.id = a.actor_user_id AND u.tenant_id = a.tenant_id \
+         WHERE a.tenant_id = $1 \
+           AND ($2::text IS NULL OR a.action = $2) \
+           AND ($3::timestamptz IS NULL OR a.created_at >= $3) \
+           AND ($4::timestamptz IS NULL OR a.created_at <= $4) \
+           AND a.action NOT IN ('webhook.created', 'webhook.deleted') \
+         ORDER BY a.created_at DESC, a.id DESC LIMIT $5",
+    )
+    .bind(context.user.tenant_id)
+    .bind(&action)
+    .bind(query.from)
+    .bind(query.to)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+    .map_err(db_error)?;
+    let events: Vec<ActivityEventDto> = rows
+        .into_iter()
+        .map(|row| ActivityEventDto {
+            id: row.id,
+            action: row.action,
+            actor_user_id: row.actor_user_id,
+            actor_name: row.actor_name,
+            target_type: row.target_type,
+            target_id: row.target_id,
+            metadata: row.metadata,
+            created_at: row.created_at,
+        })
+        .collect();
+    let mut conn = db.acquire().await.map_err(|error| {
+        tracing::error!(error = %error, "audit export connection failed");
+        ApiError::internal("internal server error")
+    })?;
+    crate::audit::record(
+        &mut conn,
+        &crate::audit::AuditEntry::new("audit.exported")
+            .tenant(context.user.tenant_id)
+            .actor(context.user.id)
+            .metadata(json!({
+                "format": format,
+                "count": events.len(),
+                "action": action,
+                "from": query.from,
+                "to": query.to,
+            })),
+    )
+    .await
+    .map_err(|error| {
+        tracing::error!(error = %error, "audit export record failed");
+        ApiError::internal("internal server error")
+    })?;
+    if format == "csv" {
+        let mut body = String::from(
+            "id,createdAt,action,actorUserId,actorName,targetType,targetId,metadata\n",
+        );
+        for event in events {
+            let metadata = serde_json::to_string(&event.metadata).unwrap_or_default();
+            let fields = [
+                event.id.to_string(),
+                event.created_at.to_rfc3339(),
+                event.action,
+                event
+                    .actor_user_id
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                event.actor_name.unwrap_or_default(),
+                event.target_type.unwrap_or_default(),
+                event
+                    .target_id
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                metadata,
+            ];
+            let line = fields
+                .iter()
+                .map(|field| csv_escape(field))
+                .collect::<Vec<_>>()
+                .join(",");
+            body.push_str(&line);
+            body.push('\n');
+        }
+        let filename = format!("cloudfile-audit-{}.csv", Utc::now().format("%Y%m%d-%H%M%S"));
+        Ok((
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{filename}\""),
+                ),
+            ],
+            body,
+        )
+            .into_response())
+    } else {
+        Ok(Json(AuditExportResponse {
+            exported_at: Utc::now(),
+            count: events.len(),
+            events,
+        })
+        .into_response())
+    }
 }
 
 /// Activity timeline derived from the append-only audit log, filtered by

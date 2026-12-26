@@ -3563,3 +3563,81 @@ code {
   line-height: 1.6;
   text-align: center;
 }
+
+/* v0.4 batch operations, sessions, PWA/audit actions */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: 0 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.file-select-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+}
+
+.file-row-head {
+  grid-template-columns: 28px minmax(0, 1fr) 100px 150px auto;
+}
+
+.file-row {
+  grid-template-columns: 28px minmax(0, 1fr) 100px 150px auto;
+}
+
+.file-card {
+  position: relative;
+}
+
+.file-card-select {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.session-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.session-row .side-badge {
+  margin-left: 8px;
+}
+
+.activity-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

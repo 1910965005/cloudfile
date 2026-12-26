@@ -105,7 +105,8 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
    FROM audit_log ORDER BY created_at DESC LIMIT 30;"
 ```
 
-- 普通用户可通过 `/api/v1/activity` 与 Web `/activity` 查看按可访问空间过滤的审计时间线；平台管理员可通过数据库/日志采集或 Webhook 订阅审计事件；完整审计检索/导出页面仍为后续项。
+- 普通用户可通过 `/api/v1/activity` 与 Web `/activity` 查看按可访问空间过滤的审计时间线；平台管理员可通过数据库/日志采集或 Webhook 订阅审计事件。
+- 审计导出：平台管理员可调用 `GET /api/v1/admin/audit/export?format=json|csv&from=&to=&action=&limit=`，或在 Web 活动页使用“导出 CSV / 导出 JSON”；导出当前租户审计（不含 `webhook.created`/`webhook.deleted`），请求本身记录 `audit.exported`。CSV 按 RFC 4180 转义，默认导出 1000 条、最多 20000 条。
 
 ## 7. 管理后台当前边界
 
@@ -114,7 +115,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - 任务全量列表/死信重放管理 API 与页面
 - 上传会话明细管理页
 - 用户/团队/空间管理 Web UI
-- 审计日志检索/导出页面
+- 审计日志高级检索页（当前活动页 + JSON/CSV 导出已提供）
 - 配额/用量历史趋势图表（当前用 `/metrics` + 外部监控）
 - API Token 管理 UI 中管理员查看他人 Token（当前仅本人管理自己的 Token）
 - 计费/套餐/账单管理
@@ -125,7 +126,8 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - **WebDAV 管理**：独立 `cloudfile-dav` 服务，反代 `/dav/` 并关闭缓冲，API 通过 `CLOUDFILE_DAV_ENABLED` + `CLOUDFILE_DAV_INTERNAL_URL` 探测真实就绪状态；复用 API Token 与空间角色、配额、版本、回收站，`dav_lock` 持久化锁并在 Worker sweep 清理过期锁；`CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`、`CLOUDFILE_DAV_MAX_UPLOAD_BYTES` 等可调。
 - **共享安全**：公开分享支持密码解锁（Argon2id + 30 分钟访问会话）、最大访问/下载次数、固定版本、访问/下载计数与最近访问、manifest/aria2；管理页 `/shares?tab=public` 可查看计数并撤销；水印/二维码与访问分析图表后续。
 - **异步任务/队列**：`cleanup`（`worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）、`preview`（`preview-worker`）；平台管理员在 `/admin/overview` 查看摘要与死信，`/metrics` 观察队列/复制/回收站指标；任务重放 UI 仍为后续项。
-- **待后续**：文件请求管理 UI/审核、Webhook 管理 UI、邮件/IM/站内通知渠道、搜索 trigram/全文索引、审计检索/导出页与任务重放。
+- **v0.4 首批（D1/D2/B）**：活跃会话管理 API/设置页 UI；审计 JSON/CSV 导出与 `audit.exported` 审计；搜索启用 `pg_trgm` 索引（迁移 `0015_search_trgm.sql`）。
+- **待后续**：文件请求管理 UI/审核、Webhook 管理 UI、邮件/IM/站内通知渠道、搜索全文/标签/收藏、审计高级检索页与任务重放。
 
 ## 8. 管理操作检查清单
 

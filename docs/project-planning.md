@@ -144,11 +144,16 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | 公开分享 | 水印/二维码、访问统计图表未实现；当前提供密码/访问与下载次数/固定版本/计数/最近访问/审计/manifest |
 | 文件请求/通知 | 文件请求管理 UI、可选审核/隔离目录与更强匿名限流待续；Webhook 仅 API，无管理 UI；站内/邮件/IM 通知渠道后续 |
 | 内容与传输 | 视频/PDF/Office 预览、未知大小流式上传、内容安全扫描、BLAKE3 去重未实现 |
-| Web | 批量选择/批量操作、TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计检索 UI、IndexedDB 续传持久化未实现 |
+| Web | 批量选择/批量移入回收站/同空间批量移动已在 v0.4 首批实现；TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计高级检索 UI、IndexedDB 续传持久化仍未实现 |
 | WebDAV/CLI | `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；CLI 直传快捷流程与容器自动化集成测试待补 |
-| 搜索/同步 | 搜索未启用 trigram/全文索引；同步同节点折叠/分区按指标推进 |
-| 生态/可观测性 | OpenAPI SDK 发布、Tauri 桌面端、PWA、OTel OTLP、多实例共享限流、`cargo nextest`/`cargo deny`、告警规则自动化未完成；Playwright E2E 暂缓 |
+| 搜索/同步 | 搜索已启用 `pg_trgm` GIN 名称索引（v0.4 首批迁移 0015），全文/标签/收藏未实现；同步同节点折叠/分区按指标推进 |
+| 生态/可观测性 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4 首批实现；OpenAPI SDK 发布、Tauri 桌面端、OTel OTLP、多实例共享限流、`cargo nextest`/`cargo deny`、告警规则自动化未完成；Playwright E2E 暂缓 |
 | 生产 | 无内置 TLS 自动签发容器、Kubernetes/Helm、云厂商 IaC；由部署方外部代理提供 TLS |
+
+### 2.9 v0.4 首批增量（开发中）
+
+- A：文件页批量移动/移入回收站；D1：活跃会话 API/设置页；D2：管理员审计 JSON/CSV 导出；B：`0015_search_trgm.sql` 搜索名称索引；E1：PWA manifest/图标/静态壳 Service Worker。
+- 约束：PWA Service Worker 不缓存 API/认证/指标/健康检查；会话撤销只作用 `user_session`，不影响 API Token；审计导出仅平台管理员并写 `audit.exported`。
 
 ## 3. 质量基线与验证方式
 

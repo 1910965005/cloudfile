@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { fetchAuthMe } from "../api/auth";
 import { Activity, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
@@ -37,6 +38,9 @@ function describeAction(action: string) {
 
 export function ActivityPage() {
   const [action, setAction] = useState("");
+  const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe, retry: false });
+  const isPlatformAdmin = authMe.data?.user.isPlatformAdmin === true;
+  const exportSuffix = action ? `&action=${encodeURIComponent(action)}` : "";
   const activityQuery = useQuery({
     queryKey: ["activity", action],
     queryFn: () => fetchActivity({ limit: 100, action: action || null }),
@@ -54,15 +58,36 @@ export function ActivityPage() {
             展示你有权查看的文件、共享、版本、配额、回收站等操作记录；平台管理员可查看租户内全部记录。
           </p>
         </div>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => void activityQuery.refetch()}
-          disabled={activityQuery.isFetching}
-        >
-          <RefreshCw size={16} className={activityQuery.isFetching ? "spin" : ""} />
-          刷新
-        </button>
+        <div className="activity-actions">
+          {isPlatformAdmin ? (
+            <>
+              <a
+                className="button secondary"
+                href={`/api/v1/admin/audit/export?format=csv${exportSuffix}`}
+                download
+              >
+                导出 CSV
+              </a>
+              <a
+                className="button secondary"
+                href={`/api/v1/admin/audit/export?format=json${exportSuffix}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                导出 JSON
+              </a>
+            </>
+          ) : null}
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => void activityQuery.refetch()}
+            disabled={activityQuery.isFetching}
+          >
+            <RefreshCw size={16} className={activityQuery.isFetching ? "spin" : ""} />
+            刷新
+          </button>
+        </div>
       </header>
 
       <div className="activity-filter-bar">

@@ -42,6 +42,7 @@ import { FileActionMenu } from "../components/FileActionMenu";
 import { CopyDialog } from "../components/CopyDialog";
 import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { BatchMoveDialog } from "../components/BatchMoveDialog";
 import { MoveDialog } from "../components/MoveDialog";
 import { PreviewDialog } from "../components/PreviewDialog";
 import { RenameDialog } from "../components/RenameDialog";
@@ -117,6 +118,9 @@ export function FilesPage() {
   const [versionTarget, setVersionTarget] = useState<EntryDto | null>(null);
   const [fileRequestTarget, setFileRequestTarget] = useState<EntryDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EntryDto | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchMoveOpen, setBatchMoveOpen] = useState(false);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [locationDraft, setLocationDraft] = useState("/");
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -147,6 +151,7 @@ export function FilesPage() {
     setDetailsEntry(null);
     setPreviewId(null);
     setDragActive(false);
+    setSelectedIds(new Set());
     dragDepth.current = 0;
   }, [spaceId, folderId]);
 
@@ -236,6 +241,22 @@ export function FilesPage() {
     onError: (error) => {
       toast.notify(error.message, "error");
     },
+  });
+
+  const batchDeleteMutation = useMutation({
+    mutationFn: async (targets: EntryDto[]) => {
+      for (const entry of targets) {
+        await deleteEntry(entry);
+      }
+    },
+    onSuccess: async (_data, targets) => {
+      toast.notify(`已将 ${targets.length} 个项目移入回收站`, "success");
+      setBatchDeleteOpen(false);
+      setSelectedIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
+      await queryClient.invalidateQueries({ queryKey: ["folder-path"] });
+    },
+    onError: (error) => toast.notify(error.message, "error"),
   });
 
   const entries = entriesQuery.data ?? [];
@@ -410,6 +431,31 @@ export function FilesPage() {
     );
   }
 
+  const selectedEntries = entries.filter((entry) => selectedIds.has(entry.id));
+  const allVisibleSelected =
+    visibleEntries.length > 0 && visibleEntries.every((entry) => selectedIds.has(entry.id));
+
+  function toggleSelected(entryId: string) {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(entryId)) next.delete(entryId);
+      else next.add(entryId);
+      return next;
+    });
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (allVisibleSelected) {
+        for (const entry of visibleEntries) next.delete(entry.id);
+      } else {
+        for (const entry of visibleEntries) next.add(entry.id);
+      }
+      return next;
+    });
+  }
+
   const displaySpaceName = currentSpace?.name ?? "共享目录";
   const liveDetails = detailsEntry
     ? entries.find((entry) => entry.id === detailsEntry.id) ?? detailsEntry
@@ -531,6 +577,42 @@ export function FilesPage() {
           </span>
         ) : null}
       </div>
+
+      {selectedEntries.length > 0 ? (
+        <div className="batch-bar" role="region" aria-label="批量操作">
+          <span>已选择 {selectedEntries.length} 项</span>
+          <div className="batch-actions">
+            {canEdit ? (
+              <button
+                className="button secondary compact"
+                type="button"
+                onClick={() => setBatchMoveOpen(true)}
+              >
+                批量移动
+              </button>
+            ) : null}
+            {canEdit ? (
+              <button
+                className="button secondary compact"
+                type="button"
+                onClick={() => {
+                  batchDeleteMutation.reset();
+                  setBatchDeleteOpen(true);
+                }}
+              >
+                移入回收站
+              </button>
+            ) : null}
+            <button
+              className="button ghost compact"
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              取消选择
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="files-commandbar">
         <div className="commandbar-left">
@@ -688,6 +770,14 @@ export function FilesPage() {
       ) : view === "list" ? (
         <div className="file-table" role="table" aria-label="目录内容">
           <div className="file-row file-row-head" role="row">
+            <span className="file-select-cell">
+              <input
+                type="checkbox"
+                aria-label="选择全部当前结果"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+              />
+            </span>
             <span>名称</span>
             <span>大小</span>
             <span>修改时间</span>
@@ -695,6 +785,14 @@ export function FilesPage() {
           </div>
           {visibleEntries.map((entry) => (
             <div className="file-row" role="row" key={entry.id} data-kind={entry.kind}>
+              <span className="file-select-cell">
+                <input
+                  type="checkbox"
+                  aria-label={`选择 ${entry.name}`}
+                  checked={selectedIds.has(entry.id)}
+                  onChange={() => toggleSelected(entry.id)}
+                />
+              </span>
               <div className="file-name-cell">
                 {entry.kind === "folder" ? (
                   <span className="entry-icon folder" aria-hidden="true">
@@ -778,6 +876,14 @@ export function FilesPage() {
         <div className="file-grid" aria-label="目录内容">
           {visibleEntries.map((entry) => (
             <article className="file-card" key={entry.id} data-kind={entry.kind}>
+              <label className="file-card-select">
+                <input
+                  type="checkbox"
+                  aria-label={`选择 ${entry.name}`}
+                  checked={selectedIds.has(entry.id)}
+                  onChange={() => toggleSelected(entry.id)}
+                />
+              </label>
               <div className="file-card-preview">
                 {entry.kind === "folder" ? (
                   <span className="entry-icon folder large" aria-hidden="true">
@@ -900,6 +1006,27 @@ export function FilesPage() {
           onDone={() => setMoveTarget(null)}
         />
       ) : null}
+
+      {batchMoveOpen && selectedEntries.length > 0 ? (
+        <BatchMoveDialog
+          entries={selectedEntries}
+          spaceId={spaceId}
+          onClose={() => setBatchMoveOpen(false)}
+          onDone={() => setSelectedIds(new Set())}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={batchDeleteOpen}
+        title="移入回收站"
+        description={`确定将选中的 ${selectedEntries.length} 个项目移入回收站吗？`}
+        confirmLabel="移入回收站"
+        tone="danger"
+        pending={batchDeleteMutation.isPending}
+        error={batchDeleteMutation.error?.message ?? null}
+        onConfirm={() => batchDeleteMutation.mutate(selectedEntries)}
+        onClose={() => setBatchDeleteOpen(false)}
+      />
 
       {shareTarget ? (
         <ShareDialog

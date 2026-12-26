@@ -51,6 +51,7 @@ curl -b "$JAR" -H 'Content-Type: application/json' \
 | `GET /api/v1/auth/config` | 登录方式/OIDC 提供方/应急模式状态 |
 | `POST /api/v1/auth/local/login`、`POST /api/v1/auth/logout` | 本地管理员登录/退出 |
 | `GET /api/v1/auth/me` | 当前用户/登录方式/会话 |
+| `GET /api/v1/auth/sessions`、`DELETE /api/v1/auth/sessions/{session_id}`、`POST /api/v1/auth/sessions/revoke-others` | 浏览器会话：列出活跃会话/撤销指定会话/撤销其他会话（不影响 API Token） |
 | `GET /api/v1/auth/oidc/{slug}/login`、`GET .../callback` | OIDC 登录流程 |
 | `GET/POST /api/v1/auth/api-tokens`、`DELETE /api/v1/auth/api-tokens/{token_id}` | API Token 管理 |
 
@@ -152,6 +153,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 | 方法/路径 | 权限 | 说明 |
 | --- | --- | --- |
 | `GET /api/v1/admin/ops/summary` | 平台管理员 | 任务状态/死信/活跃与过期上传、队列摘要 |
+| `GET /api/v1/admin/audit/export` | 平台管理员 | 审计导出：`format=json\|csv`、`from`/`to`、`action`、`limit`（默认 1000，最大 20000）；CSV 为 RFC 4180；写 `audit.exported` |
 | `GET /api/v1/admin/spaces?q=&limit=&offset=` | 平台管理员 | 空间配额列表（`limit` 1-200 默认 50） |
 | `GET/PUT /api/v1/admin/spaces/{space_id}/quota` | 平台管理员 | 查询/调整空间配额（写审计 `quota.updated`） |
 | `GET/POST/DELETE /api/v1/admin/emergency-mode` | 平台管理员 + 浏览器会话 | 查询/激活/解除应急模式 |

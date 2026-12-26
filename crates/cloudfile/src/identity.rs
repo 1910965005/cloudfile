@@ -793,6 +793,94 @@ pub async fn authenticate_session(
     }))
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct ActiveSession {
+    pub id: Uuid,
+    pub auth_method: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// List active (non-revoked, non-expired) browser sessions for a user.
+pub async fn list_active_sessions(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<ActiveSession>, IdentityError> {
+    let sessions = sqlx::query_as::<_, ActiveSession>(
+        "SELECT id, auth_method, created_at, last_seen_at, expires_at \
+         FROM user_session \
+         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() \
+         ORDER BY last_seen_at DESC, created_at DESC",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(sessions)
+}
+
+/// Revoke one session owned by the user. Returns false when not found/owned.
+pub async fn revoke_session_by_id(
+    pool: &PgPool,
+    user_id: Uuid,
+    session_id: Uuid,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+) -> Result<bool, IdentityError> {
+    let mut tx = pool.begin().await?;
+    let result = sqlx::query(
+        "UPDATE user_session SET revoked_at = now() \
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() > 0 {
+        audit::record(
+            &mut tx,
+            &AuditEntry::new("auth.session_revoked")
+                .tenant(tenant_id)
+                .actor(actor_id)
+                .target("session", session_id),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Revoke all active sessions for the user except the current one.
+pub async fn revoke_other_sessions(
+    pool: &PgPool,
+    user_id: Uuid,
+    keep_session_id: Uuid,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+) -> Result<u64, IdentityError> {
+    let mut tx = pool.begin().await?;
+    let result = sqlx::query(
+        "UPDATE user_session SET revoked_at = now() \
+         WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND expires_at > now()",
+    )
+    .bind(user_id)
+    .bind(keep_session_id)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() > 0 {
+        audit::record(
+            &mut tx,
+            &AuditEntry::new("auth.sessions_revoked")
+                .tenant(tenant_id)
+                .actor(actor_id)
+                .metadata(json!({ "revokedCount": result.rows_affected() })),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(result.rows_affected())
+}
+
 /// Revoke one session by its opaque token.
 pub async fn revoke_session(pool: &PgPool, token: &str) -> Result<bool, IdentityError> {
     let result = sqlx::query(

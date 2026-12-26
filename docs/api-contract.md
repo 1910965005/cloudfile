@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范（实现对齐 v0.9 + M11，已通过 GitHub Actions 契约漂移检查） |
-| 日期 | 2026-12-26 |
+| 文档状态 | 当前有效接口契约规范（实现对齐 v0.3 + v0.4 首批，已通过 GitHub Actions 契约漂移检查） |
+| 日期 | 2026-12-27 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
 | 关联文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[API 指南（Wiki）](wiki/API-Guide.md) |
@@ -145,7 +145,7 @@
 
 ## 9. 端点目录（实现态，按模块）
 
-> **路由覆盖校验（2026-12-26）**：Axum 注册路由 90 个，其中 88 个业务/认证/管理端点全部登记在 `openapi/openapi.json` 并由 `crates/cloudfile/tests/api.rs` 契约测试校验；仅 `/metrics` 与 `/api/v1/openapi.json` 两个运维/契约端点不在 OpenAPI schema 中。契约漂移由 GitHub Actions `OpenAPI contract + Web` job 检查（提交 `e4e9a17` run 51862860456 通过）。
+> **路由覆盖校验（2026-12-27）**：在 v0.9 基线 90 个路由基础上，v0.4 首批新增 4 个认证/管理端点（`GET /api/v1/auth/sessions`、`DELETE /api/v1/auth/sessions/{session_id}`、`POST /api/v1/auth/sessions/revoke-others`、`GET /api/v1/admin/audit/export`），全部登记在 `openapi/openapi.json` 并由 `crates/cloudfile/tests/api.rs` 契约测试校验；仅 `/metrics` 与 `/api/v1/openapi.json` 两个运维/契约端点不在 OpenAPI schema 中。契约漂移由 GitHub Actions `OpenAPI contract + Web` job 检查（提交 `e4e9a17` run 51862860456 通过）。
 
 ### 9.1 系统/认证
 `GET /healthz`、`GET /readyz`、`GET /api/v1/system/info`、`GET /api/v1/system/capabilities`、
@@ -182,7 +182,7 @@
 `GET /api/v1/search`、`GET /api/v1/activity`、`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`、
 `GET/POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`、公开文件请求 3 个端点、
 公开分享端点（见 6.1）、
-`GET /api/v1/admin/ops/summary`、`GET /api/v1/admin/spaces`、`GET/PUT /api/v1/admin/spaces/{space_id}/quota`、`GET /metrics`、`GET /api/v1/openapi.json`。
+`GET /api/v1/admin/ops/summary`、`GET /api/v1/admin/audit/export`（D2 审计导出）、`GET /api/v1/admin/spaces`、`GET/PUT /api/v1/admin/spaces/{space_id}/quota`、`GET /metrics`、`GET /api/v1/openapi.json`。
 
 ## 10. 契约变更流程与兼容性
 

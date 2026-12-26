@@ -57,6 +57,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::auth_me))
+        .route("/api/v1/auth/sessions", get(auth::list_sessions))
+        .route(
+            "/api/v1/auth/sessions/revoke-others",
+            post(auth::revoke_other_sessions),
+        )
+        .route(
+            "/api/v1/auth/sessions/{session_id}",
+            delete(auth::revoke_session),
+        )
         .route(
             "/api/v1/auth/device/authorize",
             post(device_auth::device_authorize),
@@ -88,6 +97,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(auth::deactivate_emergency),
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
+        .route("/api/v1/admin/audit/export", get(activity::export_audit))
         .route("/api/v1/admin/spaces", get(quota::list_admin_spaces))
         .route(
             "/api/v1/admin/spaces/{space_id}/quota",

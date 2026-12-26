@@ -2,11 +2,12 @@ use axum::Json;
 use utoipa::OpenApi;
 
 use crate::http::{
-    activity::ActivityEventDto,
+    activity::{ActivityEventDto, AuditExportQuery, AuditExportResponse},
     auth::{
         ApiTokenCreateRequest, ApiTokenCreatedResponse, ApiTokenDto, AuthConfigResponse,
         AuthMeResponse, EmergencyModeActivateRequest, EmergencyModeDto,
-        EmergencyModeStatusResponse, LocalLoginRequest, OidcProviderDto, UserDto,
+        EmergencyModeStatusResponse, LocalLoginRequest, OidcProviderDto, RevokeOthersResponse,
+        SessionDto, UserDto,
     },
     copy::CopyFileRequest,
     copy_job::{CopyJobDto, CreateFolderCopyRequest},
@@ -77,6 +78,7 @@ use crate::http::{
         crate::http::system::capabilities,
         crate::http::search::search_metadata,
         crate::http::activity::list_activity,
+        crate::http::activity::export_audit,
         crate::http::webhook::create_webhook,
         crate::http::webhook::list_webhooks,
         crate::http::webhook::delete_webhook,
@@ -92,6 +94,9 @@ use crate::http::{
         crate::http::auth::local_admin_login,
         crate::http::auth::logout,
         crate::http::auth::auth_me,
+        crate::http::auth::list_sessions,
+        crate::http::auth::revoke_session,
+        crate::http::auth::revoke_other_sessions,
         crate::http::device_auth::device_authorize,
         crate::http::device_auth::device_lookup,
         crate::http::device_auth::device_approve,
@@ -261,6 +266,10 @@ use crate::http::{
         SearchHitDto,
         SearchResponse,
         ActivityEventDto,
+        AuditExportQuery,
+        AuditExportResponse,
+        SessionDto,
+        RevokeOthersResponse,
         CreateWebhookRequest,
         WebhookDto,
         WebhookCreatedResponse,

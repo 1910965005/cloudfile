@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效状态与任务规划（v0.8 首批实现收敛，M11 开启） |
-| 日期 | 2026-12-26 |
+| 文档状态 | 当前有效状态与任务规划（v0.3.0 已发布，v0.4 首批方向 A/B/D1/D2/E1 启动） |
+| 日期 | 2026-12-27 |
 | 对应架构 | [架构设计 v0.9](architecture.md) |
 | 对应决策 | [决策记录 v0.9](decisions.md) |
 | 接口契约 | [API 契约与接口规范](api-contract.md) |
@@ -67,6 +67,18 @@
 - 跨空间移动未开放；复制跨空间已支持且目标冲突支持 `fail`/`rename`；移动仍限同空间。
 - 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OTel OTLP、多实例共享限流、OpenAPI SDK、Tauri 桌面端与 PWA。
 - 自动化门禁为 Rust 测试 + OpenAPI/Web schema + Web Vitest + 容器冒烟；Playwright E2E 暂不纳入当前路线。
+
+### 1.4 v0.4 首批方向（2026-12-27 启动）
+
+用户确认启动方向 A（Web 协作体验）、B（核心文件能力）、D 的 1/2（账号安全与 Token/权限）及 E 的 1（PWA）。首批落地范围：
+
+- **A**：Web 文件列表/网格多选、批量移动（同空间）与批量移入回收站；后续：虚拟滚动、IndexedDB 续传、通知/管理 UI。
+- **B**：`0015_search_trgm.sql` 启用 `pg_trgm` 与名称 GIN 索引；后续：全文/标签/收藏、跨空间移动、预览、去重。
+- **D1**：活跃会话列表/撤销/撤销其他 + 设置页 UI；TOTP/Passkey 后续。
+- **D2**：平台管理员审计 JSON/CSV 导出 + 活动页入口；`audit.exported` 审计。
+- **E1**：PWA manifest、图标、静态壳 Service Worker（不缓存 API）。
+
+接口与架构见 [API 契约](api-contract.md) 2.2/2.3、[架构设计](architecture.md) 29；实现与验证记录见 [发布说明](wiki/Release-Notes.md) 0.7。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
 

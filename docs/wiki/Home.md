@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `main` / `9e60cd5`（v0.9 文档与实现基线；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 cloudfile-cli CLI-1~5 首期已实现，见 [发布说明](Release-Notes.md)） |
+| 当前基线 | `main`（v0.3.0 已发布；v0.4 首批方向 A/B/D1/D2/E1 实现中：Web 批量操作、PWA、活跃会话、审计导出、trigram 搜索索引；见 [发布说明](Release-Notes.md)） |
 | 最近全量 CI | **成功**（GitHub Actions [run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)，提交 `8757d06`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验） |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.3.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.3.0)（CLI-9：精简输出、`--detail`、`upload --to` 新语法、文件夹下载保留顶层目录、`stat` 版本数）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
@@ -57,20 +57,20 @@
 ## 4. 功能状态速查
 
 **已实现**
-- 身份：本地管理员、OIDC（Dex/外部 IdP）、API Token、应急模式、会话 Cookie
-- 文件：浏览、本地搜索过滤、排序、新建文件夹、上传（中转/直传/分片/续传）、下载（代理/直连/Range）、图片缩略图与预览灯箱、文件/文件夹复制（文件夹异步 job）、回收站批量/清空、文件多版本（上传新版本/历史下载/恢复/删除/清理）
+- 身份：本地管理员、OIDC（Dex/外部 IdP）、API Token、应急模式、会话 Cookie；设置页可查看/撤销活跃会话
+- 文件：浏览、本地搜索过滤、排序、新建文件夹、上传（中转/直传/分片/续传）、下载（代理/直连/Range）、图片缩略图与预览灯箱、文件/文件夹复制（文件夹异步 job）、回收站批量/清空、文件多版本（上传新版本/历史下载/恢复/删除/清理）；文件页支持多选批量移入回收站/同空间移动
 - 分享：公开只读分享 `/s/{token}` 与统一 `/s/{token}/download`（文件/zip/tar.gz、`entry`/`path`、`?download=1`）、内部共享 `received/outgoing/public-links`、授权边界路径；M11 起支持公开分享密码/访问与下载次数限制/固定版本/统计/manifest/aria2、目录查找与授权/成员管理 UI
-- 文件请求、搜索、活动、Webhook：`/r/{token}` 公开提交页、`/api/v1/search` 元数据搜索、`/api/v1/activity` 审计时间线、平台管理员 Webhook + HMAC-SHA256 重试/死信
+- 文件请求、搜索、活动、Webhook：`/r/{token}` 公开提交页、`/api/v1/search` 元数据搜索（`pg_trgm` GIN 索引加速名称模糊查询）、`/api/v1/activity` 审计时间线、平台管理员审计 JSON/CSV 导出与 Webhook + HMAC-SHA256 重试/死信
 - WebDAV：独立 `cloudfile-dav` 服务、`/dav/`、Token Basic/Bearer、锁、版本覆盖、回收站、配额 507、限流、`/settings/webdav` 引导
 - CLI：独立 `cloudfile-cli`（`cloudfile cli` 自动发现转交）；配置 profile/临时 Token、完整元数据/分享/回收站/版本/搜索/活动/文件请求命令、proxy/direct/分片并发/CRC64NVME/续传传输、快照+游标本地同步 pull/push/status/watch；Linux/Windows/Android 构建
-- Web：Nextcloud 式应用壳、稳定 ID 路由、主题 Token、位置栏融合面包屑与路径跳转、搜索类型图标与详情直达、居中简化登录页、移动端 `100dvh` 侧边栏与安全区适配
+- Web：Nextcloud 式应用壳、稳定 ID 路由、主题 Token、位置栏融合面包屑与路径跳转、搜索类型图标与详情直达、居中简化登录页、移动端 `100dvh` 侧边栏与安全区适配、PWA manifest/Service Worker（仅缓存静态壳）
 - 设置/管理：主题、API Token、上传偏好、WebDAV 引导、管理员运维总览/空间配额/应急模式
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、多队列 Worker 隔离、任务归档与指标、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/后续**
 - 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
-- WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/trigram 索引
-- 视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端/PWA、OTel、多实例共享限流、SDK；Playwright/E2E 按决定暂缓
+- WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
+- Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；TOTP/Passkey、ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、OTel、多实例共享限流、SDK；Playwright/E2E 按决定暂缓
 - 计费/套餐/支付模块（当前无内置商业化计费）
 
 ## 5. 重要安全提示

@@ -97,6 +97,23 @@ impl AuthMeResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDto {
+    pub id: Uuid,
+    pub auth_method: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RevokeOthersResponse {
+    pub revoked_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LocalLoginRequest {
     pub username: String,
     pub password: String,
@@ -310,6 +327,114 @@ pub async fn auth_me(
 ) -> Result<Json<AuthMeResponse>, ApiError> {
     let context = authenticate(&state, &headers).await?;
     Ok(Json(AuthMeResponse::from_context(&context)))
+}
+
+/// List active browser sessions for the signed-in user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/sessions",
+    tag = "auth",
+    operation_id = "listSessions",
+    responses(
+        (status = 200, description = "Active sessions", body = Vec<SessionDto>),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn list_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<SessionDto>>, ApiError> {
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let db = database(&state)?;
+    let sessions = identity::list_active_sessions(db, context.user.id)
+        .await?
+        .into_iter()
+        .map(|session| SessionDto {
+            id: session.id,
+            auth_method: session.auth_method,
+            created_at: session.created_at,
+            last_seen_at: session.last_seen_at,
+            expires_at: session.expires_at,
+            current: context.session_id == Some(session.id),
+        })
+        .collect();
+    Ok(Json(sessions))
+}
+
+/// Revoke one of the signed-in user's browser sessions.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/sessions/{session_id}",
+    tag = "auth",
+    operation_id = "revokeSession",
+    params(("session_id" = Uuid, Path, description = "Session ID")),
+    responses(
+        (status = 204, description = "Session revoked"),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse),
+        (status = 404, description = "Session not found", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let db = database(&state)?;
+    let revoked = identity::revoke_session_by_id(
+        db,
+        context.user.id,
+        session_id,
+        context.user.id,
+        context.user.tenant_id,
+    )
+    .await?;
+    if !revoked {
+        return Err(ApiError::not_found("session not found"));
+    }
+    if context.session_id == Some(session_id) {
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        let cookie = HeaderValue::from_str(&clear_session_cookie())
+            .map_err(|_| ApiError::internal("failed to build session cookie"))?;
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+        Ok(response)
+    } else {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    }
+}
+
+/// Revoke all other active browser sessions while keeping the current one.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/sessions/revoke-others",
+    tag = "auth",
+    operation_id = "revokeOtherSessions",
+    responses(
+        (status = 200, description = "Other sessions revoked", body = RevokeOthersResponse),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<RevokeOthersResponse>, ApiError> {
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let current_session = context
+        .session_id
+        .ok_or_else(|| ApiError::internal("browser session id is missing"))?;
+    let db = database(&state)?;
+    let revoked_count = identity::revoke_other_sessions(
+        db,
+        context.user.id,
+        current_session,
+        context.user.id,
+        context.user.tenant_id,
+    )
+    .await?;
+    Ok(Json(RevokeOthersResponse { revoked_count }))
 }
 
 /// Start an OIDC Authorization Code + PKCE flow.

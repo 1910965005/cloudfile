@@ -135,3 +135,30 @@ export async function denyDeviceAuthorization(userCode: string): Promise<string>
   }
   return data.status;
 }
+
+export type SessionDto = components["schemas"]["SessionDto"];
+
+export async function fetchSessions(): Promise<SessionDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/auth/sessions");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "读取活跃会话失败"));
+  }
+  return data;
+}
+
+export async function revokeSession(sessionId: string): Promise<void> {
+  const { error, response } = await api.DELETE("/api/v1/auth/sessions/{session_id}", {
+    params: { path: { session_id: sessionId } },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "撤销会话失败"));
+  }
+}
+
+export async function revokeOtherSessions(): Promise<number> {
+  const { data, error, response } = await api.POST("/api/v1/auth/sessions/revoke-others");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "撤销其他会话失败"));
+  }
+  return data.revokedCount;
+}
