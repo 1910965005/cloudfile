@@ -894,3 +894,8 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
   - `.env.example` + `scripts/init-prod-env.sh`：简化配置模板、随机密钥生成、0600 权限；根 `.env.example` 保留为开发模板。
 - **安全/运维约定**：基础模板只内部网络；HTTP/HTTPS 由 edge overlay 显式选择；HTTPS 要求 `CLOUDFILE_WEB_BASE_URL=https://domain` 与 `CLOUDFILE_COOKIE_SECURE=true`；Postgres/RustFS/API/DAV 不暴露公网；CI 校验 HTTP/Caddy/Build Compose 配置合并结果。
 - 完整步骤见 [生产部署与发布指南](deployment.md)；实现状态与未做项见 [发布说明](wiki/Release-Notes.md) 0.4 节。
+
+## 27. 交互式 CLI Shell 与设备授权（v0.2.0 设计基线）
+
+- **交互式 Shell**：`cloudfile-cli shell` 使用 `reedline`/`rustyline` 提供提示符（displayName@space:path）、cd/pwd/use/profile 等内置命令、持久化脱敏历史、静态补全（命令/子命令/flag/枚举/profile/space，不做路径补全）与 TTY 安全的中断处理；默认结果输出与非 shell 完全一致（TSV/JSON/文本），仅输入行语法高亮与 stderr 错误在 TTY 下着色。
+- **设备授权**：待实现 CLI-8：服务端新增 `cli_device_auth` 表与 `/api/v1/auth/device/*` 端点（RFC 8628 Device Flow），Web 新增 `/device` 授权页；API token 默认 30 天有效期、只存哈希、一次性兑换、限流/审计；不做 loopback PKCE 与 keyring。详细契约见 [API 契约](api-contract.md) 2.1 与 [CLI 架构](cli-architecture.md) 第 15 节。

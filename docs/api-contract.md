@@ -34,6 +34,28 @@
 - 跨租户或无权资源统一返回 `404 not_found`（不暴露存在性）；明确权限不足可返回 `403 forbidden`。
 - 能力 Token 的无效/过期/撤销/节点删除/回收站/次数耗尽统一表现为 `404 not_found`（匿名访问不区分原因）。密码错误在解锁接口返回 `401 invalid_share_password`。
 
+### 2.1 CLI 设备授权（Device Authorization Grant，RFC 8628）
+
+用于 `cloudfile-cli login`，只实现 Device Flow；所有响应字段为 camelCase：
+
+- `POST /api/v1/auth/device/authorize`（公开，限流）
+  - 请求：`{ "clientName": "cloudfile-cli (host)", "scopes": ["spaces:read", "spaces:write"] }`；`clientName` 1-128 字符，`scopes` 省略时默认 `spaces:read` + `spaces:write`，只允许这两个已知 scope。
+  - 响应 `200`：`{ "deviceCode", "userCode", "verificationUri", "verificationUriComplete", "expiresIn": 600, "interval": 5 }`。
+  - `verificationUri` 基于 `CLOUDFILE_WEB_BASE_URL` 生成 `/device` 页面；`verificationUriComplete` 带 `user_code`。
+  - `deviceCode` 与 `userCode` 均只存 SHA-256 哈希；user code 使用 `ABCD-EFGH` 易读字符集；有效期 10 分钟。
+- `GET /api/v1/auth/device?user_code=ABCD-EFGH`（浏览器 session，`require_browser_session`）
+  - 响应 `200`：`{ "userCode", "clientName", "scopes", "status": "pending|approved|denied|expired|consumed", "expiresAt", "decidedAt" }`；不存在/已清理返回 `404 device_request_not_found`。
+- `POST /api/v1/auth/device/approve`（浏览器 session + Origin 校验）
+  - 请求：`{ "userCode": "ABCD-EFGH" }`；仅 pending 且未过期可批准，绑定当前登录用户；响应 `{ "status": "approved" }`。
+- `POST /api/v1/auth/device/deny`（浏览器 session + Origin 校验）
+  - 请求：`{ "userCode": "ABCD-EFGH" }`；响应 `{ "status": "denied" }`。
+- `POST /api/v1/auth/device/token`（公开，限流）
+  - 请求：`{ "deviceCode": "..." }`。
+  - 成功 `200`：`{ "token", "tokenType": "Bearer", "expiresAt", "scopes", "tokenPrefix", "name" }`；token 明文只返回一次，服务端只存哈希；默认有效期 30 天。
+  - 未完成/异常返回 `400`，错误 code：`authorization_pending`、`slow_down`、`access_denied`、`expired_token`、`invalid_grant`。批准后单次消费（`consumed`），重复 poll 返回 `invalid_grant`。
+  - 签发调用 `identity::create_api_token` 同一事务逻辑，写审计 `api_token.created`；approve/deny 写 `device.authorized` / `device.denied`。
+- `/api/v1/auth/me` 对 API Token 认证追加可选字段：`apiScopes`（string[] | null）与 `apiTokenExpiresAt`（RFC3339 | null），供 CLI `doctor`/过期提醒使用，不返回 token 明文或哈希。
+
 ## 3. 错误模型与状态码
 
 ```json
@@ -115,6 +137,7 @@
 `GET /api/v1/auth/config`、`POST /api/v1/auth/local/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`、
 `GET /api/v1/auth/oidc/{slug}/login`、`GET /api/v1/auth/oidc/{slug}/callback`、
 `GET/POST /api/v1/auth/api-tokens`、`DELETE /api/v1/auth/api-tokens/{token_id}`、
+`POST /api/v1/auth/device/authorize`、`POST /api/v1/auth/device/token`、`GET /api/v1/auth/device`、`POST /api/v1/auth/device/approve`、`POST /api/v1/auth/device/deny`、
 `GET/POST/DELETE /api/v1/admin/emergency-mode`。
 
 ### 9.2 空间、团队、目录与授权

@@ -394,3 +394,45 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - 新 API 使用：先登记到 [API 契约与接口规范](api-contract.md)/OpenAPI，再在 CLI 中实现并补集成测试。
 - CLI 行为/选项/退出码/配置格式变化同步更新本文件与 [Wiki CLI 指南](wiki/CLI-Guide.md) 与 [发布说明](wiki/Release-Notes.md)。
 - 每次版本发布记录三平台构建产物与验证结果；不得把待实现命令写入“已实现”列表。
+## 15. 交互式 Shell、登录与视觉体验（CLI-6 ~ CLI-8 设计基线）
+
+### 15.1 `shell` 交互式 Shell（CLI-6）
+
+- 入口：`cloudfile-cli shell [--profile NAME] [--no-color] [--no-highlight] [--no-history]`。
+- 仅允许在 TTY 中启动；非 TTY 返回用法错误并提示使用普通子命令。启动需要已有可用 profile/token（先 `login` 或 `config set`）。
+- 使用 `reedline` 提供行编辑、历史、补全菜单、语法高亮、hint 与 validator；若某平台依赖不可用则回退 `rustyline`。
+- 提示符：`<displayName>@<space>:<path> $`；非默认 profile 显示 `<displayName>@<profile>/<space>:<path> $`；`displayName` 为空回退本地用户名。
+- 会话状态：`profile`、`api_url`、`displayName`、`current_space`、`current_path`、`previous_path`。
+- 初始空间：profile `default_space` → 个人空间 → 第一个可用空间。启动时调用 `/auth/me` 与 `/spaces`。
+- 内置命令：`cd`（支持 `..`、`/`、`-`）、`pwd`、`use`、`spaces`、`clear`、`history`、`help`、`exit`/`quit`、`whoami`、`doctor`、`profile <name>`。
+- 远程路径解析：相对路径基于 `current_space + current_path`；`/path` 为当前空间根；`space:path` 或 UUID 显式跨空间；`upload` 本地路径保持本地文件系统语义。
+- 输出契约：**shell 默认输出与非 shell 完全一致**（TSV、`--json` JSON、文本结果），不做自动表格化，不给 stdout 结果注入 ANSI 颜色。`ll` 是显式表格命令。
+- 历史：配置目录旁 `history`，权限 `0600`，默认 2000 条、去重、忽略前导空格、Ctrl-R 搜索；包含 `--token`、`--token-stdin`、`--password` 等敏感参数的命令不落盘；`--no-history` 禁用。
+- 补全：仅命令/子命令、选项/flag、枚举值、profile 名、space 名（shell 启动/`spaces`/`use` 后刷新内存列表）；**不做远程/本地文件与目录路径补全**，不做 Tab 网络请求或目录缓存。
+- 命令失败不退出 shell；Ctrl-C 输入态清空当前行，执行态取消当前命令并返回提示符；Ctrl-D 空行退出。
+- 第一版明确不支持：管道 `|`、重定向 `>`、`!cmd` 本地命令执行、shell rc/alias。
+
+### 15.2 语法高亮、错误高亮与输出（CLI-7）
+
+- 新增全局 `--color auto|always|never` 与 `--no-color`；`auto` 仅在 TTY、未设置 `NO_COLOR`、`TERM != dumb` 时启用。`--json` 永不输出 ANSI；非 TTY 的 TSV 保持纯文本。
+- 语法高亮只作用于 shell 输入行：已知命令/子命令绿色，未知命令红色，选项黄色，字符串青色，数字/UUID 黄色，未闭合引号/括号红色并进入 validator 不完整状态；hinter 显示灰色提示。
+- `CliError` 扩展可选 `code` 与 `hint`。非 TTY 保持现有纯文本错误格式和退出码；TTY/stderr 使用 `error[CODE]: ...` 着色并显示 `help: ...` 提示（401→login、403 scope→重新登录/doctor、404→检查目标、409→冲突选项、429→稍后重试、网络→doctor）。
+- 明确不做主题系统、结果 stdout 语法着色、shell 自动表格化；这些后续评估。
+
+### 15.3 `login` / `logout` 与设备授权（CLI-8）
+
+- 命令：
+  - `cloudfile-cli login --api-url URL [--profile NAME] [--no-browser]`：Device Authorization Grant。
+  - `cloudfile-cli login --api-url URL --token TOKEN [--profile NAME]`。
+  - `cloudfile-cli login --api-url URL --token-stdin [--profile NAME]`。
+  - `cloudfile-cli logout [--profile NAME]`：清除 profile token，保留 URL 等字段。
+- 浏览器流程：`POST /api/v1/auth/device/authorize` → 打开/打印 `verificationUriComplete` → Web 登录后在 `/device` 页面批准/拒绝 → CLI 轮询 `POST /api/v1/auth/device/token` → 成功后调用 `/api/v1/auth/me` 校验并保存 profile。
+- Token 默认：scopes `spaces:read`、`spaces:write`，有效期 30 天，名称 `cloudfile-cli (<hostname>)`；明文只在 exchange 响应返回一次；CLI 保存在 `0600` 配置文件（keyring 后续）。登录失败不覆盖已有 profile；token 不打印、不写入历史。
+- 浏览器打开失败时始终打印完整 URL 与 user code；非 TTY 使用 Device Flow 时打印 URL 并等待或提示 `--token`。仅实现 Device Flow，不做 loopback PKCE。
+- `doctor --json`、`whoami`、`spaces`、`login/logout` 均遵循现有 stdout/stderr/退出码约定。
+
+### 15.4 验收与测试（CLI-6 ~ CLI-8）
+
+- shell：tokenizer/引号、`cd`/`use`/`pwd`/`cd -`、profile 切换、prompt、历史脱敏与权限、补全候选（命令/flag/枚举/profile/space）、非 TTY 拒绝、Ctrl-C/退出。
+- 颜色/错误：非 TTY 与 `--json`/TSV 无 ANSI 回归；`NO_COLOR`/`--color never`；高亮 snapshot；错误 hint 映射。
+- 登录：Device Flow pending/approved/denied/expired/consumed/slow_down；scope 校验；限流；token 30 天过期；Web `/device` 登录跳转、Approve/Deny、Origin/CSRF 保护；OpenAPI/schema 同步；三平台交叉编译。
