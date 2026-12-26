@@ -1817,7 +1817,7 @@ mod tests {
     #[test]
     fn relative_paths_resolve_against_current_directory() {
         let current = loc();
-        assert_eq!(normalize_remote_path("/docs", "a/../b").unwrap(), "/b");
+        assert_eq!(normalize_remote_path("/docs", "a/../b").unwrap(), "/docs/b");
         assert_eq!(normalize_remote_path("/docs", "sub").unwrap(), "/docs/sub");
         assert_eq!(normalize_remote_path("/docs", "/root").unwrap(), "/root");
         assert_eq!(
