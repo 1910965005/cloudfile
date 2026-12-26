@@ -191,6 +191,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
+          pattern: cloudfile-cli-*
           merge-multiple: true
       - name: Create checksums
         run: |
