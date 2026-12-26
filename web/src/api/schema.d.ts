@@ -2064,6 +2064,8 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: int64 */
+            versionCount?: number | null;
         };
         FileRequestDto: {
             allowedContentTypes?: string[] | null;

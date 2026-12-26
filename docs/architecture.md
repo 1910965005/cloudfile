@@ -875,7 +875,7 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **独立边界**：`crates/cloudfile-cli` 生成独立二进制 `cloudfile-cli`，不依赖服务端 crate/数据库/对象存储 SDK，只通过公开 REST API + API Token 工作；`crates/cloudfile` 不再包含 CLI 源码。
 - **自动发现**：`cloudfile cli ...` 按 `CLOUDFILE_CLI_BIN` → 同目录 `cloudfile-cli(.exe)` → `PATH` 顺序查找并透传全部参数/标准流/退出码；未找到时输出明确错误。
 - **配置与 Token**：JSON 配置（Unix 0600、原子写）+ 多 profile；优先级 `--token`/`--token-stdin` > `CLOUDFILE_API_TOKEN` > profile；`config path/list/get/set/use/remove`；Token 永不回显/写日志。
-- **脚本约定**：stdout 仅结果（默认 TSV，`--json` 输出 JSON）、stderr 进度/诊断、统一退出码分类（0/2 用法、3 认证、4 不存在、5 冲突、6 网络、7 本地 IO、8 服务端、9 校验）；幂等请求重试/退避，POST 不自动重试；`--dry-run` 预演。
+- **脚本约定**：stdout 仅结果（v0.3.0 起默认简洁人类可读，`--detail` 详细表格，`--json` 输出完整 JSON）、stderr 进度/诊断、统一退出码分类（0/2 用法、3 认证、4 不存在、5 冲突、6 网络、7 本地 IO、8 服务端、9 校验）；幂等请求重试/退避，POST 不自动重试；`--dry-run` 预演。
 - **命令覆盖**：whoami/doctor/spaces/ls/stat/mkdir/rename/move/copy/copy-job/copy-cancel、upload/download/download-version/versions/restore-version/delete-version、trash（batch purge/restore/clear）/remove/restore、share（M11 create/list/revoke/stats/unlock）、search/activity/file-requests/directory/members、sync（snapshot/changes/pull/push/status/watch）、config/completion。
 - **传输引擎**：单次/分片、代理/预签名直传（`--mode auto|proxy|direct`，服务端允许时直传并支持回退）、CRC64NVME 校验和绑定直传、分片并发（`--transfers`）、Range 续传下载、指数退避重试、失败附带 `--resume <uploadId>`。
 - **同步引擎**：状态文件 `.cloudfile-sync.json`（cursor/generation/全量节点表/远端根/本地文件 size+mtime 戳）；snapshot 分页 + changes 增量；`410 sync_reset_required` 自动全量重建；pull 先临时文件后原子替换、`--delete` 仅删已跟踪路径；push 对比远端/本地变化按 `--conflict skip|overwrite|rename` 处理，`--delete` 仅将已跟踪且本地缺失的远端节点移入回收站；watch 轮询并优雅退出；状态原子写。
@@ -897,7 +897,14 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 
 ## 27. 交互式 CLI Shell、设备授权与视觉体验（v0.2.0 实现）
 
-- **交互式 Shell（CLI-6）**：`cloudfile-cli shell` 使用 `reedline` 实现提示符（`displayName@space:path`，非默认 profile 显示 profile）、`cd`/`pwd`/`use`/`profile`/`ll`/`history`/`clear`/`help`/`exit` 等内置命令；普通命令复用现有 dispatcher 并对远程路径做 cwd 解析；默认结果输出与非 shell 完全一致（TSV/JSON/文本），`ll` 为显式表格。历史写配置目录 `history`（`0600`、去重、敏感参数过滤、`--no-history`）；补全仅命令/子命令/flag/枚举/profile/space，不做路径补全/Tab 网络请求；执行中 Ctrl-C 可取消当前命令。
+- **交互式 Shell（CLI-6）**：`cloudfile-cli shell` 使用 `reedline` 实现提示符（`displayName@space:path`，非默认 profile 显示 profile）、`cd`/`pwd`/`use`/`profile`/`ll`/`history`/`clear`/`help`/`exit` 等内置命令；普通命令复用现有 dispatcher 并对远程路径做 cwd 解析；默认/`--detail`/`--json` 输出与非 shell 一致（v0.3.0 起默认简洁人类可读，`--detail` 详细表格，`--json` 完整 JSON；`ll` 等价于 `ls --detail`）。历史写配置目录 `history`（`0600`、去重、敏感参数过滤、`--no-history`）；补全仅命令/子命令/flag/枚举/profile/space，不做路径补全/Tab 网络请求；执行中 Ctrl-C 可取消当前命令。
 - **视觉/错误体验（CLI-7）**：全局 `--color auto|always|never`、`--no-color`；`reedline` 输入行高亮（命令、flag、字符串、路径、数字/UUID、未闭合引号）；`CliError` 增加可选 `code`/`hint`，TTY 下 stderr 输出 `error[CODE]: ...` + `help:` 提示，非 TTY 保持原有纯文本错误与退出码；`doctor --json`/shell 对 7 天内或已过期 API Token 输出 warning。
 - **设备授权（CLI-8）**：服务端新增迁移 `0014_cli_device_auth.sql` 与 `/api/v1/auth/device/authorize|token`、`GET /api/v1/auth/device`、`POST /api/v1/auth/device/approve|deny`（RFC 8628 Device Flow）；device_code/user_code 只存 SHA-256 哈希、10 分钟过期、一次性消费、轮询 slow_down、限流与审计；token 默认 `spaces:read` + `spaces:write`、30 天有效期、明文仅 exchange 返回一次。CLI 新增 `login --api-url`（浏览器打开 + 轮询）/`--token`/`--token-stdin` 与 `logout`，验证 `/auth/me` 后写入 `0600` profile；Web 新增 `/device` 授权页（登录跳转、当前账号提示、scope 展示、Approve/Deny、Origin/CSRF 保护）。`/api/v1/auth/me` 对 API Token 认证追加 `apiScopes` 与 `apiTokenExpiresAt`。
 - **明确不做**：管道/重定向/`!cmd` 本地命令、loopback PKCE、keyring、主题系统、shell rc/alias、路径补全；详细契约见 [API 契约](api-contract.md) 2.1 与 [CLI 架构](cli-architecture.md) 第 15 节。
+
+## 28. CLI 输出精简与参数统一（CLI-9 / v0.3.0）
+
+- 全局 `--detail`/`-l`：默认简洁人类可读输出，`--detail` 详细表格/字段，`--json` 完整机器可读；`ls` 目录优先并带 `/`，`spaces`/`versions`/`trash`/`share`/`search`/`activity`/`file-requests`/`directory`/`members`/`config`/`doctor`/同步状态采用同一输出模型。
+- `GET /api/v1/files/{id}` 增加可选 `versionCount`；`stat` 默认对齐 key/value 展示基础与版本数/子项数信息，`--detail` 追加底层 ID。
+- `upload` 统一为 `upload <local...> --to <space>:<dir>`（或 `--space` + `--dest`），旧位置 space 语法移除；先校验本地路径；shell 内默认上传到当前目录；`download <target> [output-dir]` 默认 `./`，文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级，空文件夹创建目录并明确提示。
+- 详见 [CLI 架构](cli-architecture.md) 第 16 节与 [CLI 使用指南](wiki/CLI-Guide.md)。

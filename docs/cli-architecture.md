@@ -135,7 +135,8 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 --token-stdin          从标准输入读取 API Token
 --profile <NAME>       配置 profile（env CLOUDFILE_PROFILE；默认 default）
 --config <PATH>        配置文件路径（env CLOUDFILE_CONFIG）
---json                 输出 JSON / NDJSON（错误仍写 stderr）
+--json                 输出完整 JSON / NDJSON（错误仍写 stderr）
+--detail, -l           输出详细表格/字段（默认简洁人类可读）
 --quiet, -q            减少非必要输出
 --verbose, -v          输出请求/传输诊断到 stderr
 --no-progress          禁用进度输出（非 TTY 默认禁用）
@@ -148,7 +149,8 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 
 ### 5.2 输出约定
 
-- **列表类命令**默认输出制表符分隔（TSV），一行一条记录，首列稳定；适合 `awk`/`cut`。
+- **v0.3.0 起默认输出简洁人类可读**：如 `ls` 只输出名称（目录带 `/` 且排在前面）、`spaces` 输出 `name (kind)`；具体命令遵循“默认信息足够、`--detail` 展开、`--json` 给脚本”的原则。
+- `--detail`/`-l`：输出详细表格或字段（如 `ls` 的 TYPE/SIZE/UPDATED/ID/NAME、`stat` 追加 tenantId/blobId 等）。
 - `--json`：单对象输出格式化 JSON；列表输出 JSON 数组（或按命令 NDJSON 流式行）；字段使用 API camelCase，不重命名。
 - 进度/诊断信息只写 **stderr**；stdout 永远只包含结果，便于管道。
 - `--quiet` 抑制成功提示（TSV/JSON 结果仍输出）；`--verbose` 可输出 HTTP 方法/路径/状态（脱敏，不输出 Token）。
@@ -202,8 +204,8 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 
 | 命令 | API |
 | --- | --- |
-| `upload <space> <local...> [--parent] [--dest <path>] [--name] [--target-file] [--resume <uploadId>] [--mode auto\|proxy\|direct] [--transfers N]` | `POST /api/v1/spaces/{id}/uploads`；代理 `PUT /uploads/{id}/content`、`PUT /uploads/{id}/parts/{n}`；直传 `POST .../content/presign`、`POST .../parts/{n}/presign` + S3 预签名 PUT；`GET /uploads/{id}`、`GET /uploads/{id}/parts`、`POST /uploads/{id}/complete` |
-| `download <target> <output> [--resume] [--recursive]` | 文件：`GET /api/v1/files/{id}/content`（Range）；文件夹递归：`GET /api/v1/folders/{id}/entries` + 逐文件下载；`stat` 解析目标 |
+| `upload <local...> --to <space>:<path> [--space <space> --dest <path>] [--parent] [--name] [--target-file] [--resume <uploadId>] [--mode auto\|proxy\|direct] [--transfers N]` | `POST /api/v1/spaces/{id}/uploads`；代理 `PUT /uploads/{id}/content`、`PUT /uploads/{id}/parts/{n}`；直传 `POST .../content/presign`、`POST .../parts/{n}/presign` + S3 预签名 PUT；`GET /uploads/{id}`、`GET /uploads/{id}/parts`、`POST /uploads/{id}/complete` |
+| `download <target> [output-dir] [--resume] [--transfers N]` | 文件：`GET /api/v1/files/{id}/content`（Range）；文件夹递归：`GET /api/v1/folders/{id}/entries` + 逐文件下载；`stat` 解析目标 |
 | `download-version <target> <versionId> <output> [--resume]` | `GET /api/v1/files/{id}/versions/{version_id}/download` |
 
 传输引擎细节见 §7。
@@ -406,7 +408,7 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - 初始空间：profile `default_space` → 个人空间 → 第一个可用空间。启动时调用 `/auth/me` 与 `/spaces`。
 - 内置命令：`cd`（支持 `..`、`/`、`-`）、`pwd`、`use`、`spaces`、`clear`、`history`、`help`、`exit`/`quit`、`whoami`、`doctor`、`profile <name>`。
 - 远程路径解析：相对路径基于 `current_space + current_path`；`/path` 为当前空间根；`space:path` 或 UUID 显式跨空间；`upload` 本地路径保持本地文件系统语义。
-- 输出契约：**shell 默认输出与非 shell 完全一致**（TSV、`--json` JSON、文本结果），不做自动表格化，不给 stdout 结果注入 ANSI 颜色。`ll` 是显式表格命令。
+- 输出契约：**shell 默认/`--detail`/`--json` 输出与非 shell 完全一致**，不给 stdout 结果注入 ANSI 颜色。v0.3.0 起默认输出简洁人类可读（`ls` 只输出名称，目录带 `/` 且置前），`--detail` 输出详细表格，`--json` 输出完整 JSON；`ll` 等价于 `ls --detail`。
 - 历史：配置目录旁 `history`，权限 `0600`，默认 2000 条、去重、忽略前导空格、Ctrl-R 搜索；包含 `--token`、`--token-stdin`、`--password` 等敏感参数的命令不落盘；`--no-history` 禁用。
 - 补全：仅命令/子命令、选项/flag、枚举值、profile 名、space 名（shell 启动/`spaces`/`use` 后刷新内存列表）；**不做远程/本地文件与目录路径补全**，不做 Tab 网络请求或目录缓存。
 - 命令失败不退出 shell；Ctrl-C 输入态清空当前行，执行态取消当前命令并返回提示符；Ctrl-D 空行退出。
@@ -436,3 +438,11 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - shell：tokenizer/引号、`cd`/`use`/`pwd`/`cd -`、profile 切换、prompt、历史脱敏与权限、补全候选（命令/flag/枚举/profile/space）、非 TTY 拒绝、Ctrl-C/退出。
 - 颜色/错误：非 TTY 与 `--json`/TSV 无 ANSI 回归；`NO_COLOR`/`--color never`；高亮 snapshot；错误 hint 映射。
 - 登录：Device Flow pending/approved/denied/expired/consumed/slow_down；scope 校验；限流；token 30 天过期；Web `/device` 登录跳转、Approve/Deny、Origin/CSRF 保护；OpenAPI/schema 同步；三平台交叉编译。
+
+## 16. 输出精简与参数统一（CLI-9 / v0.3.0）
+
+- **统一输出模型**：全局 `--detail`/`-l`，默认简洁人类可读，`--json` 完整机器可读（breaking change，旧 TSV 默认输出移除）；`ls` 目录优先并带 `/`，`spaces` 输出 `name (kind)`，`versions` 输出版本号/current/pinned/大小/时间，`trash` 保留 type/id/name，`search`/`activity`/`file-requests`/`directory`/`members`/`share`/`config`/`doctor` 均支持简洁默认 + `--detail` 表格 + `--json`。
+- **stat 详情**：后端 `GET /api/v1/files/{id}` 增加 `versionCount`（`file_version` 计数）；CLI `stat` 默认 key/value 输出含 kind/name/id/spaceId/parentId/size/contentType/createdBy/createdAt/updatedAt/versionCount（文件夹含 childCount），`--detail` 追加 tenantId/blobId；`--json` 保留原字段。
+- **上传语法统一（不保留旧写法）**：`upload <local...> --to <space>:<dir>` 或 `upload <local...> --space <space> --dest <dir>`；定位参数不再包含 space；先校验本地路径再解析远端；shell 内 `upload` 自动将相对 `--to` 解析到当前 space/cwd，未指定目标时上传到当前目录；结果默认 `uploaded <name>`，`--detail` 输出文件 ID/大小/mode/strategy/resumed 表格。
+- **下载语义**：`download <target> [output-dir]`，默认输出目录 `./`；文件按文件名落盘；文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级；空文件夹创建目标目录并输出明确提示；`--detail` 输出明细表格，`--json` 增加 `folderName/output/empty` 字段。
+- **错误/帮助**：上传错误提示正确语法与本地路径检查提示；后续可将 login 404 提示指向 API URL/服务端版本（当前 CLI 仍保留通用 404 hint，后续持续优化）。

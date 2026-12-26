@@ -76,6 +76,9 @@ pub struct GlobalOpts {
     /// Disable colored output (same as --color never).
     #[arg(long, global = true)]
     pub no_color: bool,
+    /// Show detailed columns/fields instead of the concise default output.
+    #[arg(long, short = 'l', global = true)]
+    pub detail: bool,
 }
 
 impl GlobalOpts {
@@ -245,14 +248,17 @@ pub enum Command {
     CopyCancel { job_id: Uuid },
     /// Upload local file(s) or directories (proxy or presigned direct mode).
     Upload {
-        space: String,
+        /// Local file(s) and/or directories to upload.
         files: Vec<PathBuf>,
-        /// Destination folder ID (legacy/direct alternative to --dest).
+        /// Remote destination folder: `<space>:<path>` or `<path>` with --space/default space.
+        #[arg(long = "to", alias = "dest", value_name = "SPACE:DIR")]
+        to: Option<String>,
+        /// Space name or UUID for a destination path without `<space>:`.
+        #[arg(long)]
+        space: Option<String>,
+        /// Destination folder ID (direct alternative to --to).
         #[arg(long)]
         parent: Option<Uuid>,
-        /// Destination directory path inside the space (defaults to root).
-        #[arg(long)]
-        dest: Option<String>,
         /// Override remote file name (single file uploads only).
         #[arg(long)]
         name: Option<String>,
@@ -274,6 +280,8 @@ pub enum Command {
     /// Download a file or recursively download a folder.
     Download {
         target: String,
+        /// Local output file/directory (defaults to the current directory).
+        #[arg(default_value = ".")]
         output: PathBuf,
         /// Resume a partial local file using HTTP Range.
         #[arg(long)]

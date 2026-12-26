@@ -62,6 +62,9 @@ pub struct FileDto {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Retained version count; populated by the single-file detail endpoint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_count: Option<i64>,
 }
 
 impl From<File> for FileDto {
@@ -78,6 +81,7 @@ impl From<File> for FileDto {
             created_by: file.created_by,
             created_at: file.created_at,
             updated_at: file.updated_at,
+            version_count: None,
         }
     }
 }
@@ -451,7 +455,15 @@ pub async fn get_file(
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
     let file = metadata::get_file(db, context.user.id, file_id).await?;
-    Ok(Json(FileDto::from(file)))
+    let version_count = crate::version::count_versions(db, file.id)
+        .await
+        .map_err(|error| {
+            tracing::error!(error = %error, "file version count failed");
+            ApiError::internal("internal server error")
+        })?;
+    let mut dto = FileDto::from(file);
+    dto.version_count = Some(version_count);
+    Ok(Json(dto))
 }
 
 /// Rename a file.

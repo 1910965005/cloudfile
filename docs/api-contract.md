@@ -148,6 +148,8 @@
 `GET/PUT/DELETE /api/v1/grants/{node_type}/{node_id}[/{grantee_type}/{grantee_id}]`、`GET /api/v1/shares/received|outgoing|public-links`。
 
 ### 9.3 元数据、回收站、版本与复制
+
+- `GET /api/v1/files/{id}` 的 `FileDto` 增加可选 `versionCount`（`file_version` 保留版本计数，由详情端点填充）；其他写入/列表响应的 `versionCount` 省略；`stat --json` 透传该字段。
 `GET /api/v1/spaces/{space_id}/entries`、`POST /api/v1/spaces/{space_id}/folders`、`GET /api/v1/spaces/{space_id}/folders/resolve`、`POST /api/v1/spaces/{space_id}/files`、
 `GET/PATCH/DELETE /api/v1/folders/{folder_id}`、`GET /api/v1/folders/{folder_id}/entries`、`GET /api/v1/folders/{folder_id}/path`、`POST /api/v1/folders/{folder_id}/move`、`POST /api/v1/folders/{folder_id}/copy`、
 `GET/PATCH/DELETE /api/v1/files/{file_id}`、`POST /api/v1/files/{file_id}/move`、`POST /api/v1/files/{file_id}/copy`、

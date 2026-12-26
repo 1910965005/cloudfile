@@ -825,6 +825,14 @@ pub async fn prune_versions(
     Ok(pruned)
 }
 
+/// Count retained versions for a file (used by CLI `stat` and detail views).
+pub async fn count_versions(pool: &PgPool, file_id: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*)::bigint FROM file_version WHERE file_id = $1")
+        .bind(file_id)
+        .fetch_one(pool)
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

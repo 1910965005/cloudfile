@@ -23,7 +23,7 @@ use crate::{
         NodeKind, encode_path_segment, ensure_child_folder, find_child_folder, list_tree_entries,
         parse_uuid, query_string, resolve_default_space, resolve_dest_folder,
         resolve_folder_in_space, resolve_node_any, resolve_node_in_space, resolve_or_create_folder,
-        resolve_space, resolve_typed_node,
+        resolve_space, resolve_typed_node, split_remote_target,
     },
     transfer::{UploadParams, collect_local_files, upload_file},
 };
@@ -35,6 +35,7 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
         global.quiet,
         global.verbose,
         global.no_progress,
+        global.detail,
     );
     let stdin_token = if global.token_stdin {
         Some(read_token_from_stdin()?)
@@ -159,10 +160,10 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
         Command::CopyJob { job_id } => cmd_copy_job(&client, &output, job_id).await,
         Command::CopyCancel { job_id } => cmd_copy_cancel(&client, &output, job_id, dry_run).await,
         Command::Upload {
-            space,
             files,
+            to,
+            space,
             parent,
-            dest,
             name,
             content_type,
             resume,
@@ -174,10 +175,10 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
                 &client,
                 &config,
                 &output,
-                &space,
                 &files,
+                to.as_deref(),
+                space.as_deref(),
                 parent,
-                dest.as_deref(),
                 name,
                 content_type,
                 resume,
@@ -431,29 +432,56 @@ async fn handle_config(
                 output.print_json(&value);
             } else if file.profiles.is_empty() {
                 output.info("no profiles configured");
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = file
+                    .profiles
+                    .keys()
+                    .map(|profile| {
+                        vec![
+                            profile.clone(),
+                            if file.default_profile == *profile {
+                                "*".to_owned()
+                            } else {
+                                String::new()
+                            },
+                            file.profiles[profile]
+                                .api_url
+                                .clone()
+                                .unwrap_or_else(|| DEFAULT_API_URL.to_owned()),
+                            if file.profiles[profile]
+                                .token
+                                .as_deref()
+                                .is_some_and(|token| !token.is_empty())
+                            {
+                                "token-set".to_owned()
+                            } else {
+                                "no-token".to_owned()
+                            },
+                        ]
+                    })
+                    .collect();
+                output.table(&["PROFILE", "DEFAULT", "API_URL", "TOKEN"], &rows);
             } else {
                 for profile in file.profiles.keys() {
-                    output.row(&[
-                        profile.clone(),
-                        if file.default_profile == *profile {
-                            "default".to_owned()
-                        } else {
-                            String::new()
-                        },
-                        file.profiles[profile]
-                            .api_url
-                            .clone()
-                            .unwrap_or_else(|| DEFAULT_API_URL.to_owned()),
-                        if file.profiles[profile]
-                            .token
-                            .as_deref()
-                            .is_some_and(|token| !token.is_empty())
-                        {
-                            "token-set".to_owned()
-                        } else {
-                            "no-token".to_owned()
-                        },
-                    ]);
+                    let marker = if file.default_profile == *profile {
+                        "*"
+                    } else {
+                        " "
+                    };
+                    let url = file.profiles[profile]
+                        .api_url
+                        .clone()
+                        .unwrap_or_else(|| DEFAULT_API_URL.to_owned());
+                    let token_state = if file.profiles[profile]
+                        .token
+                        .as_deref()
+                        .is_some_and(|token| !token.is_empty())
+                    {
+                        "token-set"
+                    } else {
+                        "no-token"
+                    };
+                    output.line(format!("{marker} {profile}  {url}  {token_state}"));
                 }
             }
         }
@@ -465,28 +493,27 @@ async fn handle_config(
             if output.json {
                 output.print_json(&value);
             } else {
-                output.row(&["profile".to_owned(), profile]);
-                output.row(&["config".to_owned(), path.display().to_string()]);
-                output.row(&[
-                    "apiUrl".to_owned(),
-                    value["apiUrl"].as_str().unwrap_or_default().to_owned(),
+                output.key_values(&[
+                    ("profile", profile),
+                    ("config", path.display().to_string()),
+                    (
+                        "apiUrl",
+                        value["apiUrl"].as_str().unwrap_or_default().to_owned(),
+                    ),
+                    (
+                        "token",
+                        value["token"].as_str().unwrap_or("(not set)").to_owned(),
+                    ),
+                    (
+                        "defaultSpace",
+                        value["defaultSpace"]
+                            .as_str()
+                            .unwrap_or("(not set)")
+                            .to_owned(),
+                    ),
+                    ("timeoutSeconds", value["timeoutSeconds"].to_string()),
+                    ("retries", value["retries"].to_string()),
                 ]);
-                output.row(&[
-                    "token".to_owned(),
-                    value["token"].as_str().unwrap_or("(not set)").to_owned(),
-                ]);
-                output.row(&[
-                    "defaultSpace".to_owned(),
-                    value["defaultSpace"]
-                        .as_str()
-                        .unwrap_or("(not set)")
-                        .to_owned(),
-                ]);
-                output.row(&[
-                    "timeoutSeconds".to_owned(),
-                    value["timeoutSeconds"].to_string(),
-                ]);
-                output.row(&["retries".to_owned(), value["retries"].to_string()]);
             }
         }
         ConfigAction::Set {
@@ -640,10 +667,12 @@ async fn cmd_whoami(client: &ApiClient, output: &Output) -> CliResult<()> {
             .get("isPlatformAdmin")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        output.row(&["displayName".to_owned(), display_name.to_owned()]);
-        output.row(&["email".to_owned(), email.to_owned()]);
-        output.row(&["method".to_owned(), method.to_owned()]);
-        output.row(&["platformAdmin".to_owned(), admin.to_string()]);
+        output.key_values(&[
+            ("displayName", display_name.to_owned()),
+            ("email", email.to_owned()),
+            ("method", method.to_owned()),
+            ("platformAdmin", admin.to_string()),
+        ]);
     }
     Ok(())
 }
@@ -721,17 +750,21 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
     if output.json {
         output.print_json(&result);
     } else {
-        for check in &checks {
-            output.row(&[
-                check["name"].as_str().unwrap_or_default().to_owned(),
-                if check["ok"].as_bool().unwrap_or(false) {
-                    "ok".to_owned()
-                } else {
-                    "failed".to_owned()
-                },
-                check["detail"].as_str().unwrap_or_default().to_owned(),
-            ]);
-        }
+        let rows: Vec<Vec<String>> = checks
+            .iter()
+            .map(|check| {
+                vec![
+                    check["name"].as_str().unwrap_or_default().to_owned(),
+                    if check["ok"].as_bool().unwrap_or(false) {
+                        "ok".to_owned()
+                    } else {
+                        "failed".to_owned()
+                    },
+                    check["detail"].as_str().unwrap_or_default().to_owned(),
+                ]
+            })
+            .collect();
+        output.table(&["CHECK", "STATUS", "DETAIL"], &rows);
         for warning in &warnings {
             output.note(format!("warning: {warning}"));
         }
@@ -746,9 +779,10 @@ async fn cmd_spaces(client: &ApiClient, output: &Output) -> CliResult<()> {
     let value = client.get_json("/api/v1/spaces").await?;
     if output.json {
         output.print_json(&value);
-    } else {
+    } else if output.detail {
+        let mut rows = Vec::new();
         for space in value.as_array().into_iter().flatten() {
-            output.row(&[
+            rows.push(vec![
                 expect_string(space, "id")?.to_owned(),
                 space
                     .get("kind")
@@ -762,6 +796,13 @@ async fn cmd_spaces(client: &ApiClient, output: &Output) -> CliResult<()> {
                     .to_owned(),
                 expect_string(space, "name")?.to_owned(),
             ]);
+        }
+        output.table(&["ID", "KIND", "ROLE", "NAME"], &rows);
+    } else {
+        for space in value.as_array().into_iter().flatten() {
+            let name = expect_string(space, "name")?;
+            let kind = space.get("kind").and_then(Value::as_str).unwrap_or("-");
+            output.line(format!("{name} ({kind})"));
         }
     }
     Ok(())
@@ -807,21 +848,65 @@ async fn cmd_ls(
     let entries = entries_value
         .as_array()
         .ok_or_else(|| CliError::general("unexpected entries response"))?;
+    let mut sorted: Vec<&Value> = entries.iter().collect();
+    sorted.sort_by(|left, right| {
+        let left_folder = left.get("kind").and_then(Value::as_str) == Some("folder");
+        let right_folder = right.get("kind").and_then(Value::as_str) == Some("folder");
+        right_folder.cmp(&left_folder).then_with(|| {
+            let left_name = left.get("name").and_then(Value::as_str).unwrap_or("");
+            let right_name = right.get("name").and_then(Value::as_str).unwrap_or("");
+            left_name
+                .to_lowercase()
+                .cmp(&right_name.to_lowercase())
+                .then_with(|| left_name.cmp(right_name))
+        })
+    });
     if output.json {
         output.print_json(&Value::Array(entries.clone()));
+    } else if output.detail {
+        let rows: Vec<Vec<String>> = sorted
+            .iter()
+            .map(|entry| {
+                let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("-");
+                let name = entry.get("name").and_then(Value::as_str).unwrap_or("-");
+                let display_name = if kind == "folder" {
+                    format!("{name}/")
+                } else {
+                    name.to_owned()
+                };
+                let size = entry
+                    .get("sizeBytes")
+                    .and_then(Value::as_i64)
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "-".to_owned());
+                let updated = entry
+                    .get("updatedAt")
+                    .and_then(Value::as_str)
+                    .map(|value| value.chars().take(19).collect::<String>().replace('T', " "))
+                    .unwrap_or_else(|| "-".to_owned());
+                vec![
+                    kind.to_owned(),
+                    size,
+                    updated,
+                    entry
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("-")
+                        .to_owned(),
+                    display_name,
+                ]
+            })
+            .collect();
+        output.table(&["TYPE", "SIZE", "UPDATED", "ID", "NAME"], &rows);
     } else {
-        for entry in entries {
-            let size = entry
-                .get("sizeBytes")
-                .and_then(Value::as_i64)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "-".to_owned());
-            output.row(&[
-                expect_string(entry, "kind")?.to_owned(),
-                expect_string(entry, "id")?.to_owned(),
-                size,
-                expect_string(entry, "name")?.to_owned(),
-            ]);
+        for entry in sorted {
+            let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("");
+            let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
+            if kind == "folder" {
+                output.line(format!("{name}/"));
+            } else {
+                output.line(name);
+            }
         }
     }
     Ok(())
@@ -834,6 +919,16 @@ async fn cmd_stat(
     target: &str,
 ) -> CliResult<()> {
     let node = resolve_node_any(client, config, target).await?;
+    let child_count = if node.kind == NodeKind::Folder {
+        client
+            .get_json(&format!("/api/v1/folders/{}/entries", node.id))
+            .await
+            .ok()
+            .and_then(|value| value.as_array().map(|items| items.len() as i64))
+    } else {
+        None
+    };
+    let version_count = node.raw.get("versionCount").and_then(Value::as_i64);
     if output.json {
         let mut value = node.raw.clone();
         if !value.is_object() {
@@ -847,28 +942,55 @@ async fn cmd_stat(
         value["sizeBytes"] = json!(node.size_bytes);
         value["contentType"] = json!(node.content_type);
         value["updatedAt"] = json!(node.updated_at);
+        if let Some(version_count) = version_count {
+            value["versionCount"] = json!(version_count);
+        }
+        if let Some(child_count) = child_count {
+            value["childCount"] = json!(child_count);
+        }
         output.print_json(&value);
     } else {
-        output.row(&["kind".to_owned(), node.kind.as_str().to_owned()]);
-        output.row(&["id".to_owned(), node.id.to_string()]);
-        output.row(&["spaceId".to_owned(), node.space_id.to_string()]);
-        output.row(&[
-            "parentId".to_owned(),
-            node.parent_id.map(|id| id.to_string()).unwrap_or_default(),
-        ]);
-        output.row(&["name".to_owned(), node.name.clone()]);
-        output.row(&[
-            "sizeBytes".to_owned(),
-            node.size_bytes.map(|v| v.to_string()).unwrap_or_default(),
-        ]);
-        output.row(&[
-            "contentType".to_owned(),
-            node.content_type.clone().unwrap_or_default(),
-        ]);
-        output.row(&[
-            "updatedAt".to_owned(),
-            node.updated_at.clone().unwrap_or_default(),
-        ]);
+        let raw = &node.raw;
+        let mut pairs: Vec<(&str, String)> = vec![
+            ("kind", node.kind.as_str().to_owned()),
+            ("name", node.name.clone()),
+            ("id", node.id.to_string()),
+            ("spaceId", node.space_id.to_string()),
+            (
+                "parentId",
+                node.parent_id.map(|id| id.to_string()).unwrap_or_default(),
+            ),
+        ];
+        if let Some(size) = node.size_bytes {
+            pairs.push(("sizeBytes", size.to_string()));
+        }
+        if let Some(content_type) = &node.content_type {
+            pairs.push(("contentType", content_type.clone()));
+        }
+        if let Some(created_by) = raw.get("createdBy").and_then(Value::as_str) {
+            pairs.push(("createdBy", created_by.to_owned()));
+        }
+        if let Some(created_at) = raw.get("createdAt").and_then(Value::as_str) {
+            pairs.push(("createdAt", created_at.to_owned()));
+        }
+        if let Some(updated_at) = node.updated_at.clone() {
+            pairs.push(("updatedAt", updated_at));
+        }
+        if let Some(version_count) = version_count {
+            pairs.push(("versionCount", version_count.to_string()));
+        }
+        if let Some(child_count) = child_count {
+            pairs.push(("childCount", child_count.to_string()));
+        }
+        if output.detail {
+            if let Some(tenant_id) = raw.get("tenantId").and_then(Value::as_str) {
+                pairs.push(("tenantId", tenant_id.to_owned()));
+            }
+            if let Some(blob_id) = raw.get("blobId").and_then(Value::as_str) {
+                pairs.push(("blobId", blob_id.to_owned()));
+            }
+        }
+        output.key_values(&pairs);
     }
     Ok(())
 }
@@ -1219,15 +1341,45 @@ async fn cmd_copy_cancel(
 // Upload / download / versions
 // ---------------------------------------------------------------------------
 
+fn parse_upload_destination(
+    to: Option<&str>,
+    space: Option<&str>,
+) -> CliResult<(Option<String>, Option<String>)> {
+    let space = space
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let Some(to) = to else {
+        return Ok((space, None));
+    };
+    let trimmed = to.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::usage("--to must not be empty"));
+    }
+    let (space_prefix, path) = split_remote_target(trimmed);
+    if let Some(space_ref) = space_prefix {
+        if let Some(explicit_space) = space.as_deref()
+            && explicit_space != space_ref
+        {
+            return Err(CliError::usage(
+                "--space conflicts with the space prefix in --to",
+            ));
+        }
+        Ok((Some(space_ref.to_owned()), Some(path.to_owned())))
+    } else {
+        Ok((space, Some(trimmed.to_owned())))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn cmd_upload(
     client: &ApiClient,
     config: &crate::config::ResolvedConfig,
     output: &Output,
-    space_ref: &str,
     files: &[PathBuf],
+    to: Option<&str>,
+    space_ref: Option<&str>,
     parent: Option<Uuid>,
-    dest: Option<&str>,
     name: Option<String>,
     content_type: Option<String>,
     resume: Option<Uuid>,
@@ -1238,10 +1390,27 @@ async fn cmd_upload(
 ) -> CliResult<()> {
     if files.is_empty() {
         return Err(CliError::usage(
-            "at least one local file or directory is required",
+            "at least one local file or directory is required; usage: upload <local...> --to <space>:<dir>",
         ));
     }
-    let space = resolve_space(client, space_ref).await?;
+    for file in files {
+        std::fs::metadata(file).map_err(|error| {
+            CliError::local_io(format!(
+                "cannot read local path {}: {error}",
+                file.display()
+            ))
+            .with_hint(
+                "check the local path, then pass the remote destination with --to <space>:<dir>",
+            )
+        })?;
+    }
+    let (space_ref, dest) = parse_upload_destination(to, space_ref)?;
+    if parent.is_some() && dest.is_some() {
+        return Err(CliError::usage(
+            "use either --parent or --to/--dest, not both",
+        ));
+    }
+    let space = resolve_default_space(client, config, space_ref.as_deref()).await?;
     if let Some(upload_id) = resume {
         if files.len() != 1 {
             return Err(CliError::usage("--resume supports exactly one local file"));
@@ -1279,9 +1448,6 @@ async fn cmd_upload(
         return Ok(());
     }
 
-    if parent.is_some() && dest.is_some() {
-        return Err(CliError::usage("use either --parent or --dest, not both"));
-    }
     let base_folder_id = if let Some(parent_id) = parent {
         let folder = client
             .get_json(&format!("/api/v1/folders/{parent_id}"))
@@ -1292,7 +1458,7 @@ async fn cmd_upload(
             ));
         }
         Some(parent_id)
-    } else if let Some(dest) = dest {
+    } else if let Some(dest) = dest.as_deref() {
         let target = if dry_run {
             resolve_folder_in_space(client, space.id, dest).await?
         } else {
@@ -1344,7 +1510,7 @@ async fn cmd_upload(
                     .map(str::to_owned)
             });
             if dry_run {
-                let remote = match dest {
+                let remote = match dest.as_deref() {
                     Some(dest) => format!(
                         "{}/{}",
                         dest.trim_matches('/'),
@@ -1374,7 +1540,7 @@ async fn cmd_upload(
             if dry_run {
                 for (_, relative) in members {
                     let remote = format!("{root_name}/{relative}");
-                    let remote = match dest {
+                    let remote = match dest.as_deref() {
                         Some(dest) => format!("{}/{}", dest.trim_matches('/'), remote),
                         None => remote,
                     };
@@ -1424,7 +1590,7 @@ async fn cmd_upload(
             output.print_json(&value);
         } else {
             for (_, remote) in &dry_plan {
-                output.row(&["upload".to_owned(), remote.clone()]);
+                output.line(format!("upload {remote}"));
             }
         }
         return Ok(());
@@ -1510,12 +1676,27 @@ fn emit_upload_results(
             })
             .collect();
         output.print_json(&Value::Array(values));
+    } else if output.detail {
+        let rows: Vec<Vec<String>> = results
+            .iter()
+            .map(|result| {
+                vec![
+                    result.name.clone(),
+                    result.file_id.to_string(),
+                    result.size_bytes.to_string(),
+                    result.mode.clone(),
+                    result.strategy.clone(),
+                    result.resumed.to_string(),
+                ]
+            })
+            .collect();
+        output.table(
+            &["NAME", "FILE_ID", "SIZE", "MODE", "STRATEGY", "RESUMED"],
+            &rows,
+        );
     } else {
         for result in results {
-            output.info(format!(
-                "uploaded {} ({}) {} bytes mode={} strategy={}",
-                result.name, result.file_id, result.size_bytes, result.mode, result.strategy
-            ));
+            output.line(format!("uploaded {}", result.name));
         }
     }
     Ok(())
@@ -1582,10 +1763,22 @@ async fn cmd_download(
             });
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                output.info(format!(
+                    "downloaded {} ({} bytes{}) -> {}",
+                    node.name,
+                    outcome.total_bytes,
+                    if outcome.resumed_from > 0 {
+                        format!(", resumed from {}", outcome.resumed_from)
+                    } else {
+                        String::new()
+                    },
+                    destination.display()
+                ));
             } else {
                 output.info(format!(
-                    "downloaded {} bytes to {}",
-                    outcome.total_bytes,
+                    "downloaded {} -> {}",
+                    node.name,
                     destination.display()
                 ));
             }
@@ -1593,6 +1786,7 @@ async fn cmd_download(
         }
         NodeKind::Folder => {
             let tree = list_tree_entries(client, node.space_id, Some(node.id)).await?;
+            let folder_root = safe_local_join(out_path, &node.name)?;
             if dry_run {
                 let files: Vec<Value> = tree
                     .iter()
@@ -1600,22 +1794,22 @@ async fn cmd_download(
                     .map(|item| {
                         json!({
                             "path": item.get("path"),
-                            "output": out_path.join(item.get("path").and_then(Value::as_str).unwrap_or_default()).display().to_string(),
+                            "output": safe_local_join(&folder_root, item.get("path").and_then(Value::as_str).unwrap_or_default()).map(|path| path.display().to_string()).unwrap_or_default(),
                         })
                     })
                     .collect();
-                let value = json!({"dryRun": true, "action": "download-folder", "folderId": node.id, "output": out_path.display().to_string(), "files": files});
+                let value = json!({"dryRun": true, "action": "download-folder", "folderId": node.id, "folderName": node.name, "output": folder_root.display().to_string(), "files": files});
                 output.emit_value(
                     &value,
                     Some(format!(
-                        "dry-run: would download folder {} to {}",
-                        node.id,
-                        out_path.display()
+                        "dry-run: would download folder '{}' to {}",
+                        node.name,
+                        folder_root.display()
                     )),
                 );
                 return Ok(());
             }
-            tokio::fs::create_dir_all(out_path).await?;
+            tokio::fs::create_dir_all(&folder_root).await?;
             let mut file_tasks = Vec::new();
             for item in &tree {
                 let rel = item
@@ -1625,7 +1819,7 @@ async fn cmd_download(
                 let entry = item
                     .get("entry")
                     .ok_or_else(|| CliError::general("tree item missing entry"))?;
-                let destination = safe_local_join(out_path, rel)?;
+                let destination = safe_local_join(&folder_root, rel)?;
                 if item.get("kind").and_then(Value::as_str) == Some("folder") {
                     tokio::fs::create_dir_all(&destination).await?;
                     continue;
@@ -1700,17 +1894,56 @@ async fn cmd_download(
             });
             let value = json!({
                 "folderId": node.id,
-                "output": out_path.display().to_string(),
+                "folderName": node.name,
+                "output": folder_root.display().to_string(),
                 "downloaded": downloaded,
                 "downloadedCount": downloaded.len(),
+                "empty": downloaded.is_empty(),
             });
             if output.json {
                 output.print_json(&value);
+            } else if downloaded.is_empty() {
+                output.info(format!(
+                    "folder '{}' is empty; created {}",
+                    node.name,
+                    folder_root.display()
+                ));
+            } else if output.detail {
+                output.info(format!(
+                    "downloaded {} file(s) from '{}' -> {}",
+                    downloaded.len(),
+                    node.name,
+                    folder_root.display()
+                ));
+                let rows: Vec<Vec<String>> = downloaded
+                    .iter()
+                    .map(|item| {
+                        vec![
+                            item.get("path")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("fileId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("totalBytes")
+                                .map(Value::to_string)
+                                .unwrap_or_default(),
+                            item.get("output")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["PATH", "FILE_ID", "BYTES", "OUTPUT"], &rows);
             } else {
                 output.info(format!(
-                    "downloaded {} file(s) into {}",
+                    "downloaded {} file(s) from '{}' -> {}",
                     downloaded.len(),
-                    out_path.display()
+                    node.name,
+                    folder_root.display()
                 ));
             }
             Ok(())
@@ -1800,10 +2033,19 @@ async fn cmd_download_version(
     });
     if output.json {
         output.print_json(&value);
+    } else if output.detail {
+        output.info(format!(
+            "downloaded {} version {} ({} bytes) -> {}",
+            node.name,
+            version,
+            outcome.total_bytes,
+            destination.display()
+        ));
     } else {
         output.info(format!(
-            "downloaded {} bytes to {}",
-            outcome.total_bytes,
+            "downloaded {} (version {}) -> {}",
+            node.name,
+            version,
             destination.display()
         ));
     }
@@ -1825,54 +2067,88 @@ async fn cmd_versions(
         .await?;
     if output.json {
         output.print_json(&versions);
+    } else if output.detail {
+        let rows: Vec<Vec<String>> = versions
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|version| {
+                let flags = version_flags(version);
+                vec![
+                    version
+                        .get("versionNo")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
+                    flags,
+                    version
+                        .get("sizeBytes")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
+                    version
+                        .get("source")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    version
+                        .get("createdAt")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    version
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                ]
+            })
+            .collect();
+        output.table(
+            &["VERSION", "FLAGS", "SIZE", "SOURCE", "CREATED", "ID"],
+            &rows,
+        );
     } else {
         for version in versions.as_array().into_iter().flatten() {
-            output.row(&[
-                version
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                version
-                    .get("versionNo")
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
-                version
-                    .get("sizeBytes")
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
-                if version
-                    .get("isCurrent")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                {
-                    "current".to_owned()
-                } else {
-                    String::new()
-                },
-                if version
-                    .get("isPinned")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                {
-                    "pinned".to_owned()
-                } else {
-                    String::new()
-                },
-                version
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                version
-                    .get("createdAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-            ]);
+            let number = version
+                .get("versionNo")
+                .map(Value::to_string)
+                .unwrap_or_else(|| "-".to_owned());
+            let flags = version_flags(version);
+            let flags = if flags.is_empty() {
+                "-".to_owned()
+            } else {
+                flags.replace(',', ", ")
+            };
+            let size = version
+                .get("sizeBytes")
+                .map(Value::to_string)
+                .unwrap_or_else(|| "-".to_owned());
+            let created = version
+                .get("createdAt")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            output.line(format!("{number:>4}  {flags:<18}  {size:>10}  {created}"));
         }
     }
     Ok(())
+}
+
+fn version_flags(version: &Value) -> String {
+    let mut flags = Vec::new();
+    if version
+        .get("isCurrent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        flags.push("current");
+    }
+    if version
+        .get("isPinned")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        flags.push("pinned");
+    }
+    flags.join(",")
 }
 
 async fn cmd_restore_version(
@@ -2013,37 +2289,63 @@ async fn cmd_trash(
             let value = client.get_json("/api/v1/trash").await?;
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|item| {
+                        vec![
+                            item.get("nodeType")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("nodeId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("spaceId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("sizeBytes")
+                                .map(Value::to_string)
+                                .unwrap_or_default(),
+                            item.get("deletedAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("purgeAfter")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(
+                    &[
+                        "TYPE",
+                        "ID",
+                        "NAME",
+                        "SPACE",
+                        "SIZE",
+                        "DELETED",
+                        "PURGE_AFTER",
+                    ],
+                    &rows,
+                );
             } else {
                 for item in value.as_array().into_iter().flatten() {
-                    output.row(&[
-                        item.get("nodeType")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("nodeId")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("spaceId")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("sizeBytes")
-                            .map(Value::to_string)
-                            .unwrap_or_default(),
-                        item.get("deletedAt")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("purgeAfter")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    ]);
+                    output.line(format!(
+                        "{} {} {}",
+                        item.get("nodeType").and_then(Value::as_str).unwrap_or(""),
+                        item.get("nodeId").and_then(Value::as_str).unwrap_or(""),
+                        item.get("name").and_then(Value::as_str).unwrap_or(""),
+                    ));
                 }
             }
         }
@@ -2344,51 +2646,91 @@ async fn cmd_share(
                 .await?;
             if output.json {
                 output.print_json(&links);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = links
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|link| {
+                        vec![
+                            link.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            link.get("tokenPrefix")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            if link
+                                .get("passwordProtected")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                            {
+                                "password".to_owned()
+                            } else {
+                                "no-password".to_owned()
+                            },
+                            format!(
+                                "{}/{}",
+                                link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
+                                link.get("maxViews")
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "∞".to_owned())
+                            ),
+                            format!(
+                                "{}/{}",
+                                link.get("downloadCount")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0),
+                                link.get("maxDownloads")
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "∞".to_owned())
+                            ),
+                            link.get("expiresAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("never")
+                                .to_owned(),
+                            link.get("lastAccessedAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("never")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(
+                    &[
+                        "ID",
+                        "PREFIX",
+                        "PROTECTION",
+                        "VIEWS",
+                        "DOWNLOADS",
+                        "EXPIRES",
+                        "LAST_ACCESSED",
+                    ],
+                    &rows,
+                );
             } else {
                 for link in links.as_array().into_iter().flatten() {
-                    output.row(&[
-                        link.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
+                    output.line(format!(
+                        "{} {} views {}/{} downloads {}/{} expires {}",
+                        link.get("id").and_then(Value::as_str).unwrap_or(""),
                         link.get("tokenPrefix")
                             .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        if link
-                            .get("passwordProtected")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
-                        {
-                            "password".to_owned()
-                        } else {
-                            "no-password".to_owned()
-                        },
-                        format!(
-                            "{}/{}",
-                            link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
-                            link.get("maxViews")
-                                .map(Value::to_string)
-                                .unwrap_or_else(|| "∞".to_owned())
-                        ),
-                        format!(
-                            "{}/{}",
-                            link.get("downloadCount")
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0),
-                            link.get("maxDownloads")
-                                .map(Value::to_string)
-                                .unwrap_or_else(|| "∞".to_owned())
-                        ),
+                            .unwrap_or(""),
+                        link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
+                        link.get("maxViews")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "∞".to_owned()),
+                        link.get("downloadCount")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        link.get("maxDownloads")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "∞".to_owned()),
                         link.get("expiresAt")
                             .and_then(Value::as_str)
-                            .unwrap_or("never")
-                            .to_owned(),
-                        link.get("lastAccessedAt")
-                            .and_then(Value::as_str)
-                            .unwrap_or("never")
-                            .to_owned(),
-                    ]);
+                            .unwrap_or("never"),
+                    ));
                 }
             }
         }
@@ -2420,54 +2762,90 @@ async fn cmd_share(
             let links = client.get_json(&path).await?;
             if output.json {
                 output.print_json(&links);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = links
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|link| {
+                        vec![
+                            link.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            link.get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            link.get("tokenPrefix")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            if link
+                                .get("passwordProtected")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                            {
+                                "password".to_owned()
+                            } else {
+                                "no-password".to_owned()
+                            },
+                            format!(
+                                "{}/{}",
+                                link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
+                                link.get("maxViews")
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "∞".to_owned())
+                            ),
+                            format!(
+                                "{}/{}",
+                                link.get("downloadCount")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0),
+                                link.get("maxDownloads")
+                                    .map(Value::to_string)
+                                    .unwrap_or_else(|| "∞".to_owned())
+                            ),
+                            link.get("pinnedVersionNo")
+                                .map(Value::to_string)
+                                .unwrap_or_default(),
+                            link.get("lastAccessedAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("never")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(
+                    &[
+                        "ID",
+                        "NAME",
+                        "PREFIX",
+                        "PROTECTION",
+                        "VIEWS",
+                        "DOWNLOADS",
+                        "PINNED",
+                        "LAST_ACCESSED",
+                    ],
+                    &rows,
+                );
             } else {
                 for link in links.as_array().into_iter().flatten() {
-                    output.row(&[
-                        link.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        link.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        link.get("tokenPrefix")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        if link
-                            .get("passwordProtected")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false)
-                        {
-                            "password".to_owned()
-                        } else {
-                            "no-password".to_owned()
-                        },
-                        format!(
-                            "{}/{}",
-                            link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
-                            link.get("maxViews")
-                                .map(Value::to_string)
-                                .unwrap_or_else(|| "∞".to_owned())
-                        ),
-                        format!(
-                            "{}/{}",
-                            link.get("downloadCount")
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0),
-                            link.get("maxDownloads")
-                                .map(Value::to_string)
-                                .unwrap_or_else(|| "∞".to_owned())
-                        ),
-                        link.get("pinnedVersionNo")
+                    output.line(format!(
+                        "{} {} views {}/{} downloads {}/{}",
+                        link.get("id").and_then(Value::as_str).unwrap_or(""),
+                        link.get("name").and_then(Value::as_str).unwrap_or(""),
+                        link.get("viewCount").and_then(Value::as_i64).unwrap_or(0),
+                        link.get("maxViews")
                             .map(Value::to_string)
-                            .unwrap_or_default(),
-                        link.get("lastAccessedAt")
-                            .and_then(Value::as_str)
-                            .unwrap_or("never")
-                            .to_owned(),
-                    ]);
+                            .unwrap_or_else(|| "∞".to_owned()),
+                        link.get("downloadCount")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        link.get("maxDownloads")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "∞".to_owned()),
+                    ));
                 }
             }
         }
@@ -2484,21 +2862,23 @@ async fn cmd_share(
             if output.json {
                 output.print_json(&value);
             } else {
-                output.row(&[
-                    "accessToken".to_owned(),
-                    value
-                        .get("accessToken")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned(),
-                ]);
-                output.row(&[
-                    "expiresAt".to_owned(),
-                    value
-                        .get("expiresAt")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned(),
+                output.key_values(&[
+                    (
+                        "accessToken",
+                        value
+                            .get("accessToken")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    ),
+                    (
+                        "expiresAt",
+                        value
+                            .get("expiresAt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    ),
                 ]);
             }
         }
@@ -2549,6 +2929,48 @@ async fn cmd_search(
         .await?;
     if output.json {
         output.print_json(&value);
+    } else if output.detail {
+        let rows: Vec<Vec<String>> = value
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|item| {
+                vec![
+                    item.get("nodeType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    item.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    item.get("sizeBytes")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
+                    item.get("updatedAt")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    item.get("spaceId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    item.get("parentId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    item.get("nodeId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                ]
+            })
+            .collect();
+        output.table(
+            &["TYPE", "NAME", "SIZE", "UPDATED", "SPACE", "PARENT", "ID"],
+            &rows,
+        );
     } else {
         for item in value
             .get("items")
@@ -2556,35 +2978,11 @@ async fn cmd_search(
             .into_iter()
             .flatten()
         {
-            output.row(&[
-                item.get("nodeType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                item.get("nodeId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                item.get("spaceId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                item.get("parentId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                item.get("sizeBytes")
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
-                item.get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                item.get("updatedAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-            ]);
+            output.line(format!(
+                "{} {}",
+                item.get("nodeType").and_then(Value::as_str).unwrap_or(""),
+                item.get("name").and_then(Value::as_str).unwrap_or(""),
+            ));
         }
     }
     Ok(())
@@ -2618,35 +3016,53 @@ async fn cmd_activity(
         .await?;
     if output.json {
         output.print_json(&value);
+    } else if output.detail {
+        let rows: Vec<Vec<String>> = value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|event| {
+                vec![
+                    event
+                        .get("createdAt")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    event
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    event
+                        .get("actorName")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    event
+                        .get("targetType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    event
+                        .get("targetId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                ]
+            })
+            .collect();
+        output.table(
+            &["TIME", "ACTION", "ACTOR", "TARGET_TYPE", "TARGET_ID"],
+            &rows,
+        );
     } else {
         for event in value.as_array().into_iter().flatten() {
-            output.row(&[
-                event
-                    .get("createdAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                event
-                    .get("action")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                event
-                    .get("actorName")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                event
-                    .get("targetType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                event
-                    .get("targetId")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-            ]);
+            output.line(format!(
+                "{} {} {}",
+                event.get("createdAt").and_then(Value::as_str).unwrap_or(""),
+                event.get("action").and_then(Value::as_str).unwrap_or(""),
+                event.get("actorName").and_then(Value::as_str).unwrap_or(""),
+            ));
         }
     }
     Ok(())
@@ -2667,42 +3083,63 @@ async fn cmd_file_requests(
                 .await?;
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|item| {
+                        vec![
+                            item.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("title")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("tokenPrefix")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            format!(
+                                "{}/{}",
+                                item.get("uploadedFiles")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0),
+                                item.get("maxFiles").and_then(Value::as_i64).unwrap_or(0)
+                            ),
+                            format!(
+                                "{}/{}",
+                                item.get("uploadedBytes")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0),
+                                item.get("maxTotalBytes")
+                                    .and_then(Value::as_i64)
+                                    .unwrap_or(0)
+                            ),
+                            item.get("expiresAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("never")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(
+                    &["ID", "TITLE", "PREFIX", "FILES", "BYTES", "EXPIRES"],
+                    &rows,
+                );
             } else {
                 for item in value.as_array().into_iter().flatten() {
-                    output.row(&[
-                        item.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("title")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        item.get("tokenPrefix")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        format!(
-                            "{}/{}",
-                            item.get("uploadedFiles")
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0),
-                            item.get("maxFiles").and_then(Value::as_i64).unwrap_or(0)
-                        ),
-                        format!(
-                            "{}/{}",
-                            item.get("uploadedBytes")
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0),
-                            item.get("maxTotalBytes")
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0)
-                        ),
-                        item.get("expiresAt")
-                            .and_then(Value::as_str)
-                            .unwrap_or("never")
-                            .to_owned(),
-                    ]);
+                    output.line(format!(
+                        "{} {} {}/{}",
+                        item.get("id").and_then(Value::as_str).unwrap_or(""),
+                        item.get("title").and_then(Value::as_str).unwrap_or(""),
+                        item.get("uploadedFiles")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        item.get("maxFiles").and_then(Value::as_i64).unwrap_or(0),
+                    ));
                 }
             }
         }
@@ -2813,22 +3250,41 @@ async fn cmd_directory(
             let value = client.get_json(&path).await?;
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|user| {
+                        vec![
+                            user.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            user.get("displayName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            user.get("email")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["ID", "NAME", "EMAIL"], &rows);
             } else {
                 for user in value.as_array().into_iter().flatten() {
-                    output.row(&[
-                        user.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        user.get("displayName")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        user.get("email")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    ]);
+                    let name = user
+                        .get("displayName")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let email = user.get("email").and_then(Value::as_str).unwrap_or("");
+                    if email.is_empty() {
+                        output.line(name);
+                    } else {
+                        output.line(format!("{name} <{email}>"));
+                    }
                 }
             }
         }
@@ -2843,22 +3299,36 @@ async fn cmd_directory(
             let value = client.get_json(&path).await?;
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|team| {
+                        vec![
+                            team.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            team.get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            team.get("role")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["ID", "NAME", "ROLE"], &rows);
             } else {
                 for team in value.as_array().into_iter().flatten() {
-                    output.row(&[
-                        team.get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        team.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        team.get("role")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    ]);
+                    output.line(format!(
+                        "{} ({})",
+                        team.get("name").and_then(Value::as_str).unwrap_or(""),
+                        team.get("role").and_then(Value::as_str).unwrap_or("")
+                    ));
                 }
             }
         }
@@ -2880,30 +3350,47 @@ async fn cmd_members(
                 .await?;
             if output.json {
                 output.print_json(&value);
+            } else if output.detail {
+                let rows: Vec<Vec<String>> = value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|member| {
+                        vec![
+                            member
+                                .get("userId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            member
+                                .get("displayName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            member
+                                .get("email")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            member
+                                .get("role")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["USER_ID", "NAME", "EMAIL", "ROLE"], &rows);
             } else {
                 for member in value.as_array().into_iter().flatten() {
-                    output.row(&[
-                        member
-                            .get("userId")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
+                    output.line(format!(
+                        "{} ({})",
                         member
                             .get("displayName")
                             .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        member
-                            .get("email")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        member
-                            .get("role")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    ]);
+                            .unwrap_or(""),
+                        member.get("role").and_then(Value::as_str).unwrap_or("")
+                    ));
                 }
             }
         }
@@ -3036,27 +3523,23 @@ async fn cmd_sync(
             if output.json {
                 output.print_json(&value);
             } else {
-                output.row(&["spaceId".to_owned(), space.id.to_string()]);
-                output.row(&[
-                    "stateFile".to_owned(),
-                    value["stateFile"].as_str().unwrap_or("").to_owned(),
-                ]);
-                output.row(&[
-                    "remoteRoot".to_owned(),
-                    value["remoteRootPath"].as_str().unwrap_or("/").to_owned(),
-                ]);
-                output.row(&[
-                    "cursor".to_owned(),
-                    value["cursor"].as_str().unwrap_or("").to_owned(),
-                ]);
-                output.row(&[
-                    "lastSyncAt".to_owned(),
-                    value["lastSyncAt"].as_str().unwrap_or("").to_owned(),
-                ]);
-                output.row(&["trackedNodes".to_owned(), value["trackedNodes"].to_string()]);
-                output.row(&[
-                    "trackedLocalFiles".to_owned(),
-                    value["trackedLocalFiles"].to_string(),
+                output.key_values(&[
+                    ("spaceId", space.id.to_string()),
+                    (
+                        "stateFile",
+                        value["stateFile"].as_str().unwrap_or("").to_owned(),
+                    ),
+                    (
+                        "remoteRoot",
+                        value["remoteRootPath"].as_str().unwrap_or("/").to_owned(),
+                    ),
+                    ("cursor", value["cursor"].as_str().unwrap_or("").to_owned()),
+                    (
+                        "lastSyncAt",
+                        value["lastSyncAt"].as_str().unwrap_or("").to_owned(),
+                    ),
+                    ("trackedNodes", value["trackedNodes"].to_string()),
+                    ("trackedLocalFiles", value["trackedLocalFiles"].to_string()),
                 ]);
             }
         }

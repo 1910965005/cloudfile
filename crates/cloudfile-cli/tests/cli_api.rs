@@ -259,10 +259,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             hello.to_str().unwrap(),
-            "--dest",
-            "docs/demo",
+            "--to",
+            &format!("{space_name}:docs/demo"),
         ],
     );
     let file_id = uploaded[0]["fileId"].as_str().expect("file id").to_owned();
@@ -272,12 +271,29 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     let listing = cli_args_json(envs_slice, &["ls", &space_name, "docs/demo"]);
     assert_eq!(listing.as_array().unwrap().len(), 1);
     assert_eq!(listing[0]["name"], "hello.txt");
+    let default_listing = cli_ok(envs_slice, &["ls", &space_name, "docs/demo"]);
+    assert_eq!(
+        String::from_utf8_lossy(&default_listing.stdout).trim(),
+        "hello.txt"
+    );
+    let detail_listing = cli_ok(envs_slice, &["--detail", "ls", &space_name, "docs/demo"]);
+    let detail_text = String::from_utf8_lossy(&detail_listing.stdout);
+    assert!(detail_text.contains("TYPE"));
+    assert!(detail_text.contains("hello.txt"));
     let stat = cli_args_json(
         envs_slice,
         &["stat", &format!("{space_name}:docs/demo/hello.txt")],
     );
     assert_eq!(stat["id"], file_id);
     assert_eq!(stat["kind"], "file");
+    assert_eq!(stat["versionCount"], 1);
+    let human_stat = cli_ok(
+        envs_slice,
+        &["stat", &format!("{space_name}:docs/demo/hello.txt")],
+    );
+    let human_stat_text = String::from_utf8_lossy(&human_stat.stdout);
+    assert!(human_stat_text.contains("versionCount"));
+    assert!(human_stat_text.contains("name"));
 
     cli_args_json(
         envs_slice,
@@ -311,8 +327,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             v2_file.to_str().unwrap(),
+            "--to",
+            &format!("{space_name}:docs/demo/archive"),
             "--target-file",
             &file_path,
         ],
@@ -384,10 +401,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             tree_dir.to_str().unwrap(),
-            "--dest",
-            "docs",
+            "--to",
+            &format!("{space_name}:docs"),
         ],
     );
     assert_eq!(uploaded_tree.as_array().unwrap().len(), 1);
@@ -403,8 +419,13 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         ],
     );
     assert_eq!(folder_download["downloadedCount"], 1);
+    assert_eq!(folder_download["folderName"], "nested");
     assert_eq!(
-        fs::read(folder_download_dir.join("a/b/deep.txt")).unwrap(),
+        folder_download["output"].as_str().unwrap(),
+        folder_download_dir.join("nested").to_string_lossy()
+    );
+    assert_eq!(
+        fs::read(folder_download_dir.join("nested/a/b/deep.txt")).unwrap(),
         b"deep content"
     );
 
@@ -415,10 +436,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             direct_file.to_str().unwrap(),
-            "--dest",
-            "docs/demo",
+            "--to",
+            &format!("{space_name}:docs/demo"),
             "--mode",
             "direct",
         ],
@@ -433,10 +453,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             big_file.to_str().unwrap(),
-            "--dest",
-            "docs/demo",
+            "--to",
+            &format!("{space_name}:docs/demo"),
             "--mode",
             "direct",
             "--transfers",
@@ -449,10 +468,9 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         envs_slice,
         &[
             "upload",
-            &space_name,
             big_file.to_str().unwrap(),
-            "--dest",
-            "docs/demo",
+            "--to",
+            &format!("{space_name}:docs/demo"),
             "--name",
             "big-proxy.bin",
             "--mode",
@@ -672,7 +690,12 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     fs::write(&remote_file, b"added on server").unwrap();
     cli_args_json(
         envs_slice,
-        &["upload", &space_name, remote_file.to_str().unwrap()],
+        &[
+            "upload",
+            remote_file.to_str().unwrap(),
+            "--to",
+            &format!("{space_name}:/"),
+        ],
     );
     let incremental = cli_args_json(
         envs_slice,
@@ -764,7 +787,12 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     fs::write(&pull_delete_file, b"to delete via pull").unwrap();
     cli_args_json(
         envs_slice,
-        &["upload", &space_name, pull_delete_file.to_str().unwrap()],
+        &[
+            "upload",
+            pull_delete_file.to_str().unwrap(),
+            "--to",
+            &format!("{space_name}:/"),
+        ],
     );
     cli_args_json(
         envs_slice,

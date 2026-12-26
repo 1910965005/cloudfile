@@ -148,7 +148,8 @@ cloudfile-cli --profile work logout
 --token-stdin          从标准输入读取 Token
 --profile <NAME>       profile（env CLOUDFILE_PROFILE；默认 default）
 --config <PATH>        配置文件路径（env CLOUDFILE_CONFIG）
---json                 stdout 输出 JSON / JSON 数组
+--json                 stdout 输出完整 JSON / JSON 数组（脚本/自动化）
+--detail, -l           显示详细表格/字段（默认输出为简洁人类可读格式）
 --quiet, -q            减少非必要输出
 --verbose, -v          输出请求/传输诊断到 stderr
 --no-progress          关闭进度（非 TTY 默认关闭）
@@ -158,7 +159,9 @@ cloudfile-cli --profile work logout
 ```
 
 - **stdout 只放结果**；进度/错误/诊断写 stderr；
-- 列表默认 TSV（制表符分隔，一行一条），`--json` 输出 JSON；
+- **默认输出简洁人类可读**（如 `ls` 只输出名称，目录带 `/` 且排在前面；`spaces` 输出名称与类型）；
+- `--detail`/`-l` 输出详细表格或字段；`--json` 输出完整机器可读 JSON（v0.3.0 起默认不再是旧 TSV）；
+- shell 与非 shell 使用同一套默认/`--detail`/`--json` 输出规则；
 - 幂等请求（GET/HEAD/PUT/DELETE、预签名 PUT）自动重试（指数退避，429 尊重 `Retry-After`）；POST 不自动重试；
 - `--dry-run` 对 upload/download/copy/move/rename/mkdir/remove/trash/versions/share create/file-requests/members/sync pull/push 等返回计划或预演，不产生远端/本地写副作用。
 
@@ -201,48 +204,59 @@ cloudfile-cli completion bash         # 输出 shell 补全（bash|zsh|fish|powe
 
 ```bash
 cloudfile-cli ls <space> [path] [--folder <id>]
+cloudfile-cli ls --detail <space> [path]
 cloudfile-cli stat <target>
+cloudfile-cli stat --detail <target>
 cloudfile-cli mkdir <space> "docs/demo" --parents
 cloudfile-cli rename <target> new-name
 cloudfile-cli move <target> <dest-folder>
 ```
 
-- `stat` 输出类型（file/folder）、稳定 ID、spaceId、parentId、名称、大小、contentType、updatedAt；
+- `ls` 默认只输出名称：目录在前并带 `/` 后缀，文件在后（按名称排序）；`ls --detail` 输出类型、大小、更新时间、ID、名称表格；
+- `stat` 默认输出对齐的 key/value：kind、name、id、spaceId、parentId、大小、contentType、创建者、创建/更新时间；文件包含 `versionCount`，文件夹包含 `childCount`；`stat --detail` 追加 tenantId/blobId 等底层字段；`--json` 保留完整 API 字段；
+- `spaces` 默认输出 `name (kind)`，`--detail` 输出 ID/KIND/ROLE/NAME 表格；
 - `move` 仅同空间（API 限制）；跨空间请使用 `copy` + `remove`。
 
 ### 5.3 上传与下载
 
+> `upload` 已在 v0.3.0 统一为 **本地路径在前、远程目标用 `--to`** 的语法；旧的 `upload <space> <本地文件...>` 位置参数写法已移除。
+
 ```bash
-# 单文件上到目录（自动服务端中转；目录会自动创建）
-cloudfile-cli upload <space> ./report.pdf --dest docs/2026
+# 单文件上传到指定空间目录（目录会自动创建）
+cloudfile-cli upload ./report.pdf --to default:docs/2026
+
+# 也可以使用 --space + --dest
+cloudfile-cli upload ./report.pdf --space default --dest docs/2026
 
 # 更新已有文件版本
-cloudfile-cli upload <space> ./report-v2.pdf --target-file work:docs/2026/report.pdf
+cloudfile-cli upload ./report-v2.pdf --to work:docs/2026 --target-file work:docs/2026/report.pdf
 
 # 直传模式（预签名 CRC64NVME 校验；服务端未启用时自动回退中转）
-cloudfile-cli upload <space> ./big.bin --dest docs --mode direct --transfers 4
+cloudfile-cli upload ./big.bin --to default:docs --mode direct --transfers 4
 
 # 中断后按会话续传（分片跳过已完成分片）
-cloudfile-cli upload <space> ./big.bin --resume <uploadId>
+cloudfile-cli upload ./big.bin --to default:docs --resume <uploadId>
 
 # 目录递归上传（保留目录结构）
-cloudfile-cli upload <space> ./project --dest docs
+cloudfile-cli upload ./project --to default:docs
 
-# 文件下载 / Range 续传到已有半截文件
+# 文件下载：输出目录默认当前目录 ./，到目录时按文件名保存
 cloudfile-cli download <target> ./report.pdf
 cloudfile-cli download <target> ./report.pdf --resume
 
-# 文件夹递归下载（--transfers 控制并发）
+# 文件夹递归下载：默认创建 <output>/<文件夹名>/，内容保留层级
 cloudfile-cli download <space>:docs/2026 ./local-docs --transfers 4
+# 结果：./local-docs/2026/...
 
 # 历史版本下载
 cloudfile-cli download-version <target> 1 ./report-v1.pdf
 ```
 
+- `--to <space>:<dir>` 或 `--space <space> --dest <dir>`；`--to` 缺省时使用 profile 的 `default_space` / `--space`；
 - `--mode auto|proxy|direct`：`auto` 使用服务端默认（当前为 proxy）；`direct` 请求预签名直传并允许服务端回退；`proxy` 强制中转；
 - 直传单次/分片自动计算 CRC64NVME Base64 大端校验和；`--transfers` 同时控制分片并发（单文件）或多文件/下载并发（1–16）；
-- 上传进度/分片信息写 stderr，`--json` 输出数组（每项含 file、fileId、uploadId、mode、strategy、resumed、sizeBytes）；
-- 下载 `--json` 输出 `{fileId, name, output, writtenBytes, totalBytes, resumedFrom}`；文件夹输出文件清单。
+- 上传前先校验本地路径存在；本地路径错误不会先去请求远端空间；默认输出 `uploaded <文件名>`，`--detail` 输出文件 ID/大小/mode/strategy 表格，`--json` 输出完整数组；
+- 下载文件默认输出 `downloaded <文件名> -> <本地路径>`；文件夹下载到 `output/<文件夹名>/`，空文件夹输出明确提示并创建目录；`--detail` 输出下载明细/字节数，`--json` 输出 `folderId/folderName/output/downloaded/downloadedCount/empty` 等字段。
 
 ### 5.4 复制与异步任务
 
@@ -389,7 +403,7 @@ cloudfile-cli shell --no-color --no-highlight --no-history
 cd docs
 ls
 mkdir demo
-upload ./local.txt --dest demo
+upload ./local.txt --to demo
 download demo/readme.md ./readme.md
 rename demo/readme.md new.md
 move demo/new.md ../
@@ -400,13 +414,14 @@ share create file demo/new.md --password secret
 
 体验特性：
 
-- **输出一致**：默认结果输出与非 shell 完全一致（TSV / `--json` JSON / 文本），不做 shell 自动表格化、不对结果 stdout 加颜色；`ll` 是显式表格命令；
+- **输出一致**：默认/`--detail`/`--json` 输出与非 shell 完全一致；v0.3.0 起默认是简洁人类可读输出，`--detail` 输出详细表格，`--json` 输出完整 JSON；`ll` 等价于 `ls --detail` 表格；结果 stdout 不加颜色；
 - **语法高亮**：shell 输入行命令/子命令、参数、字符串、路径、数字/UUID 与未闭合引号实时着色；`--no-highlight`/`--no-color`/`NO_COLOR` 生效；
 - **错误高亮**：TTY 下 stderr 输出 `error[CODE]: ...` + `help:` 提示（401→login、scope→重新登录、404→目标、409→冲突、网络→doctor）；非 TTY 保持纯文本；
 - **补全**：命令/子命令、flag、枚举值、profile 名、space 名；**不做**远程/本地文件与目录路径补全、不做 Tab 网络请求；
 - **历史**：配置目录 `history`（`0600`），去重、忽略前导空格、最多 2000 条、Ctrl-R 搜索；包含 `--token`、`--token-stdin`、`--password` 等敏感参数的命令不落盘；
 - **中断**：输入态 Ctrl-C 清空当前行；执行态 Ctrl-C 取消当前命令并返回提示符；Ctrl-D 空行退出；
-- 第一版不支持管道 `|`、重定向 `>`、本地命令执行 `!cmd`；也不支持 shell 启动配置/alias。
+- 第一版不支持管道 `|`、重定向 `>`、本地命令执行 `!cmd`；也不支持 shell 启动配置/alias；
+- `upload` 在 shell 内统一为 `upload <本地路径...> [--to <远程目录>]`，未指定 `--to` 时使用当前目录；`download` 支持省略本地输出目录（默认 `./`）；`ll` 等价于 `ls --detail`。
 
 ## 6. 脚本示例
 
@@ -418,7 +433,7 @@ export CLOUDFILE_API_TOKEN="<TOKEN>"
 
 # 创建目录并批量上传
 cloudfile-cli mkdir default "incoming/2026-12" --parents
-cloudfile-cli upload default ./reports --dest incoming/2026-12 --transfers 4
+cloudfile-cli upload ./reports --to default:incoming/2026-12 --transfers 4
 
 # JSON 输出 + jq 脚本
 file_id=$(cloudfile-cli --json stat default:incoming/2026-12/report.pdf | jq -r .id)
@@ -430,6 +445,7 @@ echo "$CI_CLOUDFILE_TOKEN" | cloudfile-cli --token-stdin --json whoami
 
 ## 7. 当前边界（未实现/后续）
 
+- v0.3.0 默认输出由旧 TSV 改为简洁人类可读；需要旧明细数据请使用 `--detail`/`--json`；
 - shell 第一版不支持管道 `|`、重定向 `>`、`!cmd` 本地命令、shell rc/alias、主题系统；
 - 不做 loopback PKCE 浏览器回调登录（当前只做 Device Flow）；token 暂存 `0600` 配置文件，keyring 后续；
 - 补全不做远程/本地文件与目录路径补全，不做 Tab 网络请求/目录缓存；

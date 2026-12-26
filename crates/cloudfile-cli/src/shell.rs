@@ -33,7 +33,7 @@ use crate::{
     config::{ConfigFile, ConfigOverrides, ResolvedConfig, resolve_config},
     error::{CliError, CliResult, format_error},
     output::Output,
-    target::{NodeKind, resolve_folder_in_space, resolve_node_in_space, resolve_space},
+    target::{resolve_folder_in_space, resolve_space},
 };
 
 const BUILTINS: &[&str] = &[
@@ -71,7 +71,7 @@ enum Flow {
 
 pub async fn run_shell(
     global: GlobalOpts,
-    output: Output,
+    _output: Output,
     stdin_token: Option<&str>,
     no_highlight: bool,
     no_history: bool,
@@ -81,7 +81,7 @@ pub async fn run_shell(
             "interactive shell requires a terminal (TTY); use ordinary subcommands for scripts",
         ));
     }
-    let mut session = ShellSession::load(global, output, stdin_token).await?;
+    let mut session = ShellSession::load(global, stdin_token).await?;
     let color = stderr_enabled(session.global.effective_color());
     session.color = color;
 
@@ -171,7 +171,6 @@ pub async fn run_shell(
 
 struct ShellSession {
     global: GlobalOpts,
-    output: Output,
     color: bool,
     profile: String,
     default_profile: String,
@@ -223,11 +222,7 @@ fn load_config_and_client(
 }
 
 impl ShellSession {
-    async fn load(
-        global: GlobalOpts,
-        output: Output,
-        stdin_token: Option<&str>,
-    ) -> CliResult<Self> {
+    async fn load(global: GlobalOpts, stdin_token: Option<&str>) -> CliResult<Self> {
         let mut global = global;
         let inject_token = global.token_stdin;
         if inject_token {
@@ -272,7 +267,6 @@ impl ShellSession {
         }
         Ok(Self {
             global,
-            output,
             color: false,
             profile,
             default_profile: file.default_profile.clone(),
@@ -451,12 +445,6 @@ impl ShellSession {
                 }
                 return Flow::Continue;
             }
-            "ll" => {
-                if let Err(error) = self.handle_ll(&tokens).await {
-                    eprintln!("{}", format_error(&error, self.color));
-                }
-                return Flow::Continue;
-            }
             _ => {}
         }
         self.run_external(&tokens).await
@@ -558,6 +546,7 @@ impl ShellSession {
             parsed.color
         };
         merged.no_color = parsed.no_color || base.no_color;
+        merged.detail = parsed.detail || base.detail;
         merged
     }
 
@@ -571,8 +560,11 @@ impl ShellSession {
         let space = self.current.space_id.to_string();
         let current_path = self.current.path.clone();
         match name {
-            "ls" => {
-                let (positionals, flags) = split_args(args, &["--folder"]);
+            "ls" | "ll" => {
+                let (positionals, mut flags) = split_args(args, &["--folder"]);
+                if name == "ll" && !flags.iter().any(|flag| flag == "--detail" || flag == "-l") {
+                    flags.push("--detail".to_owned());
+                }
                 let path_arg = positionals.first().map(String::as_str);
                 let (space_ref, path) = match path_arg {
                     Some(raw) => split_shell_target(raw, &self.current)?,
@@ -617,14 +609,18 @@ impl ShellSession {
             "upload" => self.rewrite_upload(args),
             "download" => {
                 let (positionals, flags) = split_args(args, &["--transfers"]);
-                if positionals.len() != 2 {
-                    return Err(CliError::usage("usage: download <remote> <local-path>"));
+                if positionals.is_empty() || positionals.len() > 2 {
+                    return Err(CliError::usage(
+                        "usage: download <remote> [local-output-dir]",
+                    ));
                 }
                 let mut out = vec![
                     "download".to_owned(),
                     rewrite_target(&positionals[0], &self.current)?,
-                    positionals[1].clone(),
                 ];
+                if let Some(output) = positionals.get(1) {
+                    out.push(output.clone());
+                }
                 out.extend(flags);
                 Ok(out)
             }
@@ -759,12 +755,14 @@ impl ShellSession {
 
     fn rewrite_upload(&self, args: &[String]) -> CliResult<Vec<String>> {
         let value_flags = [
+            "--to",
             "--dest",
+            "--space",
+            "--parent",
             "--name",
             "--content-type",
             "--resume",
             "--target-file",
-            "--parent",
             "--mode",
             "--transfers",
             "--profile",
@@ -775,28 +773,59 @@ impl ShellSession {
             "--retries",
             "--color",
         ];
-        let mut out = vec!["upload".to_owned(), self.current.space_id.to_string()];
+        let mut chosen_space: Option<String> = None;
+        let mut index = 0;
+        while index < args.len() {
+            let token = &args[index];
+            if token == "--space" {
+                if let Some(value) = args.get(index + 1) {
+                    chosen_space = Some(value.clone());
+                }
+                index += 2;
+                continue;
+            }
+            if let Some(value) = token.strip_prefix("--space=") {
+                chosen_space = Some(value.to_owned());
+            }
+            index += 1;
+        }
+        let mut out = vec!["upload".to_owned()];
         let mut dest_seen = false;
         let mut i = 0;
         while i < args.len() {
             let token = &args[i];
-            if token == "--dest" || token.starts_with("--dest=") {
-                let raw = if let Some(value) = token.strip_prefix("--dest=") {
+            if token == "--space" || token.starts_with("--space=") {
+                if token == "--space" {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            if token == "--to"
+                || token == "--dest"
+                || token.starts_with("--to=")
+                || token.starts_with("--dest=")
+            {
+                let raw = if let Some((_, value)) = token
+                    .split_once('=')
+                    .filter(|(name, _)| *name == "--to" || *name == "--dest")
+                {
                     value.to_owned()
                 } else {
                     i += 1;
                     args.get(i)
                         .cloned()
-                        .ok_or_else(|| CliError::usage("--dest requires a remote path"))?
+                        .ok_or_else(|| CliError::usage("--to requires a remote destination"))?
                 };
-                out.push("--dest".to_owned());
-                out.push(normalize_destination(&raw, &self.current)?);
+                out.push("--to".to_owned());
+                out.push(self.rewrite_upload_destination(&raw, chosen_space.as_deref())?);
                 dest_seen = true;
                 i += 1;
                 continue;
             }
             if token == "--target-file" || token.starts_with("--target-file=") {
-                let raw = if let Some(value) = token.strip_prefix("--target-file=") {
+                let raw = if let Some((_, value)) = token.split_once('=') {
                     value.to_owned()
                 } else {
                     i += 1;
@@ -811,7 +840,7 @@ impl ShellSession {
             }
             if token.starts_with('-') {
                 out.push(token.clone());
-                let takes_value = value_flags.contains(&token.as_str()) || token == "--parents";
+                let takes_value = value_flags.contains(&token.as_str());
                 if takes_value
                     && !token.contains('=')
                     && let Some(value) = args.get(i + 1)
@@ -823,15 +852,38 @@ impl ShellSession {
                 i += 1;
                 continue;
             }
-            // Local file or directory path: keep filesystem semantics.
             out.push(token.clone());
             i += 1;
         }
         if !dest_seen {
-            out.push("--dest".to_owned());
-            out.push(self.current.path.clone());
+            let space_ref = chosen_space.unwrap_or_else(|| self.current.space_id.to_string());
+            out.push("--to".to_owned());
+            out.push(format!("{space_ref}:{}", self.current.path));
         }
         Ok(out)
+    }
+
+    fn rewrite_upload_destination(
+        &self,
+        raw: &str,
+        chosen_space: Option<&str>,
+    ) -> CliResult<String> {
+        if let Some((space_ref, path)) = explicit_space(raw) {
+            return Ok(format!("{space_ref}:{}", normalize_remote_path("/", path)?));
+        }
+        let space_ref = chosen_space
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.current.space_id.to_string());
+        let base = if space_ref == self.current.space_id.to_string()
+            || space_ref == self.current.space_name
+        {
+            self.current.path.as_str()
+        } else {
+            "/"
+        };
+        Ok(format!("{space_ref}:{}", normalize_remote_path(base, raw)?))
     }
 
     async fn handle_cd(&mut self, tokens: &[ShellToken]) -> CliResult<()> {
@@ -976,104 +1028,6 @@ impl ShellSession {
         let _ = command.print_help();
         println!();
     }
-
-    async fn handle_ll(&self, tokens: &[ShellToken]) -> CliResult<()> {
-        let mut json_output = false;
-        let mut target: Option<String> = None;
-        for token in tokens.iter().skip(1) {
-            if token.value == "--json" {
-                json_output = true;
-            } else if token.value.starts_with('-') {
-                return Err(CliError::usage("usage: ll [--json] [path]"));
-            } else if target.is_none() {
-                target = Some(token.value.clone());
-            } else {
-                return Err(CliError::usage("usage: ll [--json] [path]"));
-            }
-        }
-        let (space_ref, path) = match target.as_deref() {
-            Some(raw) => split_shell_target(raw, &self.current)?,
-            None => (self.current.space_id.to_string(), self.current.path.clone()),
-        };
-        let (_, client) = self.resolve_client()?;
-        let space = resolve_space(&client, &space_ref).await?;
-        let entries = if path == "/" {
-            client
-                .get_json(&format!("/api/v1/spaces/{}/entries", space.id))
-                .await?
-        } else {
-            let node = resolve_node_in_space(&client, space.id, &path).await?;
-            match node.kind {
-                NodeKind::Folder => {
-                    client
-                        .get_json(&format!("/api/v1/folders/{}/entries", node.id))
-                        .await?
-                }
-                NodeKind::File => Value::Array(vec![node.raw]),
-            }
-        };
-        let entries = entries
-            .as_array()
-            .ok_or_else(|| CliError::general("unexpected entries response"))?;
-        if json_output {
-            self.output.print_json(&Value::Array(entries.clone()));
-            return Ok(());
-        }
-        let rows: Vec<[String; 4]> = entries
-            .iter()
-            .map(|entry| {
-                let kind = entry
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("-")
-                    .to_owned();
-                let size = entry
-                    .get("sizeBytes")
-                    .and_then(Value::as_i64)
-                    .map(|value| value.to_string())
-                    .unwrap_or_else(|| "-".to_owned());
-                let updated = entry
-                    .get("updatedAt")
-                    .and_then(Value::as_str)
-                    .map(|value| value.chars().take(19).collect::<String>().replace('T', " "))
-                    .unwrap_or_else(|| "-".to_owned());
-                let name = entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("-")
-                    .to_owned();
-                [kind, size, updated, name]
-            })
-            .collect();
-        let mut widths = ["TYPE".len(), "SIZE".len(), "UPDATED".len()];
-        for row in &rows {
-            for (index, width) in widths.iter_mut().enumerate() {
-                *width = (*width).max(row[index].chars().count());
-            }
-        }
-        println!(
-            "{:<type_w$}  {:>size_w$}  {:<upd_w$}  NAME",
-            "TYPE",
-            "SIZE",
-            "UPDATED",
-            type_w = widths[0],
-            size_w = widths[1],
-            upd_w = widths[2]
-        );
-        for row in rows {
-            println!(
-                "{:<type_w$}  {:>size_w$}  {:<upd_w$}  {}",
-                row[0],
-                row[1],
-                row[2],
-                row[3],
-                type_w = widths[0],
-                size_w = widths[1],
-                upd_w = widths[2]
-            );
-        }
-        Ok(())
-    }
 }
 
 fn parse_spaces(value: &Value) -> CliResult<Vec<SpaceChoice>> {
@@ -1184,18 +1138,6 @@ fn split_shell_target(raw: &str, current: &ShellLocation) -> CliResult<(String, 
         current.space_id.to_string(),
         normalize_remote_path(&current.path, raw)?,
     ))
-}
-
-fn normalize_destination(raw: &str, current: &ShellLocation) -> CliResult<String> {
-    if let Some((space_ref, path)) = explicit_space(raw) {
-        if space_ref != current.space_id.to_string() && space_ref != current.space_name {
-            return Err(CliError::usage(
-                "upload --dest must be inside the current space; use another space explicitly or `use` first",
-            ));
-        }
-        return normalize_remote_path("/", path);
-    }
-    normalize_remote_path(&current.path, raw)
 }
 
 fn split_args(args: &[String], extra_value_flags: &[&str]) -> (Vec<String>, Vec<String>) {
@@ -1843,16 +1785,13 @@ mod tests {
     fn shell_rewrites_ls_upload_and_targets() {
         let current = loc();
         let space = current.space_id.to_string();
-        assert_eq!(normalize_destination("sub", &current).unwrap(), "/docs/sub");
-        assert_eq!(
-            normalize_destination("other:/x", &current)
-                .unwrap_err()
-                .exit_code,
-            2
-        );
         let path = normalize_remote_path(&current.path, "sub").unwrap();
         assert_eq!(path, "/docs/sub");
         assert_eq!(format!("{space}:{path}"), format!("{space}:/docs/sub"));
+        assert_eq!(
+            normalize_remote_path("/", "other-path").unwrap(),
+            "/other-path"
+        );
     }
 
     #[test]
