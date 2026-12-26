@@ -35,3 +35,6 @@ backups/
 deploy/compose/backups/
 /data/
 /uploads/
+
+# pnpm store
+.pnpm-store/
