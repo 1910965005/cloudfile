@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效状态与任务规划（v0.3.0 已发布，v0.4 首批方向 A/B/D1/D2/E1 启动） |
+| 文档状态 | 当前有效状态与任务规划（v0.4.0 已发布，v0.5.0 设计启动：多实例/可观测性/TOTP/组织与 OIDC RBAC） |
 | 日期 | 2026-12-27 |
 | 对应架构 | [架构设计 v0.9](architecture.md) |
 | 对应决策 | [决策记录 v0.9](decisions.md) |
@@ -79,6 +79,13 @@
 - **E1**：PWA manifest、图标、静态壳 Service Worker（不缓存 API）。
 
 接口与架构见 [API 契约](api-contract.md) 2.2/2.3、[架构设计](architecture.md) 29；实现与验证记录见 [发布说明](wiki/Release-Notes.md) 0.7。
+
+### 1.5 v0.5.0 规划（2026-12-27 启动）
+
+- 前置：`v0.4.0` 已独立发布（协作体验 + 安全基线）。
+- 主题：Compose-only 多实例生产基线 + 可选 OTel 可观测性 + Nginx 边缘限速/发布冒烟 + TOTP 2FA + 组织/多组织/租户管理员 + OIDC 角色 RBAC + Passkey（后期）。
+- 明确不做：Helm/K8s、跨异步任务 traceparent 全链路追踪、会话/权限 Redis 缓存（第一阶段）、上传带宽限速、Playwright E2E、SCIM。
+- 完整决策、架构/API/验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)；Wiki 摘要见 [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md)。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
 

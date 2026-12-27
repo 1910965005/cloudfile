@@ -202,3 +202,16 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 - [ ] `scripts/init-prod-env.sh` 生成的 `.env` 权限为 0600
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
+
+## 8. v0.5.0 规划中的部署增量（文档先行）
+
+详细设计见 [v0.5.0 规划与设计](v0.5.0-planning.md)；实现前以下行为尚未生效：
+
+- **Compose-only 扩展**：新增 `compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并去除本地依赖）；不做 Helm/K8s。
+- **Redis/多实例**：`CLOUDFILE_REDIS_URL` 未配置时单实例使用内存限流；`CLOUDFILE_MULTI_INSTANCE=true` 且未配置 Redis 时 API 拒绝启动；运行时 Redis 不可用回退本地限流/SSE，不阻断主服务。支持外部 Redis（含 `rediss://`）。
+- **TOTP 密钥**：`scripts/init-prod-env.sh` 生成 `CLOUDFILE_TOTP_ENCRYPTION_KEY`（32 字节）；缺失/错误/变更时 API 启动失败，提示临时将 `CLOUDFILE_TOTP_ENABLED=false` 跳过二次验证或更换密钥后重置用户重新绑定。密钥需与数据库一起备份但分开保管。
+- **Nginx 边缘限速**（全部默认关闭）：`CLOUDFILE_EDGE_RATE_LIMIT_ENABLED`、`CLOUDFILE_EDGE_RATE_LIMIT_PER_SECOND`、`CLOUDFILE_EDGE_RATE_LIMIT_BURST`、`CLOUDFILE_EDGE_CONN_LIMIT_ENABLED`、`CLOUDFILE_EDGE_CONN_LIMIT_PER_IP`、`CLOUDFILE_EDGE_BANDWIDTH_LIMIT_ENABLED`、`CLOUDFILE_EDGE_BANDWIDTH_KBPS`、`CLOUDFILE_EDGE_BANDWIDTH_AFTER_KB`；超限统一 429 JSON + `Retry-After`；Caddy 后置时需正确设置真实客户端 IP 才能按 IP 限速。
+- **OIDC RBAC**：`CLOUDFILE_OIDC_ROLES_CLAIM`（默认 `roles`）与一次性初始化 `CLOUDFILE_OIDC_ROLE_MAPPINGS`；后续映射以数据库和平台管理员 `/admin/oidc-mappings` 为准。
+- **发布后自动 Compose 冒烟**：tag 发布并推送 GHCR 后，Release workflow 自动启动单实例 HTTP 与 HTTPS（Caddy 内部 CA）临时栈，验证 `/readyz`、系统信息、登录与 Web 静态资源；多实例栈暂不纳入。
+- **可观测性**：`CLOUDFILE_OTEL_ENABLED=false`（默认）、`CLOUDFILE_OTEL_SERVICE_NAME`、`CLOUDFILE_OTEL_EXPORTER_OTLP_ENDPOINT`、`CLOUDFILE_OTEL_TRACES_SAMPLE_RATIO`；Grafana/告警模板将位于 `deploy/observability/`。
+- **供应链**：优先加入 `cargo deny` 与镜像扫描；SBOM/cosign 后置。

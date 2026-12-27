@@ -155,6 +155,15 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 - A：文件页批量移动/移入回收站；D1：活跃会话 API/设置页；D2：管理员审计 JSON/CSV 导出；B：`0015_search_trgm.sql` 搜索名称索引；E1：PWA manifest/图标/静态壳 Service Worker。
 - 约束：PWA Service Worker 不缓存 API/认证/指标/健康检查；会话撤销只作用 `user_session`，不影响 API Token；审计导出仅平台管理员并写 `audit.exported`。
 
+### 2.10 v0.5.0 规划增量（设计完成，按里程碑实施）
+
+- **生产多实例**：可选 Redis 共享限流 + SSE Pub/Sub（运行时降级不阻断主服务；多实例未配 Redis 拒绝启动）；仅第一阶段，不做 DB 缓存。
+- **可观测性**：方案 A（仅 API HTTP OTel spans/metrics/logs，不做异步 traceparent 串联）+ Grafana/告警模板。
+- **边缘与发布**：Nginx 真实 IP + `limit_req`/`limit_conn`/`limit_rate`（默认关闭、429 JSON + `Retry-After`）；Compose-only，新增 Redis/外部 DB/S3 overlay；tag 发布后自动 HTTP/HTTPS Compose 冒烟。
+- **账号安全**：TOTP 全量可选 + 恢复码 + 本租户平台管理员重置（原因/审计）+ 服务器 break-glass CLI；Passkey 后期。
+- **组织与 RBAC**：新增组织实体/多组织切换/租户管理员与用户/团队/空间/成员/角色管理 UI；OIDC 精确角色映射（claim 可配、DB/API/UI、登录同步覆盖本地手工授予、可自动平台管理员、全审计）；env 仅首次初始化。
+- 详见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+
 ## 3. 质量基线与验证方式
 
 ### 3.1 自动化与手工门禁

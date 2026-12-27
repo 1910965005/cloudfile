@@ -34,6 +34,7 @@
 | [Web 界面需求与开发指南](web-ui-guide.md) | 当前有效 | 路由、应用壳、文件页、管理后台、主题、v0.9 交互收敛与新界面要求 |
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
+| [v0.5.0 规划与设计](v0.5.0-planning.md) | 设计基线（文档先行） | 多实例/Redis、可观测性 A、Nginx 限速/发布冒烟、TOTP、组织/多组织、OIDC 角色 RBAC、Passkey 后期 |
 
 ## 3. 规划、成本与运维
 
@@ -46,6 +47,7 @@
 | [运维手册](operations.md) | Prometheus 指标、请求 ID、限流、回收站/分享/预览/备份、队列与告警 |
 | [Wiki 操作手册首页](wiki/Home.md) | 用户/管理员/共享/WebDAV/CLI/部署/运维/开发/API/排障/发布说明 |
 | [发布说明与里程碑](wiki/Release-Notes.md) | 每个里程碑的迁移、行为变更与验证记录 |
+| [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md) | 面向管理员/用户的 v0.5.0 范围与安全说明 |
 
 ## 4. 测试与验证状态
 

@@ -195,3 +195,39 @@
 
 - CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
 - 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。
+
+## 11. v0.5.0 API 增量草案（文档先行）
+
+完整请求/响应字段在实现时同步到 OpenAPI 与 `web/src/api/schema.d.ts`；详细语义与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md) 第 4 节。
+
+### 11.1 系统能力与指标
+
+- `GET /api/v1/system/capabilities` 兼容追加可选字段：`rateLimitBackend`（`memory|redis`）、`multiInstance`、`redisConfigured`、`totpEnabled`、`totpConfigured`、`oidcRolesClaim`。
+- `GET /metrics` 追加 Redis/限流降级/SSE PubSub/TOTP/OIDC 角色同步指标（见规划文档 3.1）。
+
+### 11.2 TOTP / MFA
+
+- `GET /api/v1/auth/totp`（浏览器会话）：`{enabled, enabledAt, recoveryCodesRemaining}`。
+- `POST /api/v1/auth/totp/setup`（浏览器会话）：返回一次性 `{secret, otpauthUri, expiresAt}` 并写 pending secret；已启用 409。
+- `POST /api/v1/auth/totp/enable`（浏览器会话）：`{code}`，成功返回 `{enabled:true, recoveryCodes:[...]}`（恢复码仅一次）。
+- `POST /api/v1/auth/totp/disable`（浏览器会话）：`{code}`（TOTP 或恢复码），成功 204。
+- `POST /api/v1/auth/local/login`：启用 TOTP 时返回 `200 {mfaRequired:true, expiresAt}` 并设置 `cloudfile_mfa` HttpOnly Cookie，不设置会话 Cookie；未启用时行为不变。
+- `POST /api/v1/auth/mfa/verify`（`cloudfile_mfa` challenge Cookie）：`{code}`（6 位 TOTP 或恢复码）；成功返回 `AuthMeResponse`、设置正常会话 Cookie 并清除 challenge；过期/失败/限流分别返回 401/400/429。
+- OIDC 回调需要 MFA 时设置 `cloudfile_mfa` Cookie 并重定向 `${CLOUDFILE_WEB_BASE_URL}/mfa`。
+- `POST /api/v1/admin/users/{user_id}/totp/reset`（平台管理员，本租户）：`{reason}` 1–500 字符，成功 204，写 `user.totp_reset` 审计。
+
+### 11.3 组织、多组织切换与管理后台
+
+- `GET /api/v1/organizations`（已登录）：当前用户所属组织列表 `{id, slug, name, role, current}`。
+- `POST /api/v1/auth/organizations/{organization_id}/switch`（浏览器会话）：切换当前组织并签发绑定目标组织成员档案的新会话，写 `organization.switched`。
+- `GET /api/v1/admin/organizations`、`POST /api/v1/admin/organizations`（平台管理员）：组织列表/创建 `{slug, name, ownerUserId?}`。
+- `GET /api/v1/admin/users?q=&limit=&offset=`、`PATCH /api/v1/admin/users/{user_id}`（组织管理员/平台管理员）：本组织用户列表/显示名/状态/组织管理员标记；不得越权提升平台管理员。
+- `GET/POST /api/v1/teams`、`GET/PATCH/DELETE /api/v1/teams/{team_id}`（组织管理员/平台管理员）：团队管理补全，现有成员角色接口保留。
+- `GET /api/v1/admin/roles`（组织管理员/平台管理员）：角色与成员总览。
+- `GET/POST /api/v1/admin/oidc-role-mappings`、`PUT/DELETE /api/v1/admin/oidc-role-mappings/{mapping_id}`（平台管理员）：`providerSlug, claimValue, targetType(platform_admin|organization_admin|team_member|space_member), teamId?, spaceId?, role?`；精确匹配、无通配符、仅同租户目标、每次变更写审计。
+
+### 11.4 错误与限流
+
+- Nginx 边缘限流与 API 统一 429：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}` + `Retry-After`。
+- MFA 错误码：`mfa_required`、`invalid_mfa_code`、`mfa_challenge_expired`、`mfa_challenge_rate_limited`。
+- OIDC 映射校验失败统一 `400 invalid_request`，跨租户/无权目标 `404 not_found`。

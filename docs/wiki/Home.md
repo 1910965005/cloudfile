@@ -38,6 +38,8 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
+| [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.0 多实例、可观测性、TOTP、组织与 OIDC RBAC 范围 |
+| [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 决策、架构、接口草案、迁移与验收清单 |
 | [全方位安全测试与加固](../security-testing.md) | 安全/运维/评审 | 威胁模型、OWASP 类安全测试矩阵、本轮发现修复与残余风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | 领域详细设计 |

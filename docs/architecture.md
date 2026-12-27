@@ -917,3 +917,17 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **D2 Token 与权限（首轮）**：审计导出 `GET /api/v1/admin/audit/export`（平台管理员，JSON/CSV，支持时间范围与 action 过滤）；现有 Token scope/过期管理继续沿用；IP allowlist/更细粒度 scope 后续推进。
 - **E1 PWA**：新增 `web/public/manifest.webmanifest`、Service Worker 静态壳缓存与图标，注册后支持安装/离线壳；不缓存 API 敏感响应（仅静态资源与离线提示）。
 - 详细接口见 [API 契约](api-contract.md) 2.2/2.3；验证与发布记录见 [发布说明](wiki/Release-Notes.md)。
+
+## 30. v0.5.0 架构：多实例、可观测性、TOTP、组织与 OIDC RBAC
+
+`v0.5.0` 设计基线见 [v0.5.0 规划与设计](v0.5.0-planning.md)，总体约束如下：
+
+- **可观测性（方案 A）**：不做 API → 异步任务/Worker/Webhook/预览的 `traceparent` 全链路传播；可选 OTel OTLP traces/metrics/logs 导出 + Grafana Dashboard/Prometheus 告警模板；traces 仅 API HTTP span，Worker/预览/Webhook 通过 `taskId`/`deliveryId` 日志和指标关联。
+- **Redis 可选增强**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流与本地 SSE；显式多实例模式未配置 Redis 则 API 启动失败；运行时 Redis 不可用回退本地限流/本地 SSE 并告警，不阻断主服务。第一阶段只用于共享令牌桶限流与 SSE Pub/Sub，不缓存会话/权限/元数据；任务租约/幂等仍以 PostgreSQL 为唯一事实来源。
+- **边缘限速**：生产 Nginx 支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认全部关闭，超限统一 `429 rate_limited` JSON + `Retry-After`；上传限速与直传 S3 限速不做。
+- **Compose 与发布冒烟**：只维护 Compose 组，新增可选 Redis/外部 DB/外部 S3 overlay；Release workflow 在 tag 发布后自动拉起单实例 HTTP 与 Caddy HTTPS 栈做冒烟（多实例冒烟暂缓）。
+- **TOTP 2FA**：所有用户可选启用；secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 进行 AES-256-GCM 加密，恢复码仅存哈希；登录增加 `cloudfile_mfa` 短时 challenge Cookie；平台管理员可重置本租户用户 TOTP 并写审计；服务器 shell break-glass CLI 处理唯一管理员丢失凭据；Passkey/WebAuthn 放在 `v0.5.0` 后期。
+- **组织、多组织与租户管理员**：新增组织领域实体（底层沿用 `tenant_id` 隔离边界并迁移到跨组织 `user_identity`/`organization_member` 模型）、`organization_admin` 角色、多组织切换与管理后台（用户/团队/空间/成员/角色/OIDC 映射）。
+- **OIDC 角色 RBAC**：claim 名称可配置（默认 `roles`），使用精确角色映射而非用户组；映射规则存数据库并通过平台管理员 API/UI 管理，env 仅首次初始化；登录时按 IdP 角色同步并回收，本地手工授予在下次登录被覆盖；允许自动授予平台管理员但必须显式配置、租户内生效并写审计。
+
+API 增量草案见 [API 契约](api-contract.md) 第 11 节；部署/环境变量见 [部署指南](deployment.md) 第 8 节。

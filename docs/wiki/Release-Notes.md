@@ -10,6 +10,11 @@
 - **兼容性**：无新增破坏性 CLI/API 行为；`v0.3.0` 的 CLI 精简输出、`--detail`、`upload --to` 语法保持不变；安全加固收紧 Webhook 私网访问（`CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS` 默认 `false`）、文件名反斜杠与 `contentType` 可打印 ASCII 限制。
 - **发布验证**：Release workflow 与 GHCR/GitHub Release 验证结果在发布后记录（见本页顶部发布记录）。
 
+## 0.10 v0.5.0 规划基线（2026-12-27，文档先行）
+
+- 在 `v0.4.0` 发布后启动 `v0.5.0`：多实例与可选 Redis 共享限流/SSE、可观测性方案 A（可选 OTel OTLP + Dashboard/告警，不做异步 traceparent 串联）、Nginx `limit_req`/`limit_conn`/`limit_rate`（默认关闭，统一 429 JSON + `Retry-After`）、Compose-only 与发布后 HTTP/HTTPS 冒烟、TOTP 2FA（全量可选 + 本租户管理员重置 + 服务器 break-glass）、组织实体/多组织切换/租户管理员与管理后台、OIDC 角色 RBAC（role 映射而非 group，精确匹配，登录同步覆盖本地手工授予，可自动平台管理员），Passkey 放 `v0.5.0` 后期。
+- 详细设计见 [v0.5.0 规划与设计](../v0.5.0-planning.md) 与 [Wiki](v0.5.0-Plan.md)；接口增量见 [API 契约](../api-contract.md) 第 11 节；架构摘要见 [架构设计](../architecture.md) 第 30 节。
+
 ## 0.8 全方位安全测试与首批加固（2026-12-27）
 
 - **新增安全回归套件**：`crates/cloudfile/tests/security_api.rs` 6 个 SQLx 集成测试，覆盖认证/CSRF/会话隔离/Token scope 与生命周期、代理限流键防伪造、跨租户与跨用户对象级 404、公开分享密码与归档穿越/文件名/Content-Type 注入、Webhook SSRF、审计 CSV 公式注入；新增 WebDAV 编码路径穿越单元测试与 Web PWA 缓存边界静态断言（3 项）。完整矩阵见 [全方位安全测试与加固](../security-testing.md) 与 Wiki [安全测试与基线](Security-Testing.md)。
