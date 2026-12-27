@@ -57,6 +57,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::auth_me))
+        .route("/api/v1/auth/totp", get(auth::get_totp_status))
+        .route("/api/v1/auth/totp/setup", post(auth::setup_totp))
+        .route("/api/v1/auth/totp/enable", post(auth::enable_totp))
+        .route("/api/v1/auth/totp/disable", post(auth::disable_totp))
+        .route("/api/v1/auth/mfa/verify", post(auth::verify_mfa))
         .route("/api/v1/auth/sessions", get(auth::list_sessions))
         .route(
             "/api/v1/auth/sessions/revoke-others",
@@ -98,6 +103,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
         .route("/api/v1/admin/audit/export", get(activity::export_audit))
+        .route(
+            "/api/v1/admin/users/{user_id}/totp/reset",
+            post(auth::admin_reset_totp),
+        )
         .route("/api/v1/admin/spaces", get(quota::list_admin_spaces))
         .route(
             "/api/v1/admin/spaces/{space_id}/quota",

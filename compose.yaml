@@ -30,6 +30,8 @@ x-rust-service: &rust-service
     CLOUDFILE_OIDC_CLIENT_SECRET: cloudfile-web-dev-secret
     CLOUDFILE_OIDC_REDIRECT_URI: http://127.0.0.1:5173/api/v1/auth/oidc/dex/callback
     CLOUDFILE_WEB_BASE_URL: http://127.0.0.1:5173
+    CLOUDFILE_TOTP_ENABLED: ${CLOUDFILE_TOTP_ENABLED:-true}
+    CLOUDFILE_TOTP_ENCRYPTION_KEY: ${CLOUDFILE_TOTP_ENCRYPTION_KEY:-Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMQ==}
   volumes:
     - .:/workspace
     - cargo-home:/cargo

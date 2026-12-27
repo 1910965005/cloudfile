@@ -27,6 +27,7 @@ pub mod spaces;
 pub mod state;
 pub mod sync;
 pub mod task;
+pub mod totp;
 pub mod trash;
 pub mod trash_batch;
 pub mod upload;

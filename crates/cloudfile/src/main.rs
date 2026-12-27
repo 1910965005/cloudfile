@@ -43,6 +43,27 @@ enum Command {
     Worker(WorkerArgs),
     /// Run the standalone cloudfile-cli binary (auto-discovered).
     Cli(CliPassthroughArgs),
+    /// Server-side administrative recovery commands (requires database access).
+    Admin(AdminArgs),
+}
+
+#[derive(Debug, Args)]
+struct AdminArgs {
+    #[command(subcommand)]
+    command: AdminCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum AdminCommand {
+    /// Reset a local administrator's TOTP configuration (break-glass).
+    ResetTotp {
+        #[arg(long)]
+        username: String,
+        #[arg(long, default_value = "default")]
+        tenant: String,
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -104,6 +125,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::process::exit(code);
             }
         }
+        Command::Admin(args) => match args.command {
+            AdminCommand::ResetTotp {
+                username,
+                tenant,
+                reason,
+            } => {
+                run_reset_totp(&username, &tenant, &reason).await?;
+            }
+        },
     }
     Ok(())
 }
@@ -164,6 +194,9 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = db::connect_from_env().await?;
     db::migrate(&pool).await?;
+    cloudfile::totp::validate_startup(&pool)
+        .await
+        .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
     if let (Ok(username), Ok(password)) = (
         std::env::var("CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME"),
@@ -276,6 +309,22 @@ async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> 
             shutdown_signal(),
         )
         .await?;
+    Ok(())
+}
+
+async fn run_reset_totp(
+    username: &str,
+    tenant: &str,
+    reason: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    init_tracing();
+    let pool = db::connect_from_env().await?;
+    db::migrate(&pool).await?;
+    let user_id = cloudfile::totp::break_glass_reset(&pool, tenant, username, reason)
+        .await
+        .map_err(|error| format!("TOTP reset failed: {error:?}"))?;
+    tracing::info!(%user_id, username, tenant, "break-glass TOTP reset completed");
+    eprintln!("TOTP reset completed for {username} ({user_id})");
     Ok(())
 }
 

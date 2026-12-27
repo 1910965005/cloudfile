@@ -486,3 +486,33 @@ impl From<WebhookError> for ApiError {
         }
     }
 }
+
+impl From<crate::totp::TotpError> for ApiError {
+    fn from(error: crate::totp::TotpError) -> Self {
+        use crate::totp::TotpError;
+        match error {
+            TotpError::Database(error) => {
+                tracing::error!(error = %error, "TOTP database operation failed");
+                Self::internal("internal server error")
+            }
+            TotpError::Validation(message) => Self::bad_request(message),
+            TotpError::InvalidCode => Self::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_mfa_code",
+                "invalid TOTP or recovery code",
+            ),
+            TotpError::Expired => Self::new(
+                StatusCode::UNAUTHORIZED,
+                "mfa_challenge_expired",
+                "MFA challenge is invalid or expired; sign in again",
+            ),
+            TotpError::Conflict(message) => Self::conflict(message),
+            TotpError::NotFound => Self::not_found("resource not found"),
+            TotpError::Forbidden => Self::forbidden("TOTP is disabled"),
+            TotpError::Config(message) => {
+                tracing::error!(error = %message, "TOTP configuration error");
+                Self::service_unavailable("TOTP is not configured correctly")
+            }
+        }
+    }
+}

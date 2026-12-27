@@ -668,13 +668,11 @@ async fn create_session_internal(
 }
 
 /// Authenticate a local administrator and create a browser session.
-pub async fn login_local_admin(
+pub async fn verify_local_admin_credentials(
     pool: &PgPool,
     username: &str,
     password: &str,
-    ttl: Duration,
-) -> Result<IssuedSession, IdentityError> {
-    validate_session_ttl(ttl)?;
+) -> Result<User, IdentityError> {
     if username.len() > 128 || password.len() > 1024 {
         tracing::warn!(%username, "local administrator login rejected: credential length limit");
         return Err(IdentityError::InvalidCredentials);
@@ -701,7 +699,27 @@ pub async fn login_local_admin(
         tracing::warn!(%username, "local administrator login failed");
         return Err(IdentityError::InvalidCredentials);
     }
+    let mut conn = pool.acquire().await?;
+    fetch_user(&mut conn, user_id).await
+}
 
+pub async fn login_local_admin(
+    pool: &PgPool,
+    username: &str,
+    password: &str,
+    ttl: Duration,
+) -> Result<IssuedSession, IdentityError> {
+    validate_session_ttl(ttl)?;
+    let user = verify_local_admin_credentials(pool, username, password).await?;
+    create_session_internal(pool, user.id, AuthMethod::LocalAdmin, None, ttl).await
+}
+
+/// Create a browser session for a locally authenticated user (after MFA).
+pub async fn create_local_admin_session(
+    pool: &PgPool,
+    user_id: Uuid,
+    ttl: Duration,
+) -> Result<IssuedSession, IdentityError> {
     create_session_internal(pool, user_id, AuthMethod::LocalAdmin, None, ttl).await
 }
 
