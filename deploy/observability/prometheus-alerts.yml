@@ -1,0 +1,53 @@
+groups:
+  - name: cloudfile
+    rules:
+      - alert: CloudfileApiDown
+        expr: up{job="cloudfile-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "cloudfile API is down"
+          description: "Prometheus cannot scrape the cloudfile API for 2 minutes."
+      - alert: CloudfileDatabaseUnavailable
+        expr: cloudfile_db_available == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "cloudfile database snapshot failed"
+      - alert: CloudfileHighErrorRate
+        expr: sum(rate(cloudfile_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(cloudfile_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cloudfile 5xx error ratio above 5%"
+      - alert: CloudfileRateLimitSpike
+        expr: rate(cloudfile_rate_limit_rejected_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cloudfile rate-limit rejections are elevated"
+      - alert: CloudfileTaskDeadLetter
+        expr: cloudfile_tasks{status="dead"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cloudfile has dead-letter tasks"
+      - alert: CloudfileRedisFallback
+        expr: increase(cloudfile_rate_limit_fallback_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cloudfile shared rate limiter fell back to in-memory buckets"
+      - alert: CloudfileUploadSessionsStale
+        expr: cloudfile_upload_sessions{status="expired"} > 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "expired upload sessions are waiting for cleanup"
