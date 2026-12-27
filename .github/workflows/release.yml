@@ -217,3 +217,33 @@ jobs:
               --title "cloudfile ${tag}" \
               --generate-notes $prerelease
           fi
+
+  compose-smoke:
+    name: Compose smoke (HTTP + HTTPS)
+    needs:
+      - images
+      - release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Smoke test single-instance HTTP Compose stack
+        env:
+          CLOUDFILE_IMAGE_REPO: ghcr.io/${{ github.repository_owner }}
+          CLOUDFILE_VERSION: ${{ github.ref_name }}
+        run: bash scripts/smoke-prod-compose.sh http
+      - name: Smoke test single-instance HTTPS Caddy Compose stack
+        env:
+          CLOUDFILE_IMAGE_REPO: ghcr.io/${{ github.repository_owner }}
+          CLOUDFILE_VERSION: ${{ github.ref_name }}
+        run: bash scripts/smoke-prod-compose.sh https
