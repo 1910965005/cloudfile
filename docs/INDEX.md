@@ -50,7 +50,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`（fmt、clippy、全量 SQLx 集成测试、RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI 漂移、TypeScript schema 漂移、Vitest、生产构建）。
-- 最近一次全量 CI：提交 `8757d06` **成功**（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)），覆盖 cloudfile-cli 单元/Mock/真实 API 集成测试、cloudfile 自动发现测试、既有后端与 Web 测试、OpenAPI/TS schema 漂移检查、生产 Compose 组 HTTP/Caddy/Build 模板配置校验。详情见 [发布说明](wiki/Release-Notes.md)。
+- 最近一次全量 CI：提交 `658e7a2` **成功**（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)），覆盖 Rust 全量单元/集成（含新增 `security_api` 安全回归套件）、cloudfile-dav、OpenAPI/TS schema 漂移、Web PWA 安全断言、生产构建与生产 Compose 模板校验。详情见 [发布说明](wiki/Release-Notes.md) 与 [全方位安全测试与加固](security-testing.md)。
 - 当前环境未接入自动化 Playwright E2E（按决定暂缓）；质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest 与容器冒烟承担。
 
 ## 5. 文档维护要求

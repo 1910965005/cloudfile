@@ -91,7 +91,7 @@ sudo docker compose run --rm rust cargo test -p cloudfile-dav
 sudo docker compose run --rm web pnpm test
 ```
 
-本地验证结果：`security_api` 6 个集成测试、`auth_api` 4 个、`m10_features` 2 个全部通过；`cargo test -p cloudfile-dav` 5 个测试通过（含新增路径穿越单元测试与 WebDAV 集成套件）；`cargo clippy --workspace --all-targets -- -D warnings` 与 OpenAPI 契约 diff 通过；Web `pnpm typecheck`/`pnpm test`（56 passed，含 3 个 PWA 安全断言）/`pnpm build` 通过。完整 CI 状态见 [发布说明](wiki/Release-Notes.md)。
+本地验证结果：`security_api` 6 个集成测试、`auth_api` 4 个、`m10_features` 2 个全部通过；`cargo test -p cloudfile-dav` 5 个测试通过（含新增路径穿越单元测试与 WebDAV 集成套件）；`cargo clippy --workspace --all-targets -- -D warnings` 与 OpenAPI 契约 diff 通过；Web `pnpm typecheck`/`pnpm test`（56 passed，含 3 个 PWA 安全断言）/`pnpm build` 通过。提交 `658e7a2` 已通过 GitHub Actions 全量 CI（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)），两个 job 全部成功。
 
 ## 6. 相关文档
 

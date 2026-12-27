@@ -14,7 +14,8 @@
   - 文件名/归档：名称拒绝反斜杠 `\`，公开分享归档对历史数据清洗反斜杠为 `_`。
   - 上传 `contentType`：仅 1–255 个可打印 ASCII，拒绝 CR/LF/控制字符。
   - 本地管理员登录：未知用户执行等价 Argon2、始终校验哈希、限制用户名/密码长度并统一 `invalid_credentials`。
-- **本地验证（2026-12-27）**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`security_api` 6 passed、`auth_api` 4 passed、`m10_features` 2 passed（Webhook 测试显式允许本地回环接收器）；`cloudfile-dav` 5 passed（含 1 个新增路径穿越单元测试 + 2 个 WebDAV 集成测试）；Web `pnpm typecheck`、`pnpm test`（56 passed，含 3 个 PWA 安全断言）、`pnpm build` 通过；OpenAPI 契约 diff 无漂移。GitHub Actions 全量 CI 结果待推送后补充。残余风险（Webhook DNS 重绑定 TOCTOU、单实例限流、无 MFA/账号锁定、无外部 DAST/渗透测试）见安全测试文档第 4 节。
+- **本地验证（2026-12-27）**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`security_api` 6 passed、`auth_api` 4 passed、`m10_features` 2 passed（Webhook 测试显式允许本地回环接收器）；`cloudfile-dav` 5 passed（含 1 个新增路径穿越单元测试 + 2 个 WebDAV 集成测试）；Web `pnpm typecheck`、`pnpm test`（56 passed，含 3 个 PWA 安全断言）、`pnpm build` 通过；OpenAPI 契约 diff 无漂移。
+- **CI 验证**：提交 `658e7a2` 通过 GitHub Actions 全量 CI（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部成功。残余风险（Webhook DNS 重绑定 TOCTOU、单实例限流、无 MFA/账号锁定、无外部 DAST/渗透测试）见安全测试文档第 4 节。
 
 ## 0.7 v0.4 首批：Web 批量操作、PWA、活跃会话、审计导出与搜索索引（方向 A/B/D1/D2/E1，开发中）
 
