@@ -19,13 +19,22 @@ struct HttpKey {
     status: u16,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct MetricsState {
     http_requests: BTreeMap<HttpKey, u64>,
     http_duration_count: u64,
     http_duration_sum_seconds: f64,
     rate_limited: u64,
     quota_updates: u64,
+    rate_limit_fallbacks: u64,
+    redis_errors: u64,
+    sse_pubsub_published: u64,
+    sse_pubsub_received: u64,
+    sse_pubsub_errors: u64,
+    totp_verify_failures: u64,
+    totp_recovery_codes_used: u64,
+    oidc_role_sync_success: u64,
+    oidc_role_sync_failure: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -88,20 +97,64 @@ impl Metrics {
         }
     }
 
+    pub fn record_rate_limit_fallback(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.rate_limit_fallbacks = state.rate_limit_fallbacks.saturating_add(1);
+        }
+    }
+
+    pub fn record_redis_error(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.redis_errors = state.redis_errors.saturating_add(1);
+        }
+    }
+
+    pub fn record_sse_pubsub_published(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.sse_pubsub_published = state.sse_pubsub_published.saturating_add(1);
+        }
+    }
+
+    pub fn record_sse_pubsub_received(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.sse_pubsub_received = state.sse_pubsub_received.saturating_add(1);
+        }
+    }
+
+    pub fn record_sse_pubsub_error(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.sse_pubsub_errors = state.sse_pubsub_errors.saturating_add(1);
+        }
+    }
+
+    pub fn record_totp_verify_failure(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.totp_verify_failures = state.totp_verify_failures.saturating_add(1);
+        }
+    }
+
+    pub fn record_totp_recovery_used(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.totp_recovery_codes_used = state.totp_recovery_codes_used.saturating_add(1);
+        }
+    }
+
+    pub fn record_oidc_role_sync(&self, success: bool) {
+        if let Ok(mut state) = self.inner.lock() {
+            if success {
+                state.oidc_role_sync_success = state.oidc_role_sync_success.saturating_add(1);
+            } else {
+                state.oidc_role_sync_failure = state.oidc_role_sync_failure.saturating_add(1);
+            }
+        }
+    }
+
     pub fn render(&self, db: &DbMetrics) -> String {
         let mut output = String::new();
         let snapshot = self
             .inner
             .lock()
-            .map(|state| {
-                (
-                    state.http_requests.clone(),
-                    state.http_duration_count,
-                    state.http_duration_sum_seconds,
-                    state.rate_limited,
-                    state.quota_updates,
-                )
-            })
+            .map(|state| state.clone())
             .unwrap_or_default();
 
         line(
@@ -109,7 +162,7 @@ impl Metrics {
             "# HELP cloudfile_http_requests_total Total HTTP requests handled by this API process.",
             "# TYPE cloudfile_http_requests_total counter",
         );
-        for (key, count) in &snapshot.0 {
+        for (key, count) in &snapshot.http_requests {
             output.push_str(&format!(
                 "cloudfile_http_requests_total{{method=\"{}\",route=\"{}\",status=\"{}\"}} {}\n",
                 escape_label(&key.method),
@@ -125,11 +178,11 @@ impl Metrics {
         );
         output.push_str(&format!(
             "cloudfile_http_request_duration_seconds_sum {:.6}\n",
-            snapshot.2
+            snapshot.http_duration_sum_seconds
         ));
         output.push_str(&format!(
             "cloudfile_http_request_duration_seconds_count {}\n",
-            snapshot.1
+            snapshot.http_duration_count
         ));
         line(
             &mut output,
@@ -138,14 +191,93 @@ impl Metrics {
         );
         output.push_str(&format!(
             "cloudfile_rate_limit_rejected_total {}\n",
-            snapshot.3
+            snapshot.rate_limited
         ));
         line(
             &mut output,
             "# HELP cloudfile_quota_updates_total Administrative quota updates applied.",
             "# TYPE cloudfile_quota_updates_total counter",
         );
-        output.push_str(&format!("cloudfile_quota_updates_total {}\n", snapshot.4));
+        output.push_str(&format!(
+            "cloudfile_quota_updates_total {}\n",
+            snapshot.quota_updates
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_rate_limit_fallback_total Shared limiter checks that fell back to in-process buckets.",
+            "# TYPE cloudfile_rate_limit_fallback_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_rate_limit_fallback_total {}\n",
+            snapshot.rate_limit_fallbacks
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_redis_errors_total Redis operation errors observed by this process.",
+            "# TYPE cloudfile_redis_errors_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_redis_errors_total {}\n",
+            snapshot.redis_errors
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_sse_pubsub_published_total SSE notices published to Redis.",
+            "# TYPE cloudfile_sse_pubsub_published_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_sse_pubsub_published_total {}\n",
+            snapshot.sse_pubsub_published
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_sse_pubsub_received_total SSE notices received from Redis.",
+            "# TYPE cloudfile_sse_pubsub_received_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_sse_pubsub_received_total {}\n",
+            snapshot.sse_pubsub_received
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_sse_pubsub_errors_total SSE Redis Pub/Sub errors.",
+            "# TYPE cloudfile_sse_pubsub_errors_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_sse_pubsub_errors_total {}\n",
+            snapshot.sse_pubsub_errors
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_totp_verify_failures_total TOTP verification failures.",
+            "# TYPE cloudfile_totp_verify_failures_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_totp_verify_failures_total {}\n",
+            snapshot.totp_verify_failures
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_totp_recovery_codes_used_total One-time TOTP recovery codes consumed.",
+            "# TYPE cloudfile_totp_recovery_codes_used_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_totp_recovery_codes_used_total {}\n",
+            snapshot.totp_recovery_codes_used
+        ));
+        line(
+            &mut output,
+            "# HELP cloudfile_oidc_role_sync_total OIDC role sync outcomes.",
+            "# TYPE cloudfile_oidc_role_sync_total counter",
+        );
+        output.push_str(&format!(
+            "cloudfile_oidc_role_sync_total{{result=\"success\"}} {}\n",
+            snapshot.oidc_role_sync_success
+        ));
+        output.push_str(&format!(
+            "cloudfile_oidc_role_sync_total{{result=\"failure\"}} {}\n",
+            snapshot.oidc_role_sync_failure
+        ));
         line(
             &mut output,
             "# HELP cloudfile_build_info Build information for the running API process.",

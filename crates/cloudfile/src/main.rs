@@ -158,6 +158,9 @@ fn run_external_cli(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> 
 
 async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
     init_tracing();
+    cloudfile::rate_limit::validate_startup_config()
+        .await
+        .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
     let pool = db::connect_from_env().await?;
     db::migrate(&pool).await?;

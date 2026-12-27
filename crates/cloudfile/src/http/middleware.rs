@@ -166,7 +166,7 @@ pub async fn observe_request(
         let started = Instant::now();
         let (response, permit) = if category == "system" {
             (next.run(request).await, None)
-        } else if let Err(retry_after) = state.rate_limiter().check(&client, category) {
+        } else if let Err(retry_after) = state.rate_limiter().check_async(&client, category).await {
             state.metrics().record_rate_limited();
             (
                 error_response(
