@@ -1,8 +1,14 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.3.0`（文档架构基线 v0.9）；`v0.4.0` 首批开发中（方向 A/B/D1/D2/E1）。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
+当前稳定版本：`0.4.0`（文档架构基线 v0.9）；`v0.5.0` 规划中。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `8757d06` 已通过 GitHub Actions 全量测试（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
+> **全量 CI 状态**：提交 `658e7a2` 已通过 GitHub Actions 全量测试（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 全部步骤成功。
+
+## 0.9 v0.4.0 发布：协作体验、安全基线与 PWA（2026-12-27）
+
+- **版本**：统一版本 `v0.4.0`；包含 Web 批量操作、PWA、活跃会话管理、审计 JSON/CSV 导出、`pg_trgm` 名称搜索索引（迁移 `0015_search_trgm.sql`）以及全方位安全回归套件与 6 项安全加固。
+- **兼容性**：无新增破坏性 CLI/API 行为；`v0.3.0` 的 CLI 精简输出、`--detail`、`upload --to` 语法保持不变；安全加固收紧 Webhook 私网访问（`CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS` 默认 `false`）、文件名反斜杠与 `contentType` 可打印 ASCII 限制。
+- **发布验证**：Release workflow 与 GHCR/GitHub Release 验证结果在发布后记录（见本页顶部发布记录）。
 
 ## 0.8 全方位安全测试与首批加固（2026-12-27）
 
@@ -17,7 +23,7 @@
 - **本地验证（2026-12-27）**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`security_api` 6 passed、`auth_api` 4 passed、`m10_features` 2 passed（Webhook 测试显式允许本地回环接收器）；`cloudfile-dav` 5 passed（含 1 个新增路径穿越单元测试 + 2 个 WebDAV 集成测试）；Web `pnpm typecheck`、`pnpm test`（56 passed，含 3 个 PWA 安全断言）、`pnpm build` 通过；OpenAPI 契约 diff 无漂移。
 - **CI 验证**：提交 `658e7a2` 通过 GitHub Actions 全量 CI（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部成功。残余风险（Webhook DNS 重绑定 TOCTOU、单实例限流、无 MFA/账号锁定、无外部 DAST/渗透测试）见安全测试文档第 4 节。
 
-## 0.7 v0.4 首批：Web 批量操作、PWA、活跃会话、审计导出与搜索索引（方向 A/B/D1/D2/E1，开发中）
+## 0.7 v0.4 首批：Web 批量操作、PWA、活跃会话、审计导出与搜索索引（方向 A/B/D1/D2/E1）
 
 - **A Web 协作体验（首轮）**：文件列表/网格支持多选，批量移动（同空间，复用单条移动 API）与批量移入回收站；新增批量操作栏与确认对话框，切换目录清空选择。虚拟滚动、IndexedDB 续传、管理后台增强等留待后续迭代。
 - **B 搜索升级（首轮）**：迁移 `0015_search_trgm.sql` 启用 `pg_trgm`，为未删除文件/文件夹名称建立 `lower(name)` GIN trigram 索引，加速现有 `GET /api/v1/search` 模糊查询；API 契约不变。全文/标签/收藏/跨空间移动后续。
