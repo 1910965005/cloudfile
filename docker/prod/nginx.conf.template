@@ -1,3 +1,5 @@
+include /etc/nginx/edge/http.inc;
+
 server {
     listen 8080;
     server_name _;
@@ -12,6 +14,17 @@ server {
 
     client_max_body_size 0;
 
+    include /etc/nginx/edge/server.inc;
+    error_page 429 = @rate_limited;
+
+    location @rate_limited {
+        default_type application/json;
+        add_header Retry-After 1 always;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        return 429 '{"error":{"code":"rate_limited","message":"too many requests; retry later"}}';
+    }
+
     # Compress text assets; binary media/previews are already compressed.
     gzip on;
     gzip_vary on;
@@ -21,17 +34,13 @@ server {
 
     # Proxy API, health checks, OIDC callbacks and SSE. Streaming upload/download
     # requires buffering off; SSE relies on a read timeout longer than heartbeat.
+    location ~ ^/api/v1/files/[^/]+/content$ {
+        include /etc/nginx/edge/api-proxy.inc;
+        include /etc/nginx/edge/bandwidth.inc;
+    }
+
     location /api/ {
-        proxy_pass http://api:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
+        include /etc/nginx/edge/api-proxy.inc;
     }
 
     location = /healthz {
@@ -49,6 +58,7 @@ server {
     # Public share downloads are proxied to the API while /s/{token} stays the SPA page.
     location ~ ^/s/([^/]+)/download$ {
         rewrite ^/s/([^/]+)/download$ /api/v1/public/shares/$1/download break;
+        include /etc/nginx/edge/bandwidth.inc;
         proxy_pass http://api:8080;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -80,6 +90,7 @@ server {
     }
 
     location /dav/ {
+        include /etc/nginx/edge/bandwidth.inc;
         proxy_pass http://dav:8081;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

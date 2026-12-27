@@ -63,10 +63,21 @@ random_hex() {
   fi
 }
 
+random_base64() {
+  local bytes="$1"
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 "$bytes" | tr -d '\n'
+  else
+    head -c "$bytes" /dev/urandom | base64 | tr -d '\n'
+  fi
+}
+
 db_password="$(random_hex 24)"
 rustfs_key="cloudfile-$(random_hex 8)"
 rustfs_secret="$(random_hex 32)"
 admin_password="$(random_hex 20)"
+redis_password="$(random_hex 24)"
+totp_key="$(random_base64 32)"
 
 mkdir -p "$(dirname "$out")"
 cp "$template" "$out"
@@ -83,6 +94,8 @@ replace_var POSTGRES_PASSWORD "$db_password"
 replace_var RUSTFS_ACCESS_KEY "$rustfs_key"
 replace_var RUSTFS_SECRET_KEY "$rustfs_secret"
 replace_var CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD "$admin_password"
+replace_var REDIS_PASSWORD "$redis_password"
+replace_var CLOUDFILE_TOTP_ENCRYPTION_KEY "$totp_key"
 if [ -n "$version" ]; then
   replace_var CLOUDFILE_VERSION "$version"
 fi

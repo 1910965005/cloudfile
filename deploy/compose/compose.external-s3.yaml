@@ -1,0 +1,56 @@
+# Optional overlay: use external S3-compatible object storage instead of bundled rustfs.
+# Required env: CLOUDFILE_S3_ENDPOINT, CLOUDFILE_S3_BUCKET, CLOUDFILE_S3_ACCESS_KEY_ID,
+#               CLOUDFILE_S3_SECRET_ACCESS_KEY (and optionally CLOUDFILE_S3_PUBLIC_ENDPOINT/REGION).
+services:
+  rustfs:
+    profiles: ["external-s3-excluded"]
+
+  api:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+      CLOUDFILE_S3_PUBLIC_ENDPOINT: ${CLOUDFILE_S3_PUBLIC_ENDPOINT:-${CLOUDFILE_S3_ENDPOINT}}
+      CLOUDFILE_S3_FORCE_PATH_STYLE: ${CLOUDFILE_S3_FORCE_PATH_STYLE:-false}
+    depends_on: !reset {}
+
+  worker:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+    depends_on: !reset {}
+
+  worker-copy:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+    depends_on: !reset {}
+
+  worker-scan:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+    depends_on: !reset {}
+
+  preview-worker:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+    depends_on: !reset {}
+
+  dav:
+    environment:
+      CLOUDFILE_S3_ENDPOINT: ${CLOUDFILE_S3_ENDPOINT:?set CLOUDFILE_S3_ENDPOINT for external-s3 overlay}
+      CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
+      CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
+      CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
+    depends_on: !reset {}

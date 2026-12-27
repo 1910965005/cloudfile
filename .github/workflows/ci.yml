@@ -137,3 +137,6 @@ jobs:
           docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q
           CLOUDFILE_DOMAIN=drive.example.com docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env.example config -q
           docker compose -f compose.yaml -f compose.http.yaml -f compose.build.yaml --env-file .env.example config -q
+          REDIS_PASSWORD=ci-redis-password docker compose -f compose.yaml -f compose.redis.yaml -f compose.http.yaml --env-file .env.example config -q
+          CLOUDFILE_DATABASE_URL='postgres://cloudfile:cloudfile@db.example.com:5432/cloudfile?sslmode=require' docker compose -f compose.yaml -f compose.external-db.yaml -f compose.http.yaml --env-file .env.example config -q
+          CLOUDFILE_S3_ENDPOINT='https://s3.example.com' CLOUDFILE_S3_BUCKET=cloudfile CLOUDFILE_S3_ACCESS_KEY_ID=key CLOUDFILE_S3_SECRET_ACCESS_KEY=secret docker compose -f compose.yaml -f compose.external-s3.yaml -f compose.http.yaml --env-file .env.example config -q

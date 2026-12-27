@@ -7,7 +7,10 @@ COPY web ./
 RUN pnpm build
 
 FROM nginx:1.29-alpine
-COPY docker/prod/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/prod/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/prod/nginx-api-proxy.inc /etc/nginx/edge/api-proxy.inc
+COPY docker/prod/edge-config.sh /docker-entrypoint.d/15-edge-config.sh
+RUN chmod +x /docker-entrypoint.d/15-edge-config.sh
 COPY --from=build /workspace/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=10s \

@@ -1,0 +1,37 @@
+# Optional overlay: use an external PostgreSQL instead of the bundled postgres service.
+#   CLOUDFILE_DATABASE_URL=postgres://user:pass@db.example.com:5432/cloudfile?sslmode=require \
+#     docker compose -f compose.yaml -f compose.external-db.yaml -f compose.http.yaml --env-file .env up -d
+# Local postgres is disabled via profile; database migrations still run on API startup.
+services:
+  postgres:
+    profiles: ["external-db-excluded"]
+
+  api:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
+
+  worker:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
+
+  worker-copy:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
+
+  worker-scan:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
+
+  dav:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
+
+  preview-worker:
+    environment:
+      DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
+    depends_on: !reset {}
