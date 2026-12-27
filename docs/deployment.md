@@ -138,6 +138,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |
 | `CLOUDFILE_WEB_BASE_URL` | 访问站点 URL；HTTP 默认 `http://localhost`（按实际 host/端口修改），HTTPS 为 `https://<域名>` |
 | `CLOUDFILE_COOKIE_SECURE` | HTTP 默认 `false`；HTTPS 必须 `true` |
+| `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS` | 默认 `false`（推荐）；仅本地开发/受信内网接收器显式设为 `true`，生产禁止开启以防 SSRF |
 | `CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME/PASSWORD` | 首次启动本地管理员（脚本随机生成密码）；登录后可按需清空密码变量 |
 
 ### 4.2 常用可选

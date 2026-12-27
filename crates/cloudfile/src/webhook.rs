@@ -4,7 +4,7 @@
 //! matching enabled endpoints (exact action, category wildcard `file.*`, or
 //! `*`). Deliveries are signed with HMAC-SHA256 and retried with task backoff.
 
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
@@ -106,7 +106,49 @@ fn random_secret() -> Result<String, WebhookError> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn validate_url(raw: &str) -> Result<String, WebhookError> {
+/// Whether webhook delivery to loopback/private networks is explicitly allowed
+/// (for local development or trusted internal receivers only).
+pub fn allow_private_networks_from_env() -> bool {
+    std::env::var("CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS")
+        .ok()
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let octets = ip.octets();
+            ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
+                || ip.is_multicast()
+                || octets[0] == 0
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+                || octets[0] >= 240
+        }
+        IpAddr::V6(ip) => {
+            if let Some(mapped) = ip.to_ipv4_mapped() {
+                return is_forbidden_ip(IpAddr::V4(mapped));
+            }
+            let segments = ip.segments();
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+async fn validate_url(raw: &str, allow_private: bool) -> Result<String, WebhookError> {
     let trimmed = raw.trim();
     if trimmed.len() < 8 || trimmed.len() > 2048 {
         return Err(WebhookError::Validation(
@@ -115,10 +157,72 @@ fn validate_url(raw: &str) -> Result<String, WebhookError> {
     }
     let parsed = url::Url::parse(trimmed)
         .map_err(|error| WebhookError::Validation(format!("invalid webhook url: {error}")))?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+    let Some(host) = parsed.host_str() else {
         return Err(WebhookError::Validation(
             "webhook url must use http or https with a host".to_owned(),
         ));
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(WebhookError::Validation(
+            "webhook url must use http or https with a host".to_owned(),
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(WebhookError::Validation(
+            "webhook url must not contain credentials".to_owned(),
+        ));
+    }
+    if !allow_private {
+        let normalized_host = host.trim_end_matches('.').to_ascii_lowercase();
+        if normalized_host == "localhost"
+            || normalized_host.ends_with(".localhost")
+            || normalized_host.ends_with(".local")
+            || normalized_host.ends_with(".internal")
+            || normalized_host.ends_with(".home.arpa")
+        {
+            return Err(WebhookError::Validation(
+                "webhook url host is a private or internal address".to_owned(),
+            ));
+        }
+        match parsed.host() {
+            Some(url::Host::Ipv4(ip)) => {
+                if is_forbidden_ip(IpAddr::V4(ip)) {
+                    return Err(WebhookError::Validation(
+                        "webhook url host is a private or internal address".to_owned(),
+                    ));
+                }
+            }
+            Some(url::Host::Ipv6(ip)) => {
+                if is_forbidden_ip(IpAddr::V6(ip)) {
+                    return Err(WebhookError::Validation(
+                        "webhook url host is a private or internal address".to_owned(),
+                    ));
+                }
+            }
+            Some(url::Host::Domain(domain)) => {
+                let port = parsed.port_or_known_default().unwrap_or(80);
+                let resolved = tokio::net::lookup_host((domain, port))
+                    .await
+                    .map_err(|error| {
+                        WebhookError::Validation(format!(
+                            "webhook host could not be resolved: {error}"
+                        ))
+                    })?;
+                if resolved
+                    .into_iter()
+                    .any(|address| is_forbidden_ip(address.ip()))
+                {
+                    return Err(WebhookError::Validation(
+                        "webhook url resolves to a private or internal address".to_owned(),
+                    ));
+                }
+            }
+            None => {
+                return Err(WebhookError::Validation(
+                    "webhook url must use http or https with a host".to_owned(),
+                ));
+            }
+        }
     }
     Ok(parsed.to_string())
 }
@@ -155,6 +259,7 @@ pub async fn create_webhook(
     actor_id: Uuid,
     tenant_id: Uuid,
     input: CreateWebhookInput,
+    allow_private: bool,
 ) -> Result<(Webhook, String), WebhookError> {
     let name = input.name.trim().to_owned();
     if name.is_empty() || name.chars().count() > 120 {
@@ -162,7 +267,7 @@ pub async fn create_webhook(
             "name must be 1-120 characters".to_owned(),
         ));
     }
-    let url = validate_url(&input.url)?;
+    let url = validate_url(&input.url, allow_private).await?;
     let events = validate_events(input.events)?;
     let secret = match input.secret {
         Some(secret) if !secret.trim().is_empty() => {
@@ -400,7 +505,11 @@ async fn post_json(
 
 /// Deliver one webhook event. Returns Err on transient failure so the task
 /// queue retries with backoff; the delivery row records attempts/status.
-pub async fn deliver(pool: &PgPool, delivery_id: Uuid) -> Result<(), WebhookError> {
+pub async fn deliver(
+    pool: &PgPool,
+    delivery_id: Uuid,
+    allow_private: bool,
+) -> Result<(), WebhookError> {
     let target = sqlx::query_as::<_, DeliveryTarget>(
         "SELECT d.id, d.event_id, d.event_action, d.payload, \
                 d.status, d.attempts, d.created_at, w.url, w.secret, w.enabled \
@@ -430,6 +539,17 @@ pub async fn deliver(pool: &PgPool, delivery_id: Uuid) -> Result<(), WebhookErro
     }
     let url = target.url.clone().unwrap_or_default();
     let secret = target.secret.clone().unwrap_or_default();
+    if let Err(error) = validate_url(&url, allow_private).await {
+        sqlx::query(
+            "UPDATE webhook_delivery \
+             SET status = 'dead', last_error = $2, updated_at = now() WHERE id = $1",
+        )
+        .bind(delivery_id)
+        .bind(format!("webhook endpoint blocked: {error}"))
+        .execute(pool)
+        .await?;
+        return Ok(());
+    }
     let body = json!({
         "id": target.id,
         "deliveryId": target.id,

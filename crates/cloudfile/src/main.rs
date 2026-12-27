@@ -247,6 +247,7 @@ async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> 
         retry_base_delay: Duration::from_millis(args.retry_base_ms),
         retry_max_delay: Duration::from_millis(args.retry_max_ms.max(args.retry_base_ms)),
         sweep_batch: 100,
+        webhook_allow_private_networks: cloudfile::webhook::allow_private_networks_from_env(),
     };
     tracing::info!(
         worker_id = %config.worker_id,

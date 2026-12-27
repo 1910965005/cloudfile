@@ -10,7 +10,7 @@
 | --- | --- |
 | 新用户 | [项目概览](PROJECT.md) → [Wiki 快速开始](wiki/Getting-Started.md) → [架构总览](wiki/Architecture-Overview.md) → [用户操作手册](wiki/User-Guide.md) → [共享指南](wiki/Sharing-Guide.md) → [WebDAV 连接指南](wiki/WebDAV-Guide.md) |
 | 管理员 | [管理员手册](wiki/Admin-Guide.md) → [运维 Runbook](wiki/Operations-Runbook.md) → [生产部署指南](deployment.md) |
-| 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
+| 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [安全测试与基线](wiki/Security-Testing.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
 | 集成开发者 | [API 契约与接口规范](api-contract.md) → [API 指南](wiki/API-Guide.md) → [OpenAPI 契约](../openapi/openapi.json) → [cloudfile-cli 架构](cli-architecture.md) → [CLI 指南](wiki/CLI-Guide.md) |
 | 开发者 | [设计与工程标准](design-standards.md) → [架构设计 v0.9.1](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
 | 架构/评审 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [决策记录 v0.9](decisions.md) → 专项架构设计文档 |
@@ -33,6 +33,7 @@
 | [变更流与增量同步协议](sync-protocol.md) | 已实现首期 | 快照/游标/SSE/compaction 协议与实现说明 |
 | [Web 界面需求与开发指南](web-ui-guide.md) | 当前有效 | 路由、应用壳、文件页、管理后台、主题、v0.9 交互收敛与新界面要求 |
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
+| [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 
 ## 3. 规划、成本与运维
 

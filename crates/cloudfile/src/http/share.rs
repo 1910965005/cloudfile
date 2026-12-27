@@ -302,6 +302,10 @@ async fn write_chunk(
 }
 
 fn archive_path(root_name: &str, relative: &str) -> String {
+    // Legacy rows created before backslash names were rejected must still
+    // produce portable archive entry names (zip-slip protection on Windows).
+    let root_name = root_name.replace('\\', "_");
+    let relative = relative.replace('\\', "_");
     format!("{root_name}/{relative}")
 }
 

@@ -106,7 +106,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 ```
 
 - 普通用户可通过 `/api/v1/activity` 与 Web `/activity` 查看按可访问空间过滤的审计时间线；平台管理员可通过数据库/日志采集或 Webhook 订阅审计事件。
-- 审计导出：平台管理员可调用 `GET /api/v1/admin/audit/export?format=json|csv&from=&to=&action=&limit=`，或在 Web 活动页使用“导出 CSV / 导出 JSON”；导出当前租户审计（不含 `webhook.created`/`webhook.deleted`），请求本身记录 `audit.exported`。CSV 按 RFC 4180 转义，默认导出 1000 条、最多 20000 条。
+- 审计导出：平台管理员可调用 `GET /api/v1/admin/audit/export?format=json|csv&from=&to=&action=&limit=`，或在 Web 活动页使用“导出 CSV / 导出 JSON”；导出当前租户审计（不含 `webhook.created`/`webhook.deleted`），请求本身记录 `audit.exported`。CSV 按 RFC 4180 转义并对公式起始字符前置 `'`（防 CSV 公式注入），默认导出 1000 条、最多 20000 条。
 
 ## 7. 管理后台当前边界
 
@@ -141,6 +141,6 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 
 ### WebDAV、Webhook、共享安全与异步任务管理（首期）
 - 公开分享安全：密码只存 Argon2id 哈希；访问会话只存哈希并 30 分钟过期，随链接撤销/密码更新失效；访问/下载次数原子校验，耗尽与失效统一 404；固定版本在版本删除/自动清理中受保护；相关操作写 `share_link.*` 审计并受分类限流。
-- 平台管理员可通过 API 管理租户 Webhook：`POST /api/v1/webhooks`（返回一次性签名 secret）、`GET /api/v1/webhooks`、`DELETE /api/v1/webhooks/{id}`、`GET /api/v1/webhooks/{id}/deliveries`；事件匹配支持 `*`、精确 action 或 `file.*` 类别前缀，投递使用 HMAC-SHA256 签名（`X-Cloudfile-Signature`）并由 `worker-scan` 消费 `scan` 队列重试至多 5 次。
+- 平台管理员可通过 API 管理租户 Webhook：`POST /api/v1/webhooks`（返回一次性签名 secret）、`GET /api/v1/webhooks`、`DELETE /api/v1/webhooks/{id}`、`GET /api/v1/webhooks/{id}/deliveries`；事件匹配支持 `*`、精确 action 或 `file.*` 类别前缀，投递使用 HMAC-SHA256 签名（`X-Cloudfile-Signature`）并由 `worker-scan` 消费 `scan` 队列重试至多 5 次。安全：默认禁止 Webhook 指向回环/私网/链路本地/云元数据等地址（创建与投递双重校验）；仅开发或受信内网可通过 `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` 显式放开，生产必须保持 `false`。
 - `worker-copy` 消费 `copy` 队列（文件夹异步复制）；主 `worker` 消费 `cleanup` 队列（上传/文件清理、回收站单条与批量 purge/restore、版本清理、sweep 调度）；`preview-worker` 消费 `preview` 队列。
 - 文件请求 Token 仅存哈希，可随时通过 `DELETE /api/v1/file-requests/{id}` 撤销；公开上传复用标准上传会话与空间配额，默认单文件上限 100 MiB（`CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES`）。

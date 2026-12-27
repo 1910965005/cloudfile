@@ -68,7 +68,7 @@
 - `GET /api/v1/admin/audit/export`（平台管理员，`require_platform_admin`）
   - Query：`format=json|csv`（默认 json）、`from`/`to`（RFC3339，可选）、`action`（精确 action，可选）、`limit`（默认 1000，最大 20000）。
   - JSON：`{exportedAt, count, events:[ActivityEventDto...]}`；CSV：`Content-Type: text/csv; charset=utf-8`，首行表头 `id,createdAt,action,actorUserId,actorName,targetType,targetId,metadata`，字段按 RFC 4180 转义。
-  - 导出范围为当前租户 `audit_log`（排除 `webhook.created`/`webhook.deleted` 的现有活动过滤规则），按时间倒序；导出请求本身写 `audit.exported` 审计（不含过滤条件中的敏感值）。
+  - 导出范围为当前租户 `audit_log`（排除 `webhook.created`/`webhook.deleted` 的现有活动过滤规则），按时间倒序；导出请求本身写 `audit.exported` 审计（不含过滤条件中的敏感值）。CSV 对以 `=`、`+`、`-`、`@` 等开头的单元格前置 `'` 以中和公式注入。
 - 认证补充：新增迁移 `0015_search_trgm.sql`（`pg_trgm` 扩展 + `lower(name)` GIN 索引）不改变搜索 API 契约，仅优化现有 `GET /api/v1/search` 名称模糊查询。
 
 ## 3. 错误模型与状态码
@@ -133,7 +133,7 @@
 
 - 同步：`GET /api/v1/spaces/{space_id}/sync/snapshot`、`GET /api/v1/spaces/{space_id}/changes?cursor=&limit=`、`GET /api/v1/sync/events`（SSE 提示仅含 `spaceId/seq/access_changed`，不含节点内容）。
 - 活动：`GET /api/v1/activity?limit=&offset=&action=&spaceId=`，基于 `audit_log`，按可访问空间/平台管理员过滤；管理类敏感事件不向普通用户透出。
-- Webhook（平台管理员）：`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`；事件匹配 `*`/精确 action/`类别.*`；投递头 `X-Cloudfile-Signature: sha256=<HMAC-SHA256(secret, raw_body)>`，`scan` 队列最多 5 次重试后死信；secret 仅创建时返回一次。
+- Webhook（平台管理员）：`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`；事件匹配 `*`/精确 action/`类别.*`；投递头 `X-Cloudfile-Signature: sha256=<HMAC-SHA256(secret, raw_body)>`，`scan` 队列最多 5 次重试后死信；secret 仅创建时返回一次。安全：URL 仅允许 http/https、禁止内嵌凭据，默认拒绝回环/私网/CGNAT/链路本地/保留地址与内网主机名（创建与投递双重校验，投递被阻断直接 dead）；仅开发/受信内网可设 `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` 显式放开。
 
 ## 8. 内部共享与目录（M6 首期 + M11 增强）
 

@@ -1,7 +1,10 @@
 //! Request context middleware: request IDs, tracing span, rate limiting,
 //! concurrency protection and Prometheus HTTP metrics.
 
-use std::{net::SocketAddr, time::Instant};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Instant,
+};
 
 use axum::{
     Json,
@@ -40,28 +43,64 @@ fn resolve_request_id(request: &Request) -> String {
     Uuid::now_v7().to_string()
 }
 
-fn client_key(request: &Request) -> String {
-    if let Some(ConnectInfo(address)) = request.extensions().get::<ConnectInfo<SocketAddr>>() {
-        return address.ip().to_string();
+fn is_trusted_proxy(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
     }
+}
+
+fn parse_forwarded_ip(value: &str) -> Option<IpAddr> {
+    value.trim().parse::<IpAddr>().ok()
+}
+
+fn client_key(request: &Request) -> String {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|address| address.ip());
+    if let Some(peer_ip) = peer {
+        if is_trusted_proxy(peer_ip) {
+            // The bundled reverse proxy overwrites X-Real-IP with the real
+            // client. For X-Forwarded-For, trust only the right-most entry
+            // appended by the proxy, never attacker-controlled left entries.
+            if let Some(real_ip) = request
+                .headers()
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+                .and_then(parse_forwarded_ip)
+            {
+                return real_ip.to_string();
+            }
+            if let Some(forwarded) = request
+                .headers()
+                .get("x-forwarded-for")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.rsplit(',').next())
+                .and_then(parse_forwarded_ip)
+            {
+                return forwarded.to_string();
+            }
+        }
+        return peer_ip.to_string();
+    }
+    // In-process tests and non-socket transports have no peer address.
     if let Some(forwarded) = request
         .headers()
         .get("x-forwarded-for")
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .and_then(|value| value.rsplit(',').next())
+        .and_then(parse_forwarded_ip)
     {
-        return format!("xff:{forwarded}");
+        return forwarded.to_string();
     }
     if let Some(real_ip) = request
         .headers()
         .get("x-real-ip")
         .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .and_then(parse_forwarded_ip)
     {
-        return format!("real:{real_ip}");
+        return real_ip.to_string();
     }
     "local".to_owned()
 }

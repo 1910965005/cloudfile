@@ -469,3 +469,36 @@ pub fn relative_lock_path(segments: &[String]) -> String {
         format!("/{}", segments.join("/"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dav_path_rejects_traversal_and_encoded_separators() {
+        for raw in [
+            "/dav/me/../secret",
+            "/dav/me/%2e%2e/secret",
+            "/dav/me/..%2fsecret",
+            "/dav/me/%2e%2e%2fsecret",
+            "/dav/me/a%2fb",
+            "/dav/me/a%5cb",
+            "/dav/me/a%00b",
+            "/dav/me/%2e",
+            "/dav/me/./x",
+            "/dav/me/..",
+        ] {
+            assert!(
+                parse_dav_path(raw).is_err(),
+                "path should be rejected: {raw}"
+            );
+        }
+        let parsed = parse_dav_path("/dav/me/Docs/hello%20world.txt").expect("valid path");
+        match parsed {
+            DavPath::Me { segments } => {
+                assert_eq!(segments, vec!["Docs", "hello world.txt"]);
+            }
+            other => panic!("unexpected path: {other:?}"),
+        }
+    }
+}

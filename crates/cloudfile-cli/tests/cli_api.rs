@@ -139,6 +139,7 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
                         retry_base_delay: Duration::from_millis(100),
                         retry_max_delay: Duration::from_millis(500),
                         sweep_batch: 100,
+                        webhook_allow_private_networks: false,
                     },
                 );
                 let _ = worker
@@ -160,6 +161,7 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
                         retry_base_delay: Duration::from_millis(100),
                         retry_max_delay: Duration::from_millis(500),
                         sweep_batch: 100,
+                        webhook_allow_private_networks: false,
                     },
                 );
                 let _ = worker

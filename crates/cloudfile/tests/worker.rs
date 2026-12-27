@@ -59,6 +59,7 @@ fn cleanup_worker(pool: &PgPool, storage: &S3Storage) -> Worker {
             retry_base_delay: Duration::ZERO,
             retry_max_delay: Duration::ZERO,
             sweep_batch: 100,
+            webhook_allow_private_networks: false,
         },
     )
 }

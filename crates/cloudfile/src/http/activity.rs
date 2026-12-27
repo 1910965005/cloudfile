@@ -78,10 +78,19 @@ pub struct AuditExportResponse {
 }
 
 fn csv_escape(value: &str) -> String {
+    // Neutralize spreadsheet formula injection (e.g. user display names).
+    let mut value = value.to_owned();
+    if value
+        .chars()
+        .next()
+        .is_some_and(|ch| matches!(ch, '=' | '+' | '-' | '@' | '\t' | '\r'))
+    {
+        value.insert(0, '\'');
+    }
     if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
-        value.to_owned()
+        value
     }
 }
 

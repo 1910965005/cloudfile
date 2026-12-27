@@ -27,6 +27,7 @@ pub struct AppState {
     preview_cache: PreviewCache,
     metrics: Metrics,
     rate_limiter: RateLimiter,
+    webhook_allow_private_networks: bool,
 }
 
 impl fmt::Debug for AppState {
@@ -42,6 +43,10 @@ impl fmt::Debug for AppState {
             .field("preview_cache_max_bytes", &self.preview_cache.max_bytes())
             .field("metrics", &self.metrics)
             .field("rate_limiter", &self.rate_limiter)
+            .field(
+                "webhook_allow_private_networks",
+                &self.webhook_allow_private_networks,
+            )
             .finish()
     }
 }
@@ -63,6 +68,7 @@ impl AppState {
             preview_cache: PreviewCache::from_env(),
             metrics,
             rate_limiter,
+            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
         }
     }
 
@@ -83,6 +89,7 @@ impl AppState {
             preview_cache: PreviewCache::from_env(),
             metrics,
             rate_limiter,
+            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
         }
     }
 
@@ -103,6 +110,7 @@ impl AppState {
             preview_cache: PreviewCache::from_env(),
             metrics,
             rate_limiter,
+            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
         }
     }
 
@@ -168,6 +176,16 @@ impl AppState {
     pub fn with_rate_limit_settings(mut self, settings: RateLimitSettings) -> Self {
         self.rate_limiter = RateLimiter::with_metrics(settings, self.metrics.clone());
         self
+    }
+
+    /// Override whether webhooks may target loopback/private networks.
+    pub fn with_webhook_allow_private_networks(mut self, allow: bool) -> Self {
+        self.webhook_allow_private_networks = allow;
+        self
+    }
+
+    pub fn webhook_allow_private_networks(&self) -> bool {
+        self.webhook_allow_private_networks
     }
 
     /// Override the preview byte cache (used by integration tests).

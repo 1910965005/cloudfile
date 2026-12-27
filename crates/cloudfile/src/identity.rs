@@ -675,6 +675,10 @@ pub async fn login_local_admin(
     ttl: Duration,
 ) -> Result<IssuedSession, IdentityError> {
     validate_session_ttl(ttl)?;
+    if username.len() > 128 || password.len() > 1024 {
+        tracing::warn!(%username, "local administrator login rejected: credential length limit");
+        return Err(IdentityError::InvalidCredentials);
+    }
     let row = sqlx::query_as::<_, (Uuid, String, bool, String)>(
         "SELECT u.id, lc.password_hash, u.is_platform_admin, u.status \
          FROM local_credential lc \
@@ -686,10 +690,14 @@ pub async fn login_local_admin(
     .await?;
 
     let Some((user_id, password_hash, is_platform_admin, status)) = row else {
+        // Keep the Argon2 cost for unknown usernames so response timing does
+        // not become a username enumeration oracle.
+        drop(hash_password(password));
         tracing::warn!(%username, "local administrator login failed");
         return Err(IdentityError::InvalidCredentials);
     };
-    if status != "active" || !is_platform_admin || !verify_password(password, &password_hash) {
+    let password_ok = verify_password(password, &password_hash);
+    if status != "active" || !is_platform_admin || !password_ok {
         tracing::warn!(%username, "local administrator login failed");
         return Err(IdentityError::InvalidCredentials);
     }

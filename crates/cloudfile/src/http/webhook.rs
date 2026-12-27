@@ -137,6 +137,7 @@ pub async fn create_webhook(
             events: request.events,
             secret: request.secret,
         },
+        state.webhook_allow_private_networks(),
     )
     .await?;
     Ok((

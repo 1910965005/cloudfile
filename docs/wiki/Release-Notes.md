@@ -4,6 +4,18 @@
 
 > **全量 CI 状态**：提交 `8757d06` 已通过 GitHub Actions 全量测试（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）：`Rust workspace + integration`（fmt/clippy/全量单元与 SQLx 集成测试含 cloudfile-cli 测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移检查/Vitest/Web 构建/生产 Compose 模板校验）全部步骤成功。
 
+## 0.8 全方位安全测试与首批加固（2026-12-27）
+
+- **新增安全回归套件**：`crates/cloudfile/tests/security_api.rs` 6 个 SQLx 集成测试，覆盖认证/CSRF/会话隔离/Token scope 与生命周期、代理限流键防伪造、跨租户与跨用户对象级 404、公开分享密码与归档穿越/文件名/Content-Type 注入、Webhook SSRF、审计 CSV 公式注入；新增 WebDAV 编码路径穿越单元测试与 Web PWA 缓存边界静态断言（3 项）。完整矩阵见 [全方位安全测试与加固](../security-testing.md) 与 Wiki [安全测试与基线](Security-Testing.md)。
+- **修复发现**：
+  - Webhook SSRF：仅允许 http/https、拒绝 URL 凭据与回环/私网/CGNAT/链路本地/保留地址/内网主机名；创建与投递双重校验，历史记录投递被阻断标记 `dead`；新增默认 `false` 的 `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS`，测试/本地可通过 `AppState`/`WorkerConfig` 显式开启。
+  - 限流客户端键：仅受信代理对端（回环/私网）信任转发头，优先 `X-Real-IP`、否则最右 `X-Forwarded-For`；公网直连忽略伪造头。
+  - 审计 CSV：公式起始字符前置 `'`。
+  - 文件名/归档：名称拒绝反斜杠 `\`，公开分享归档对历史数据清洗反斜杠为 `_`。
+  - 上传 `contentType`：仅 1–255 个可打印 ASCII，拒绝 CR/LF/控制字符。
+  - 本地管理员登录：未知用户执行等价 Argon2、始终校验哈希、限制用户名/密码长度并统一 `invalid_credentials`。
+- **本地验证（2026-12-27）**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`security_api` 6 passed、`auth_api` 4 passed、`m10_features` 2 passed（Webhook 测试显式允许本地回环接收器）；`cloudfile-dav` 5 passed（含 1 个新增路径穿越单元测试 + 2 个 WebDAV 集成测试）；Web `pnpm typecheck`、`pnpm test`（56 passed，含 3 个 PWA 安全断言）、`pnpm build` 通过；OpenAPI 契约 diff 无漂移。GitHub Actions 全量 CI 结果待推送后补充。残余风险（Webhook DNS 重绑定 TOCTOU、单实例限流、无 MFA/账号锁定、无外部 DAST/渗透测试）见安全测试文档第 4 节。
+
 ## 0.7 v0.4 首批：Web 批量操作、PWA、活跃会话、审计导出与搜索索引（方向 A/B/D1/D2/E1，开发中）
 
 - **A Web 协作体验（首轮）**：文件列表/网格支持多选，批量移动（同空间，复用单条移动 API）与批量移入回收站；新增批量操作栏与确认对话框，切换目录清空选择。虚拟滚动、IndexedDB 续传、管理后台增强等留待后续迭代。

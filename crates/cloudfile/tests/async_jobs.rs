@@ -121,6 +121,7 @@ async fn worker(pool: &PgPool, storage: &S3Storage, queues: &[&str]) -> Worker {
             retry_base_delay: std::time::Duration::from_millis(1),
             retry_max_delay: std::time::Duration::from_millis(10),
             sweep_batch: 100,
+            webhook_allow_private_networks: false,
         },
     )
 }

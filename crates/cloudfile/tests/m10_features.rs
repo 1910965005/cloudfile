@@ -154,6 +154,7 @@ fn worker(pool: &PgPool, storage: &S3Storage, queues: &[&str]) -> Worker {
             retry_base_delay: std::time::Duration::from_millis(1),
             retry_max_delay: std::time::Duration::from_millis(5),
             sweep_batch: 100,
+            webhook_allow_private_networks: true,
         },
     )
 }
@@ -541,7 +542,10 @@ async fn search_activity_and_webhook_delivery(pool: PgPool) {
         b"secret",
     )
     .await;
-    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone())
+            .with_webhook_allow_private_networks(true),
+    );
 
     // Resolve a nested folder path for location quick jump.
     let response = send(

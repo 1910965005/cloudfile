@@ -29,6 +29,7 @@
 | [管理员手册](Admin-Guide.md) | 平台管理员 | 运维总览、配额管理、应急模式、API Token、Webhook、共享与审计 |
 | [部署指南](Deployment-Guide.md) | 运维/部署人员 | 生产 Compose 组、GHCR 镜像、HTTP/Caddy HTTPS overlay、初始化脚本、TLS 反代、直传模式、升级回滚 |
 | [运维 Runbook](Operations-Runbook.md) | 运维/值班 | 健康检查、指标告警、日志与请求 ID、队列/Worker/回收站/预览/分享故障处理与备份恢复 |
+| [安全测试与基线](Security-Testing.md) | 管理员/运维/开发者 | 安全回归套件、已修复的安全问题、生产安全要求与残余风险 |
 | [开发指南](Development-Guide.md) | 开发者 | 代码结构、容器内开发、迁移、测试门禁、契约生成、扩展方式 |
 | [API 指南](API-Guide.md) | 集成开发者 | 认证、错误格式、接口分组、curl 示例、异步任务、公开分享与同步 |
 | [故障排查与 FAQ](Troubleshooting-FAQ.md) | 所有人 | 常见问题、日志定位、环境重置、已知限制 |
@@ -37,6 +38,7 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
+| [全方位安全测试与加固](../security-testing.md) | 安全/运维/评审 | 威胁模型、OWASP 类安全测试矩阵、本轮发现修复与残余风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | 领域详细设计 |
 | [成本与价格文档](../pricing-and-cost.md) | 负责人/财务/运维 | 部署成本模型、档位预算示例、可选商业化定价 |

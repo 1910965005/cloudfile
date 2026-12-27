@@ -217,10 +217,10 @@ pub(crate) fn validate_name(value: &str) -> Result<String, MetadataError> {
     }
     if value
         .chars()
-        .any(|ch| ch == '/' || ch == '\0' || ch.is_control())
+        .any(|ch| ch == '/' || ch == '\\' || ch == '\0' || ch.is_control())
     {
         return Err(MetadataError::Validation(
-            "name must not contain '/', NUL or control characters".to_owned(),
+            "name must not contain '/', '\\\\', NUL or control characters".to_owned(),
         ));
     }
     Ok(value.to_owned())

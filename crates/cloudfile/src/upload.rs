@@ -293,9 +293,12 @@ fn validate_content_type(value: Option<&str>) -> Result<Option<String>, UploadEr
         return Ok(None);
     };
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > 255 {
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 255
+        || !trimmed.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+    {
         return Err(UploadError::Validation(
-            "content type must be 1-255 characters".to_owned(),
+            "content type must be 1-255 printable ASCII characters".to_owned(),
         ));
     }
     Ok(Some(trimmed.to_owned()))

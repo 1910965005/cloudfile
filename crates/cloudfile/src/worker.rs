@@ -34,6 +34,7 @@ pub struct WorkerConfig {
     pub retry_base_delay: Duration,
     pub retry_max_delay: Duration,
     pub sweep_batch: i64,
+    pub webhook_allow_private_networks: bool,
 }
 
 impl Default for WorkerConfig {
@@ -45,6 +46,7 @@ impl Default for WorkerConfig {
             retry_base_delay: Duration::from_secs(5),
             retry_max_delay: Duration::from_secs(300),
             sweep_batch: 100,
+            webhook_allow_private_networks: webhook::allow_private_networks_from_env(),
         }
     }
 }
@@ -275,7 +277,14 @@ impl Worker {
         else {
             return Ok(TaskOutcome::Idle);
         };
-        match execute_task(&self.pool, &self.storage, &task).await {
+        match execute_task(
+            &self.pool,
+            &self.storage,
+            &task,
+            self.config.webhook_allow_private_networks,
+        )
+        .await
+        {
             Ok(()) => {
                 let completed = self.queue.complete(task.id, &self.config.worker_id).await?;
                 if !completed {
@@ -460,7 +469,12 @@ struct WebhookDeliveryPayload {
     delivery_id: Uuid,
 }
 
-async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result<(), String> {
+async fn execute_task(
+    pool: &PgPool,
+    storage: &S3Storage,
+    task: &Task,
+    webhook_allow_private_networks: bool,
+) -> Result<(), String> {
     match task.kind.as_str() {
         "upload.cleanup" | "file.cleanup" => {
             let payload: CleanupPayload = serde_json::from_value(task.payload.clone())
@@ -496,7 +510,7 @@ async fn execute_task(pool: &PgPool, storage: &S3Storage, task: &Task) -> Result
         "webhook.deliver" => {
             let payload: WebhookDeliveryPayload = serde_json::from_value(task.payload.clone())
                 .map_err(|error| format!("invalid webhook payload: {error}"))?;
-            webhook::deliver(pool, payload.delivery_id)
+            webhook::deliver(pool, payload.delivery_id, webhook_allow_private_networks)
                 .await
                 .map_err(|error| error.to_string())
         }
