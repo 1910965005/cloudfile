@@ -930,4 +930,4 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **组织、多组织与租户管理员**：新增组织领域实体（底层沿用 `tenant_id` 隔离边界并迁移到跨组织 `user_identity`/`organization_member` 模型）、`organization_admin` 角色、多组织切换与管理后台（用户/团队/空间/成员/角色/OIDC 映射）。
 - **OIDC 角色 RBAC**：claim 名称可配置（默认 `roles`），使用精确角色映射而非用户组；映射规则存数据库并通过平台管理员 API/UI 管理，env 仅首次初始化；登录时按 IdP 角色同步并回收，本地手工授予在下次登录被覆盖；允许自动授予平台管理员但必须显式配置、租户内生效并写审计。
 
-API 增量草案见 [API 契约](api-contract.md) 第 11 节；部署/环境变量见 [部署指南](deployment.md) 第 8 节。
+API 增量草案见 [API 契约](api-contract.md) 第 12 节；部署/环境变量见 [部署指南](deployment.md) 第 8 节。

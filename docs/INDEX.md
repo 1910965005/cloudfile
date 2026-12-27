@@ -52,7 +52,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`（fmt、clippy、全量 SQLx 集成测试、RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI 漂移、TypeScript schema 漂移、Vitest、生产构建）。
-- 最近一次全量 CI：提交 `658e7a2` **成功**（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)），覆盖 Rust 全量单元/集成（含新增 `security_api` 安全回归套件）、cloudfile-dav、OpenAPI/TS schema 漂移、Web PWA 安全断言、生产构建与生产 Compose 模板校验。详情见 [发布说明](wiki/Release-Notes.md) 与 [全方位安全测试与加固](security-testing.md)。
+- 最近一次全量 CI：提交 `af98ac3` **成功**（[run 52063884771](https://github.com/1910965005/cloudfile/actions/runs/52063884771)），覆盖 Rust 全量单元/集成（含安全回归套件）、cloudfile-dav、OpenAPI/TS schema 漂移、Web PWA 安全断言、生产构建与生产 Compose 模板校验。`v0.4.0` 已发布并验证 GitHub Release/GHCR；发布后 Compose 冒烟脚本已落地。详情见 [发布说明](wiki/Release-Notes.md) 与 [v0.5.0 规划](v0.5.0-planning.md)。
 - 当前环境未接入自动化 Playwright E2E（按决定暂缓）；质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest 与容器冒烟承担。
 
 ## 5. 文档维护要求

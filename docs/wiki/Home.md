@@ -7,8 +7,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `v0.4.0` 已发布（Web 批量操作、PWA、活跃会话、审计导出、trigram 搜索索引、安全回归加固）；`v0.5.0` 规划中：Redis 共享限流/SSE、Compose 发布冒烟、TOTP、OIDC 角色 RBAC、组织/租户管理员与 Passkey（后期） |
-| 最近全量 CI | **成功**（GitHub Actions [run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)，提交 `658e7a2`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过，含新增全方位安全回归套件） |
+| 当前基线 | `v0.4.0` 已发布（Web 批量操作、PWA、活跃会话、审计导出、trigram 搜索索引、安全回归加固）；`v0.5.0` 文档设计完成：Redis 共享限流/SSE、Compose 发布冒烟、TOTP、OIDC 角色 RBAC、组织/租户管理员与 Passkey（后期）；发布后 Compose 冒烟脚本已先行落地 |
+| 最近全量 CI | **成功**（GitHub Actions [run 52063884771](https://github.com/1910965005/cloudfile/actions/runs/52063884771)，提交 `af98ac3`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过；`v0.4.0` 已发布并通过发布后 Compose 冒烟验证） |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)（协作体验与安全基线，含 CLI-9 精简输出/`--detail`/`upload --to`）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |

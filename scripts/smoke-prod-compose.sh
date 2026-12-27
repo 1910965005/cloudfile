@@ -140,7 +140,7 @@ curl "${curl_opts[@]}" -D "$headers_file" -o /dev/null "$base_url/"
 grep -qi '^x-content-type-options: nosniff' "$headers_file"
 grep -qi '^x-frame-options: DENY' "$headers_file"
 
-status="$(curl "${curl_opts[@]}" -o /dev/null -w '%{http_code}' "$base_url/metrics" || true)"
+status="$(curl "${curl_opts[@]}" -o /dev/null -w '%{http_code}' "$base_url/metrics" 2>/dev/null || true)"
 if [ "$status" != "404" ]; then
   echo "expected /metrics to return 404 through the web edge, got $status" >&2
   exit 1

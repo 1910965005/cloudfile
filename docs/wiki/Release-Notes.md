@@ -2,18 +2,20 @@
 
 当前稳定版本：`0.4.0`（文档架构基线 v0.9）；`v0.5.0` 规划中。本页记录里程碑标签、主要交付、数据库迁移、破坏性/行为变更与验证状态；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现并冻结在 v0.9 文档基线，后续计划见 [项目详细规划](../project-planning.md)。
 
-> **全量 CI 状态**：提交 `658e7a2` 已通过 GitHub Actions 全量测试（[run 52044337992](https://github.com/1910965005/cloudfile/actions/runs/52044337992)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 全部步骤成功。
+> **全量 CI 状态**：提交 `af98ac3` 已通过 GitHub Actions 全量测试（[run 52063884771](https://github.com/1910965005/cloudfile/actions/runs/52063884771)）：`Rust workspace + integration` 与 `OpenAPI contract + Web` 全部步骤成功。
 
 ## 0.9 v0.4.0 发布：协作体验、安全基线与 PWA（2026-12-27）
 
 - **版本**：统一版本 `v0.4.0`；包含 Web 批量操作、PWA、活跃会话管理、审计 JSON/CSV 导出、`pg_trgm` 名称搜索索引（迁移 `0015_search_trgm.sql`）以及全方位安全回归套件与 6 项安全加固。
 - **兼容性**：无新增破坏性 CLI/API 行为；`v0.3.0` 的 CLI 精简输出、`--detail`、`upload --to` 语法保持不变；安全加固收紧 Webhook 私网访问（`CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS` 默认 `false`）、文件名反斜杠与 `contentType` 可打印 ASCII 限制。
-- **发布验证**：Release workflow 与 GHCR/GitHub Release 验证结果在发布后记录（见本页顶部发布记录）。
+- **发布验证**：Release workflow 成功（[run 52062359293](https://github.com/1910965005/cloudfile/actions/runs/52062359293)）；[GitHub Release v0.4.0](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0) 包含 Linux/Windows/Android CLI 归档与 `SHA256SUMS`；GHCR `cloudfile`/`cloudfile-web` 的 `v0.4.0` 与 `latest` 匿名 manifest 均返回 200（`linux/amd64`）。
+- **发布后 Compose 冒烟**：新增 `scripts/smoke-prod-compose.sh` 与 Release workflow `compose-smoke` job（后续 tag 在 Release 创建后自动执行单实例 HTTP 与 HTTPS/Caddy 栈冒烟）；已用 `v0.4.0` GHCR 镜像在本地验证 HTTP/HTTPS 两种模式均通过（`/readyz`、系统信息、本地登录、会话、Web 首页/manifest、安全头、`/metrics` 404）。
 
 ## 0.10 v0.5.0 规划基线（2026-12-27，文档先行）
 
 - 在 `v0.4.0` 发布后启动 `v0.5.0`：多实例与可选 Redis 共享限流/SSE、可观测性方案 A（可选 OTel OTLP + Dashboard/告警，不做异步 traceparent 串联）、Nginx `limit_req`/`limit_conn`/`limit_rate`（默认关闭，统一 429 JSON + `Retry-After`）、Compose-only 与发布后 HTTP/HTTPS 冒烟、TOTP 2FA（全量可选 + 本租户管理员重置 + 服务器 break-glass）、组织实体/多组织切换/租户管理员与管理后台、OIDC 角色 RBAC（role 映射而非 group，精确匹配，登录同步覆盖本地手工授予，可自动平台管理员），Passkey 放 `v0.5.0` 后期。
-- 详细设计见 [v0.5.0 规划与设计](../v0.5.0-planning.md) 与 [Wiki](v0.5.0-Plan.md)；接口增量见 [API 契约](../api-contract.md) 第 11 节；架构摘要见 [架构设计](../architecture.md) 第 30 节。
+- 首个实现落地：`scripts/smoke-prod-compose.sh` + Release workflow `compose-smoke` job（单实例 HTTP/HTTPS，本地已用 `v0.4.0` 镜像验证）；其余 M17-M24 按规划推进。
+- 详细设计见 [v0.5.0 规划与设计](../v0.5.0-planning.md) 与 [Wiki](v0.5.0-Plan.md)；接口增量见 [API 契约](../api-contract.md) 第 12 节；架构摘要见 [架构设计](../architecture.md) 第 30 节。
 
 ## 0.8 全方位安全测试与首批加固（2026-12-27）
 
