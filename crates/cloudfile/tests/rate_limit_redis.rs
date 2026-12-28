@@ -239,10 +239,7 @@ async fn shared_redis_limit_ignores_spoofed_forwarded_headers() {
         .body(Body::empty())
         .expect("valid request");
     request.extensions_mut().insert(ConnectInfo(public_peer));
-    let response = app
-        .oneshot(request)
-        .await
-        .expect("request succeeds");
+    let response = app.oneshot(request).await.expect("request succeeds");
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
