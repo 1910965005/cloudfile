@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    config::WebConfig,
     http::{
         error::ApiError,
         session::{
@@ -231,8 +232,8 @@ fn cookie_max_age(expires_at: DateTime<Utc>) -> i64 {
 
 pub const MFA_COOKIE: &str = "cloudfile_mfa";
 
-fn mfa_cookie(token: &str, max_age_seconds: i64) -> String {
-    let secure = if crate::http::session::secure_cookies() {
+fn mfa_cookie(token: &str, max_age_seconds: i64, web: &WebConfig) -> String {
+    let secure = if crate::http::session::secure_cookies(web) {
         "; Secure"
     } else {
         ""
@@ -242,8 +243,8 @@ fn mfa_cookie(token: &str, max_age_seconds: i64) -> String {
     )
 }
 
-fn clear_mfa_cookie() -> String {
-    let secure = if crate::http::session::secure_cookies() {
+fn clear_mfa_cookie(web: &WebConfig) -> String {
+    let secure = if crate::http::session::secure_cookies(web) {
         "; Secure"
     } else {
         ""
@@ -367,9 +368,11 @@ pub async fn local_admin_login(
     Json(request): Json<LocalLoginRequest>,
 ) -> Result<Response, ApiError> {
     let db = database(&state)?;
+    let web = state.config().web.clone();
+    let totp_settings = state.config().auth.totp.clone();
     let user =
         identity::verify_local_admin_credentials(db, &request.username, &request.password).await?;
-    if totp::is_enabled(db, user.id).await? {
+    if totp::is_enabled(db, user.id, &totp_settings).await? {
         let (challenge, expires_at) =
             totp::create_challenge(db, user.id, user.tenant_id, "local_admin").await?;
         let mut response = Json(MfaRequiredResponse {
@@ -381,16 +384,24 @@ pub async fn local_admin_login(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
         );
-        return attach_cookie(response, mfa_cookie(&challenge, cookie_max_age(expires_at)));
+        return attach_cookie(
+            response,
+            mfa_cookie(&challenge, cookie_max_age(expires_at), &web),
+        );
     }
-    let issued = identity::create_local_admin_session(db, user.id, session_ttl()).await?;
+    let issued =
+        identity::create_local_admin_session(db, user.id, session_ttl(&web)).await?;
     let context = identity::authenticate_session(db, &issued.token)
         .await?
         .ok_or_else(|| ApiError::internal("session could not be loaded"))?;
     let response = Json(AuthMeResponse::from_context(&context)).into_response();
     attach_cookie(
         response,
-        session_cookie(&issued.token, cookie_max_age(issued.session.expires_at)),
+        session_cookie(
+            &issued.token,
+            cookie_max_age(issued.session.expires_at),
+            &web,
+        ),
     )
 }
 
@@ -410,7 +421,7 @@ pub async fn logout(
         identity::revoke_session(db, &token).await?;
     }
     let response = StatusCode::NO_CONTENT.into_response();
-    attach_cookie(response, clear_session_cookie())
+    attach_cookie(response, clear_session_cookie(&state.config().web))
 }
 
 /// Return the currently authenticated user and authentication method.
@@ -499,7 +510,8 @@ pub async fn revoke_session(
     }
     if context.session_id == Some(session_id) {
         let mut response = StatusCode::NO_CONTENT.into_response();
-        let cookie = HeaderValue::from_str(&clear_session_cookie())
+        let web = state.config().web.clone();
+        let cookie = HeaderValue::from_str(&clear_session_cookie(&web))
             .map_err(|_| ApiError::internal("failed to build session cookie"))?;
         response.headers_mut().insert(header::SET_COOKIE, cookie);
         Ok(response)
@@ -612,14 +624,14 @@ pub async fn oidc_callback(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::bad_request("missing OIDC state"))?;
     let result = oidc.finish_login(db, &slug, &code, &state_value).await?;
-    if totp::is_enabled(db, result.user.id).await? {
+    let web = state.config().web.clone();
+    let totp_settings = state.config().auth.totp.clone();
+    if totp::is_enabled(db, result.user.id, &totp_settings).await? {
         // Do not keep a full session before the second factor is verified.
         identity::revoke_session(db, &result.session.token).await?;
         let (challenge, expires_at) =
             totp::create_challenge(db, result.user.id, result.user.tenant_id, "oidc").await?;
-        let web_base = std::env::var("CLOUDFILE_WEB_BASE_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:5173".to_owned());
-        let location = HeaderValue::from_str(&format!("{}/mfa", web_base.trim_end_matches('/')))
+        let location = HeaderValue::from_str(&format!("{}/mfa", web.web_base_url))
             .map_err(|_| ApiError::internal("invalid post-login redirect URL"))?;
         let mut response = StatusCode::SEE_OTHER.into_response();
         response.headers_mut().insert(header::LOCATION, location);
@@ -627,7 +639,10 @@ pub async fn oidc_callback(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
         );
-        return attach_cookie(response, mfa_cookie(&challenge, cookie_max_age(expires_at)));
+        return attach_cookie(
+            response,
+            mfa_cookie(&challenge, cookie_max_age(expires_at), &web),
+        );
     }
     let body = AuthMeResponse {
         user: UserDto::from(&result.user),
@@ -646,6 +661,7 @@ pub async fn oidc_callback(
         session_cookie(
             &result.session.token,
             cookie_max_age(result.session.session.expires_at),
+            &web,
         ),
     )
 }
@@ -821,7 +837,8 @@ pub async fn get_totp_status(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_browser_session(&context)?;
-    let status = totp::status(db, context.user.id).await?;
+    let totp_settings = state.config().auth.totp.clone();
+    let status = totp::status(db, context.user.id, &totp_settings).await?;
     Ok(Json(TotpStatusResponse {
         enabled: status.enabled,
         enabled_at: status.enabled_at,
@@ -837,6 +854,7 @@ pub async fn setup_totp(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_browser_session(&context)?;
+    let totp_settings = state.config().auth.totp.clone();
     let (secret, otpauth_uri, expires_at) = totp::setup(
         db,
         context.user.id,
@@ -846,6 +864,7 @@ pub async fn setup_totp(
             .email
             .as_deref()
             .unwrap_or(&context.user.display_name),
+        &totp_settings,
     )
     .await?;
     Ok(Json(TotpSetupResponse {
@@ -864,7 +883,8 @@ pub async fn enable_totp(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_browser_session(&context)?;
-    let codes = totp::enable(db, context.user.id, &request.code).await?;
+    let totp_settings = state.config().auth.totp.clone();
+    let codes = totp::enable(db, context.user.id, &request.code, &totp_settings).await?;
     Ok(Json(TotpEnableResponse {
         enabled: true,
         recovery_codes: codes,
@@ -880,7 +900,8 @@ pub async fn disable_totp(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_browser_session(&context)?;
-    totp::disable(db, context.user.id, &request.code).await?;
+    let totp_settings = state.config().auth.totp.clone();
+    totp::disable(db, context.user.id, &request.code, &totp_settings).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -902,7 +923,10 @@ pub async fn verify_mfa(
     if code.is_empty() {
         return Err(ApiError::bad_request("code is required"));
     }
-    let (user_id, _tenant_id, method) = match totp::complete_challenge(db, &token, code).await {
+    let web = state.config().web.clone();
+    let totp_settings = state.config().auth.totp.clone();
+    let (user_id, _tenant_id, method) =
+        match totp::complete_challenge(db, &token, code, &totp_settings).await {
         Ok(value) => value,
         Err(error) => {
             if matches!(error, totp::TotpError::InvalidCode) {
@@ -915,7 +939,7 @@ pub async fn verify_mfa(
     if recovery_used {
         state.metrics().record_totp_recovery_used();
     }
-    let ttl = session_ttl();
+    let ttl = session_ttl(&web);
     let issued = match method.as_str() {
         "local_admin" => identity::create_local_admin_session(db, user_id, ttl).await?,
         _ => identity::create_oidc_session(db, user_id, ttl).await?,
@@ -930,10 +954,14 @@ pub async fn verify_mfa(
     );
     let response = attach_cookie(
         response,
-        session_cookie(&issued.token, cookie_max_age(issued.session.expires_at)),
+        session_cookie(
+            &issued.token,
+            cookie_max_age(issued.session.expires_at),
+            &web,
+        ),
     )?;
     let mut response = response;
-    let cookie = HeaderValue::from_str(&clear_mfa_cookie())
+    let cookie = HeaderValue::from_str(&clear_mfa_cookie(&web))
         .map_err(|_| ApiError::internal("failed to clear MFA cookie"))?;
     response.headers_mut().append(header::SET_COOKIE, cookie);
     Ok(response)

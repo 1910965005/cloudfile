@@ -162,7 +162,14 @@ pub async fn restore_file_version(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let (file, _) = version::restore_version(db, context.user.id, file_id, version_id).await?;
+    let (file, _) = version::restore_version(
+        db,
+        context.user.id,
+        file_id,
+        version_id,
+        state.config().upload.default_space_quota_bytes,
+    )
+    .await?;
     Ok(Json(FileDto::from(file)))
 }
 
@@ -190,7 +197,14 @@ pub async fn delete_file_version(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    version::delete_version(db, context.user.id, file_id, version_id).await?;
+    version::delete_version(
+        db,
+        context.user.id,
+        file_id,
+        version_id,
+        state.config().upload.default_space_quota_bytes,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -286,6 +286,7 @@ pub struct TotpSettings {
 #[derive(Debug, Clone)]
 pub struct OidcSettings {
     pub issuer: Option<String>,
+    pub web_base_url: String,
     pub internal_base: Option<String>,
     pub client_id: Option<String>,
     pub client_secret: Option<SecretString>,
@@ -404,7 +405,57 @@ pub struct Config {
     pub warnings: Vec<ConfigWarning>,
 }
 
+impl StorageConfig {
+    /// Convert validated storage settings into the low-level S3 adapter config.
+    pub fn to_s3_config(&self) -> cloudfile_storage::S3Config {
+        cloudfile_storage::S3Config {
+            endpoint: self.endpoint.clone(),
+            public_endpoint: self.public_endpoint.clone(),
+            region: self.region.clone(),
+            bucket: self.bucket.clone(),
+            access_key_id: self.access_key_id.clone(),
+            secret_access_key: self.secret_access_key.as_str().to_owned(),
+            force_path_style: self.force_path_style,
+            checksum_algorithm: self
+                .checksum_algorithm
+                .parse()
+                .unwrap_or(cloudfile_storage::ChecksumAlgorithm::Crc64Nvme),
+        }
+    }
+}
+
 impl Config {
+    /// Deterministic test configuration. Runtime entrypoints never use this;
+    /// integration tests use it to construct state without mutating process
+    /// environment variables.
+    pub fn test_default(role: ServiceRole) -> Self {
+        let source = ConfigSource::new()
+            .set(
+                "CLOUDFILE_DATABASE_URL",
+                "postgres://cloudfile:cloudfile@127.0.0.1:5432/cloudfile",
+            )
+            .set("CLOUDFILE_S3_ENDPOINT", "http://127.0.0.1:9000")
+            .set("CLOUDFILE_S3_ACCESS_KEY_ID", "cloudfile-dev")
+            .set(
+                "CLOUDFILE_S3_SECRET_ACCESS_KEY",
+                "cloudfile-dev-secret-0123456789",
+            )
+            .set("CLOUDFILE_TOTP_ENABLED", "true")
+            .set(
+                "CLOUDFILE_TOTP_ENCRYPTION_KEY",
+                "Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=",
+            )
+            .set("CLOUDFILE_WEB_BASE_URL", "http://127.0.0.1:5173")
+            .set("CLOUDFILE_COOKIE_SECURE", "false")
+            .set("CLOUDFILE_LOG_FORMAT", "text")
+            .set("CLOUDFILE_BIND_ADDR", "127.0.0.1:8080")
+            .set("CLOUDFILE_DAV_BIND", "0.0.0.0:8081")
+            .set("CLOUDFILE_DAV_ENABLED", "false")
+            .set("CLOUDFILE_MULTI_INSTANCE", "false")
+            .set("CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS", "false");
+        Self::from_source(role, &source).expect("test configuration must be valid")
+    }
+
     pub fn from_env(role: ServiceRole) -> Result<Self, ConfigError> {
         Self::load(role, &ConfigSource::process(), false)
     }
@@ -696,6 +747,9 @@ impl Config {
 
 fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
     let issuer = r.url("CLOUDFILE_OIDC_ISSUER");
+    let web_base_url = r
+        .url("CLOUDFILE_WEB_BASE_URL")
+        .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
     let internal_base = r.url("CLOUDFILE_OIDC_INTERNAL_BASE");
     let client_id = r.string_value("CLOUDFILE_OIDC_CLIENT_ID");
     let client_secret = r
@@ -732,6 +786,7 @@ fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
         }
         return OidcSettings {
             issuer,
+            web_base_url,
             internal_base,
             client_id,
             client_secret,
@@ -762,6 +817,7 @@ fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
 
     OidcSettings {
         issuer,
+        web_base_url,
         internal_base,
         client_id,
         client_secret,

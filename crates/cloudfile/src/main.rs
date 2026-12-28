@@ -10,14 +10,14 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use cloudfile::{
-    config::{Config, ServiceRole, schema_entries},
+    config::{Config, LogFormat, ServiceRole, schema_entries},
     db, identity,
     oidc::{OidcConfig, OidcService, configure_provider},
     openapi, router,
     state::AppState,
-    worker::{Worker, WorkerConfig},
+    worker::{Worker, WorkerConfig, WorkerDomainConfig},
 };
-use cloudfile_storage::{S3Config, S3Storage};
+use cloudfile_storage::S3Storage;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -136,9 +136,9 @@ struct CliPassthroughArgs {
 
 #[derive(Debug, Args)]
 struct ApiArgs {
-    /// Address to bind the HTTP server to.
-    #[arg(long, env = "CLOUDFILE_BIND_ADDR", default_value = "127.0.0.1:8080")]
-    bind: SocketAddr,
+    /// Address to bind the HTTP server to (overrides CLOUDFILE_BIND_ADDR).
+    #[arg(long)]
+    bind: Option<SocketAddr>,
 }
 
 #[derive(Debug, Args)]
@@ -150,24 +150,24 @@ struct OpenapiArgs {
 
 #[derive(Debug, Args)]
 struct WorkerArgs {
-    /// Stable worker identifier shown on task leases.
-    #[arg(long, env = "CLOUDFILE_WORKER_ID")]
+    /// Stable worker identifier shown on task leases (overrides CLOUDFILE_WORKER_ID).
+    #[arg(long)]
     worker_id: Option<String>,
-    /// Comma-separated task queues to consume.
-    #[arg(long, env = "CLOUDFILE_WORKER_QUEUES", default_value = "cleanup")]
-    queues: String,
+    /// Comma-separated task queues to consume (overrides CLOUDFILE_WORKER_QUEUES).
+    #[arg(long)]
+    queues: Option<String>,
     /// Poll interval when no task is available.
-    #[arg(long, env = "CLOUDFILE_WORKER_POLL_MS", default_value_t = 1000)]
-    poll_ms: u64,
+    #[arg(long)]
+    poll_ms: Option<u64>,
     /// Interval between expired-upload and quota reconciliation sweeps.
-    #[arg(long, env = "CLOUDFILE_WORKER_SWEEP_MS", default_value_t = 60_000)]
-    sweep_ms: u64,
-    #[arg(long, env = "CLOUDFILE_WORKER_LEASE_SECONDS", default_value_t = 60)]
-    lease_seconds: u64,
-    #[arg(long, env = "CLOUDFILE_WORKER_RETRY_BASE_MS", default_value_t = 5000)]
-    retry_base_ms: u64,
-    #[arg(long, env = "CLOUDFILE_WORKER_RETRY_MAX_MS", default_value_t = 300_000)]
-    retry_max_ms: u64,
+    #[arg(long)]
+    sweep_ms: Option<u64>,
+    #[arg(long)]
+    lease_seconds: Option<u64>,
+    #[arg(long)]
+    retry_base_ms: Option<u64>,
+    #[arg(long)]
+    retry_max_ms: Option<u64>,
     /// Run one sweep and drain available tasks, then exit.
     #[arg(long)]
     once: bool,
@@ -319,27 +319,24 @@ fn run_external_cli(args: &[String]) -> Result<i32, Box<dyn std::error::Error>> 
 }
 
 async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
-    init_tracing();
-    cloudfile::rate_limit::validate_startup_config()
+    let runtime_config = Config::from_env(ServiceRole::Api)?;
+    init_tracing(runtime_config.server.log_format);
+    cloudfile::rate_limit::validate_startup(&runtime_config.rate_limit)
         .await
         .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
-    let pool = db::connect_from_env().await?;
+    let pool = db::connect(runtime_config.database.url.as_str()).await?;
     db::migrate(&pool).await?;
-    cloudfile::totp::validate_startup(&pool)
+    cloudfile::totp::validate_startup(&pool, &runtime_config.auth.totp)
         .await
         .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
-    if let (Ok(username), Ok(password)) = (
-        std::env::var("CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME"),
-        std::env::var("CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD"),
-    ) && !username.trim().is_empty()
-        && !password.is_empty()
-    {
-        let tenant_slug = std::env::var("CLOUDFILE_BOOTSTRAP_TENANT_SLUG")
-            .unwrap_or_else(|_| "default".to_owned());
-        let tenant_name = std::env::var("CLOUDFILE_BOOTSTRAP_TENANT_NAME")
-            .unwrap_or_else(|_| "Default tenant".to_owned());
+    if let (Some(username), Some(password)) = (
+        runtime_config.auth.bootstrap.admin_username.as_deref(),
+        runtime_config.auth.bootstrap.admin_password.as_ref(),
+    ) {
+        let tenant_slug = runtime_config.auth.bootstrap.tenant_slug.as_str();
+        let tenant_name = runtime_config.auth.bootstrap.tenant_name.as_str();
         let admin = identity::bootstrap_local_admin(
             &pool,
             tenant_slug.trim(),
@@ -351,7 +348,7 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
         tracing::info!(user_id = %admin.id, "local administrator is ready");
     }
 
-    let oidc = match OidcConfig::from_env()? {
+    let oidc = match OidcConfig::from_settings(&runtime_config.auth.oidc) {
         Some(config) => {
             let provider = configure_provider(&pool, &config).await?;
             tracing::info!(
@@ -364,11 +361,12 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
         None => None,
     };
 
-    let storage = S3Storage::new(S3Config::from_env()?);
+    let storage = S3Storage::new(runtime_config.storage.to_s3_config());
     storage.ensure_bucket().await?;
-
-    let state = AppState::with_dependencies(pool, storage).with_oidc(oidc);
-    let listener = tokio::net::TcpListener::bind(args.bind).await?;
+    let configured_bind: SocketAddr = runtime_config.server.bind.parse()?;
+    let bind = args.bind.unwrap_or(configured_bind);
+    let state = AppState::from_config(runtime_config, pool, storage).with_oidc(oidc);
+    let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(
         address = %listener.local_addr()?,
         instance_id = %state.instance_id(),
@@ -386,14 +384,16 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> {
-    init_tracing();
-    let pool = db::connect_from_env().await?;
+    let runtime_config = Config::from_env(ServiceRole::Worker)?;
+    init_tracing(runtime_config.server.log_format);
+    let pool = db::connect(runtime_config.database.url.as_str()).await?;
     db::migrate(&pool).await?;
-    let storage = S3Storage::new(S3Config::from_env()?);
+    let storage = S3Storage::new(runtime_config.storage.to_s3_config());
     storage.ensure_bucket().await?;
 
-    let queues: Vec<String> = args
-        .queues
+    let process = &runtime_config.worker;
+    let queues_raw = args.queues.unwrap_or_else(|| process.queues.clone());
+    let queues: Vec<String> = queues_raw
         .split(',')
         .map(str::trim)
         .filter(|queue| !queue.is_empty())
@@ -406,23 +406,30 @@ async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> 
     };
     let worker_id = args
         .worker_id
+        .or_else(|| process.worker_id.clone())
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| format!("worker-{}", Uuid::now_v7()));
+    let poll_ms = args.poll_ms.unwrap_or(process.poll_ms);
+    let sweep_ms = args.sweep_ms.unwrap_or(process.sweep_ms);
+    let lease_seconds = args.lease_seconds.unwrap_or(process.lease_seconds);
+    let retry_base_ms = args.retry_base_ms.unwrap_or(process.retry_base_ms);
+    let retry_max_ms = args.retry_max_ms.unwrap_or(process.retry_max_ms);
     let config = WorkerConfig {
         worker_id,
         queues,
-        lease: Duration::from_secs(args.lease_seconds.max(1)),
-        retry_base_delay: Duration::from_millis(args.retry_base_ms),
-        retry_max_delay: Duration::from_millis(args.retry_max_ms.max(args.retry_base_ms)),
+        lease: Duration::from_secs(lease_seconds.max(1)),
+        retry_base_delay: Duration::from_millis(retry_base_ms),
+        retry_max_delay: Duration::from_millis(retry_max_ms.max(retry_base_ms)),
         sweep_batch: 100,
-        webhook_allow_private_networks: cloudfile::webhook::allow_private_networks_from_env(),
+        webhook_allow_private_networks: runtime_config.webhook.allow_private_networks,
     };
     tracing::info!(
         worker_id = %config.worker_id,
         queues = ?config.queues,
         "cloudfile worker starting"
     );
-    let worker = Worker::new(pool, storage, config);
+    let domain = WorkerDomainConfig::from_config(&runtime_config);
+    let worker = Worker::new(pool, storage, config).with_domain_config(domain);
     if args.once {
         let summary = worker.sweep().await?;
         let processed = worker.run_until_idle().await?;
@@ -436,8 +443,8 @@ async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> 
     }
     worker
         .run_forever(
-            Duration::from_millis(args.poll_ms.max(10)),
-            Duration::from_millis(args.sweep_ms.max(10)),
+            Duration::from_millis(poll_ms.max(10)),
+            Duration::from_millis(sweep_ms.max(10)),
             shutdown_signal(),
         )
         .await?;
@@ -449,8 +456,9 @@ async fn run_reset_totp(
     tenant: &str,
     reason: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    init_tracing();
-    let pool = db::connect_from_env().await?;
+    let runtime_config = Config::from_env(ServiceRole::AdminResetTotp)?;
+    init_tracing(runtime_config.server.log_format);
+    let pool = db::connect(runtime_config.database.url.as_str()).await?;
     db::migrate(&pool).await?;
     let user_id = cloudfile::totp::break_glass_reset(&pool, tenant, username, reason)
         .await
@@ -461,17 +469,19 @@ async fn run_reset_totp(
 }
 
 async fn run_migrate() -> Result<(), Box<dyn std::error::Error>> {
-    init_tracing();
-    let pool = db::connect_from_env().await?;
+    let runtime_config = Config::from_env(ServiceRole::Migrate)?;
+    init_tracing(runtime_config.server.log_format);
+    let pool = db::connect(runtime_config.database.url.as_str()).await?;
     db::migrate(&pool).await?;
     Ok(())
 }
 
 async fn run_db_check(args: DbCheckArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime_config = Config::from_env(ServiceRole::DbCheck)?;
     if !args.json {
-        init_tracing();
+        init_tracing(runtime_config.server.log_format);
     }
-    let pool = db::connect_from_env().await?;
+    let pool = db::connect(runtime_config.database.url.as_str()).await?;
     let report = cloudfile::integrity::check_database(&pool).await?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -501,12 +511,10 @@ fn write_openapi(args: OpenapiArgs) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn init_tracing() {
+fn init_tracing(log_format: LogFormat) {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("cloudfile=info,tower_http=info"));
-    let json_logs = std::env::var("CLOUDFILE_LOG_FORMAT").is_ok_and(|value| value == "json");
-
-    if json_logs {
+    if matches!(log_format, LogFormat::Json) {
         tracing_subscriber::fmt()
             .json()
             .with_env_filter(filter)

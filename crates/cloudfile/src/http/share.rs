@@ -199,8 +199,13 @@ pub struct PublicManifestDto {
     pub entries: Vec<PublicManifestEntryDto>,
 }
 
-fn share_access_cookie(token: &str, access_token: &str, max_age_seconds: i64) -> String {
-    let secure = if crate::http::session::secure_cookies() {
+fn share_access_cookie(
+    token: &str,
+    access_token: &str,
+    max_age_seconds: i64,
+    secure_cookies: bool,
+) -> String {
+    let secure = if secure_cookies {
         "; Secure"
     } else {
         ""
@@ -693,9 +698,12 @@ pub async fn unlock_public_share(
     Json(request): Json<PublicUnlockRequest>,
 ) -> Result<Response, ApiError> {
     let db = database(&state)?;
-    let unlocked = share::unlock_share(db, &token, request.password.as_deref()).await?;
+    let web = state.config().web.clone();
+    let unlocked =
+        share::unlock_share(db, &token, request.password.as_deref(), web.share_access_minutes)
+            .await?;
     let max_age = (unlocked.expires_at - Utc::now()).num_seconds().max(0);
-    let cookie = share_access_cookie(&token, &unlocked.access_token, max_age);
+    let cookie = share_access_cookie(&token, &unlocked.access_token, max_age, web.cookie_secure);
     let body = PublicShareUnlockResponse {
         access_token: unlocked.access_token,
         expires_at: unlocked.expires_at,

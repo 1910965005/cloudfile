@@ -15,7 +15,7 @@ use crate::{
     spaces::{SpaceError, SpaceRole},
     sync::{self, SyncError},
     task::{self, NewTask},
-    upload::{UploadError, UploadSettings},
+    upload::UploadError,
 };
 
 #[derive(Debug)]
@@ -127,36 +127,6 @@ impl Default for VersionSettings {
             enabled: true,
             max_versions_per_file: 10,
             retention_days: 90,
-        }
-    }
-}
-
-impl VersionSettings {
-    pub fn from_env() -> Self {
-        let defaults = Self::default();
-        let enabled = std::env::var("CLOUDFILE_VERSIONING_ENABLED")
-            .ok()
-            .map(|value| {
-                !matches!(
-                    value.trim().to_ascii_lowercase().as_str(),
-                    "0" | "false" | "off" | "no"
-                )
-            })
-            .unwrap_or(defaults.enabled);
-        let max_versions_per_file = std::env::var("CLOUDFILE_VERSION_MAX_PER_FILE")
-            .ok()
-            .and_then(|value| value.trim().parse::<i64>().ok())
-            .unwrap_or(defaults.max_versions_per_file)
-            .clamp(1, 10_000);
-        let retention_days = std::env::var("CLOUDFILE_VERSION_RETENTION_DAYS")
-            .ok()
-            .and_then(|value| value.trim().parse::<i64>().ok())
-            .unwrap_or(defaults.retention_days)
-            .clamp(1, 3650);
-        Self {
-            enabled,
-            max_versions_per_file,
-            retention_days,
         }
     }
 }
@@ -390,11 +360,12 @@ async fn adjust_used_quota(
     tenant_id: Uuid,
     space_id: Uuid,
     delta: i64,
+    default_space_quota_bytes: i64,
 ) -> Result<(), VersionError> {
     if delta == 0 {
         return Ok(());
     }
-    let default_quota = UploadSettings::from_env().default_space_quota_bytes.max(1);
+    let default_quota = default_space_quota_bytes.max(1);
     sqlx::query(
         "INSERT INTO space_quota (space_id, tenant_id, quota_bytes) \
          VALUES ($1, $2, $3) ON CONFLICT (space_id) DO NOTHING",
@@ -437,11 +408,12 @@ async fn reserve_restore_quota(
     tenant_id: Uuid,
     space_id: Uuid,
     bytes: i64,
+    default_space_quota_bytes: i64,
 ) -> Result<(), VersionError> {
     if bytes <= 0 {
-        return adjust_used_quota(conn, tenant_id, space_id, 0).await;
+        return adjust_used_quota(conn, tenant_id, space_id, 0, default_space_quota_bytes).await;
     }
-    let default_quota = UploadSettings::from_env().default_space_quota_bytes.max(1);
+    let default_quota = default_space_quota_bytes.max(1);
     sqlx::query(
         "INSERT INTO space_quota (space_id, tenant_id, quota_bytes) \
          VALUES ($1, $2, $3) ON CONFLICT (space_id) DO NOTHING",
@@ -466,7 +438,7 @@ async fn reserve_restore_quota(
             (i128::from(quota) - i128::from(used) - i128::from(reserved)).max(0)
         )));
     }
-    adjust_used_quota(conn, tenant_id, space_id, bytes).await
+    adjust_used_quota(conn, tenant_id, space_id, bytes, default_space_quota_bytes).await
 }
 
 async fn cleanup_blob_if_unreferenced(
@@ -601,12 +573,20 @@ pub async fn restore_version(
     actor_id: Uuid,
     file_id: Uuid,
     version_id: Uuid,
+    default_space_quota_bytes: i64,
 ) -> Result<(File, i32), VersionError> {
     let file = require_editor(pool, actor_id, file_id).await?;
     let mut tx = pool.begin().await?;
     let current = fetch_file_tx(&mut tx, file.tenant_id, file.id).await?;
     let source = fetch_version_by_id(&mut tx, file.tenant_id, file.id, version_id).await?;
-    reserve_restore_quota(&mut tx, file.tenant_id, current.space_id, source.size_bytes).await?;
+    reserve_restore_quota(
+        &mut tx,
+        file.tenant_id,
+        current.space_id,
+        source.size_bytes,
+        default_space_quota_bytes,
+    )
+    .await?;
     let result = insert_restored_version(&mut tx, actor_id, &current, &source).await?;
     tx.commit().await?;
     Ok(result)
@@ -619,6 +599,7 @@ async fn delete_version_tx(
     reason: &str,
     file_id: Uuid,
     version_id: Uuid,
+    default_space_quota_bytes: i64,
 ) -> Result<(), VersionError> {
     // Lock the parent file and version; current versions are never deletable.
     let (tenant_id, space_id, current_version_id): (Uuid, Uuid, Option<Uuid>) = sqlx::query_as(
@@ -665,7 +646,14 @@ async fn delete_version_tx(
         .bind(tenant_id)
         .execute(&mut *conn)
         .await?;
-    adjust_used_quota(conn, tenant_id, space_id, -version.size_bytes).await?;
+    adjust_used_quota(
+        conn,
+        tenant_id,
+        space_id,
+        -version.size_bytes,
+        default_space_quota_bytes,
+    )
+    .await?;
     if let Some(blob_id) = version.blob_id {
         cleanup_blob_if_unreferenced(conn, tenant_id, blob_id).await?;
     }
@@ -693,6 +681,7 @@ pub async fn delete_version(
     actor_id: Uuid,
     file_id: Uuid,
     version_id: Uuid,
+    default_space_quota_bytes: i64,
 ) -> Result<(), VersionError> {
     require_editor(pool, actor_id, file_id).await?;
     let mut tx = pool.begin().await?;
@@ -703,6 +692,7 @@ pub async fn delete_version(
         "manual",
         file_id,
         version_id,
+        default_space_quota_bytes,
     )
     .await?;
     tx.commit().await?;
@@ -769,6 +759,7 @@ pub async fn version_download(
 pub async fn prune_versions(
     pool: &PgPool,
     settings: VersionSettings,
+    default_space_quota_bytes: i64,
     limit: i64,
 ) -> Result<usize, VersionError> {
     if !settings.enabled {
@@ -809,6 +800,7 @@ pub async fn prune_versions(
             "retention_policy",
             file_id,
             version_id,
+            default_space_quota_bytes,
         )
         .await
         {

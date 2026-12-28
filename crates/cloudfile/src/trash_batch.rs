@@ -18,7 +18,7 @@ use cloudfile_storage::S3Storage;
 use crate::{
     audit::{self, AuditEntry},
     task::{self, NewTask},
-    trash::{self, TrashError, TrashSettings},
+    trash::{self, TrashError},
 };
 
 const MAX_BATCH_ITEMS: usize = 200;
@@ -119,6 +119,7 @@ pub async fn create_batch(
     actor_id: Uuid,
     kind: &str,
     entries: Vec<(String, Uuid)>,
+    retention_days: i64,
 ) -> Result<(TrashBatch, Vec<TrashBatchItem>), TrashBatchError> {
     if !matches!(kind, "purge" | "restore" | "clear") {
         return Err(TrashBatchError::Validation(format!(
@@ -152,7 +153,7 @@ pub async fn create_batch(
     let tenant_id = tenant_id.ok_or(TrashBatchError::Forbidden)?;
 
     // Every explicit item must currently be a visible recycle-bin root.
-    let roots = trash::list_trash(pool, actor_id, TrashSettings::from_env().retention_days).await?;
+    let roots = trash::list_trash(pool, actor_id, retention_days).await?;
     let visible: BTreeSet<(String, Uuid)> = roots
         .into_iter()
         .map(|entry| (entry.node_type, entry.node_id))

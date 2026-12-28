@@ -50,6 +50,7 @@ pub struct DavState {
     pub pool: sqlx::PgPool,
     pub storage: cloudfile_storage::S3Storage,
     pub settings: DavSettings,
+    pub upload: UploadSettings,
     pub rate: std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<Uuid, (Instant, u64)>>>,
 }
 
@@ -63,8 +64,14 @@ impl DavState {
             pool,
             storage,
             settings,
+            upload: UploadSettings::default(),
             rate: std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         }
+    }
+
+    pub fn with_upload_settings(mut self, upload: UploadSettings) -> Self {
+        self.upload = upload;
+        self
     }
 }
 
@@ -1032,7 +1039,7 @@ async fn handle_put(
         .unwrap_or("application/octet-stream")
         .to_owned();
 
-    let mut upload_settings = UploadSettings::from_env();
+    let mut upload_settings = state.upload;
     upload_settings.single_threshold_bytes = MAX_SINGLE_UPLOAD;
     upload_settings.direct_upload_enabled = false;
     let session = upload::create_upload(
@@ -1371,7 +1378,7 @@ async fn handle_move_copy(
     }
 
     let depth = parse_depth(headers, Depth::Infinity)?;
-    let copy_settings = UploadSettings::from_env();
+    let copy_settings = state.upload;
     match &source.node {
         Node::File(file) => {
             copy::copy_file(

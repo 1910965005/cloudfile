@@ -62,48 +62,7 @@ impl Default for UploadSettings {
     }
 }
 
-fn env_bool(name: &str, default: bool) -> bool {
-    match std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("1" | "true" | "yes" | "on") => true,
-        Some("0" | "false" | "no" | "off") => false,
-        _ => default,
-    }
-}
-
 impl UploadSettings {
-    /// Load supported overrides from `CLOUDFILE_UPLOAD_*` / quota env vars,
-    /// falling back to O3 defaults for missing or invalid values.
-    pub fn from_env() -> Self {
-        let mut settings = Self::default();
-        if let Some(value) = std::env::var("CLOUDFILE_UPLOAD_SINGLE_THRESHOLD_BYTES")
-            .ok()
-            .and_then(|value| value.parse::<i64>().ok())
-            .filter(|value| (MIN_PART_BYTES..=5 * 1024 * MIB).contains(value))
-        {
-            settings.single_threshold_bytes = value;
-        }
-        if let Some(value) = std::env::var("CLOUDFILE_DEFAULT_SPACE_QUOTA_BYTES")
-            .ok()
-            .and_then(|value| value.parse::<i64>().ok())
-            .filter(|value| *value > 0)
-        {
-            settings.default_space_quota_bytes = value;
-        }
-        if let Some(value) = std::env::var("CLOUDFILE_UPLOAD_PRESIGN_TTL_MINUTES")
-            .ok()
-            .and_then(|value| value.parse::<i64>().ok())
-            .filter(|value| (1..=MAX_PRESIGN_TTL_MINUTES).contains(value))
-        {
-            settings.presign_ttl_minutes = value;
-        }
-        settings.direct_upload_enabled = env_bool("CLOUDFILE_UPLOAD_DIRECT_ENABLED", true);
-        settings
-    }
-
     pub fn sanitized(mut self) -> Self {
         self.single_threshold_bytes = self
             .single_threshold_bytes

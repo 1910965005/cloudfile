@@ -9,16 +9,6 @@ use tracing::info;
 /// Embedded migrations, shipped with the binary.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-/// Connect to PostgreSQL using `CLOUDFILE_DATABASE_URL` / `DATABASE_URL`.
-pub async fn connect_from_env() -> Result<PgPool, sqlx::Error> {
-    let url = std::env::var("CLOUDFILE_DATABASE_URL")
-        .or_else(|_| std::env::var("DATABASE_URL"))
-        .map_err(|_| {
-            sqlx::Error::Configuration("DATABASE_URL is not configured".to_owned().into())
-        })?;
-    connect(&url).await
-}
-
 pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
     let options = PgConnectOptions::from_str(url)?.application_name("cloudfile");
     PgPoolOptions::new()

@@ -86,34 +86,7 @@ impl Default for DownloadSettings {
     }
 }
 
-fn env_bool(name: &str, default: bool) -> bool {
-    match std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("1" | "true" | "yes" | "on") => true,
-        Some("0" | "false" | "no" | "off") => false,
-        _ => default,
-    }
-}
-
 impl DownloadSettings {
-    /// Load supported overrides from `CLOUDFILE_DOWNLOAD_*`, falling back to
-    /// defaults for missing or invalid values.
-    pub fn from_env() -> Self {
-        let mut settings = Self::default();
-        if let Some(value) = std::env::var("CLOUDFILE_DOWNLOAD_PRESIGN_TTL_MINUTES")
-            .ok()
-            .and_then(|value| value.parse::<i64>().ok())
-            .filter(|value| (1..=MAX_PRESIGN_TTL_MINUTES).contains(value))
-        {
-            settings.presign_ttl_minutes = value;
-        }
-        settings.direct_download_enabled = env_bool("CLOUDFILE_DOWNLOAD_DIRECT_ENABLED", true);
-        settings
-    }
-
     pub fn sanitized(mut self) -> Self {
         self.presign_ttl_minutes = self.presign_ttl_minutes.clamp(1, MAX_PRESIGN_TTL_MINUTES);
         self

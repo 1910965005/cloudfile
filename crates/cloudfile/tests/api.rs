@@ -3,10 +3,8 @@ use axum::{
     http::{Request, StatusCode},
 };
 use cloudfile::{
-    metrics::Metrics,
-    openapi,
-    rate_limit::{RateLimitSettings, RateLimiter},
-    router,
+    config::{Config, ConfigSource, ServiceRole},
+    openapi, router,
     state::AppState,
 };
 use http_body_util::BodyExt;
@@ -132,14 +130,19 @@ async fn capabilities_reports_webdav_shape_without_faking_enablement() {
 
 #[tokio::test]
 async fn capabilities_reports_configured_redis_rate_limit_mode() {
-    let limiter = RateLimiter::with_redis_url(
-        RateLimitSettings::default(),
-        Metrics::new(),
-        Some("redis://:secret@127.0.0.1:6379/0"),
-        "capabilities-test",
-        true,
-    );
-    let response = router(AppState::new().with_rate_limiter(limiter))
+    let source = ConfigSource::new()
+        .set(
+            "CLOUDFILE_DATABASE_URL",
+            "postgres://cloudfile:cloudfile@127.0.0.1:5432/cloudfile",
+        )
+        .set("CLOUDFILE_S3_ENDPOINT", "http://127.0.0.1:9000")
+        .set("CLOUDFILE_S3_ACCESS_KEY_ID", "access")
+        .set("CLOUDFILE_S3_SECRET_ACCESS_KEY", "secret")
+        .set("CLOUDFILE_TOTP_ENABLED", "false")
+        .set("CLOUDFILE_REDIS_URL", "redis://:secret@127.0.0.1:6379/0")
+        .set("CLOUDFILE_MULTI_INSTANCE", "true");
+    let config = Config::from_source(ServiceRole::Api, &source).expect("valid config");
+    let response = router(AppState::from_config_parts(config, None, None))
         .oneshot(
             Request::builder()
                 .uri("/api/v1/system/capabilities")

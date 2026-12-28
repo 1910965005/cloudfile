@@ -19,7 +19,6 @@ use crate::{
     spaces::{self, SpaceError, SpaceRole},
     sync::{self, SyncError},
     task::{self, NewTask},
-    upload::UploadSettings,
 };
 
 #[derive(Debug)]
@@ -146,14 +145,6 @@ pub struct CreateCopyJobInput {
     pub conflict_policy: Option<String>,
 }
 
-fn max_files() -> i64 {
-    std::env::var("CLOUDFILE_COPY_MAX_FILES")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .unwrap_or(100_000)
-        .clamp(1, 1_000_000)
-}
-
 async fn name_exists(
     conn: &mut PgConnection,
     tenant_id: Uuid,
@@ -244,6 +235,8 @@ pub async fn create_copy_job(
     actor_id: Uuid,
     source_folder_id: Uuid,
     input: CreateCopyJobInput,
+    max_files: i64,
+    default_space_quota_bytes: i64,
 ) -> Result<CopyJob, CopyJobError> {
     let policy = input
         .conflict_policy
@@ -327,13 +320,12 @@ pub async fn create_copy_job(
     };
 
     let (total_files, total_bytes) = source_stats(pool, source.tenant_id, source.id).await?;
-    if total_files > max_files() {
+    if total_files > max_files {
         return Err(CopyJobError::Validation(format!(
-            "folder contains {total_files} files, exceeding the copy limit of {}",
-            max_files()
+            "folder contains {total_files} files, exceeding the copy limit of {max_files}"
         )));
     }
-    let default_quota = UploadSettings::from_env().default_space_quota_bytes.max(1);
+    let default_quota = default_space_quota_bytes.max(1);
     let job_id = Uuid::now_v7();
     let mut tx = pool.begin().await?;
     sqlx::query(
