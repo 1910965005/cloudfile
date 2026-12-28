@@ -4,49 +4,6 @@ use sqlx::PgPool;
 const V052_SEED: &str = include_str!("fixtures/v052_seed.sql");
 const V052_BASELINE_VERSION: i64 = 17;
 
-const SEEDED_TABLES: &[&str] = &[
-    "tenant",
-    "app_user",
-    "local_credential",
-    "team",
-    "team_member",
-    "space",
-    "space_member",
-    "space_quota",
-    "blob",
-    "folder",
-    "file",
-    "file_version",
-    "upload_session",
-    "quota_ledger",
-    "share_link",
-    "share_access_session",
-    "node_grant",
-    "space_sync_state",
-    "sync_change",
-    "audit_log",
-    "task",
-    "webhook",
-    "webhook_delivery",
-    "file_request",
-    "file_request_upload",
-    "preview_pack",
-    "preview_asset",
-    "dav_lock",
-    "oidc_provider",
-    "external_identity",
-    "oidc_login_flow",
-    "user_session",
-    "api_token",
-    "cli_device_auth",
-    "user_totp",
-    "user_totp_recovery_code",
-    "mfa_challenge",
-    "copy_job",
-    "trash_batch",
-    "trash_batch_item",
-];
-
 async fn schema_snapshot(pool: &PgPool) -> Vec<String> {
     let mut entries = Vec::new();
 
@@ -111,14 +68,62 @@ async fn schema_snapshot(pool: &PgPool) -> Vec<String> {
     entries
 }
 
+macro_rules! assert_seeded_counts {
+    ($pool:expr, $(($table:literal, $expected:expr)),+ $(,)?) => {
+        $(
+            let count: i64 = sqlx::query_scalar(concat!("SELECT count(*) FROM ", $table))
+                .fetch_one($pool)
+                .await
+                .unwrap_or_else(|error| panic!("count {}: {error}", $table));
+            assert_eq!(count, $expected, "row count changed for {}", $table);
+        )+
+    };
+}
+
 async fn seed_is_preserved(pool: &PgPool) {
-    for table in SEEDED_TABLES {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(pool)
-            .await
-            .unwrap_or_else(|error| panic!("count {table}: {error}"));
-        assert!(count > 0, "seed table {table} became empty after upgrade");
-    }
+    assert_seeded_counts!(
+        pool,
+        ("tenant", 1),
+        ("app_user", 2),
+        ("local_credential", 1),
+        ("team", 1),
+        ("team_member", 2),
+        ("space", 3),
+        ("space_member", 4),
+        ("space_quota", 3),
+        ("blob", 3),
+        ("folder", 2),
+        ("file", 2),
+        ("file_version", 2),
+        ("upload_session", 1),
+        ("quota_ledger", 1),
+        ("share_link", 1),
+        ("share_access_session", 1),
+        ("node_grant", 1),
+        ("space_sync_state", 1),
+        ("sync_change", 1),
+        ("audit_log", 1),
+        ("task", 1),
+        ("webhook", 1),
+        ("webhook_delivery", 1),
+        ("file_request", 1),
+        ("file_request_upload", 1),
+        ("preview_pack", 1),
+        ("preview_asset", 1),
+        ("dav_lock", 1),
+        ("oidc_provider", 1),
+        ("external_identity", 1),
+        ("oidc_login_flow", 1),
+        ("user_session", 1),
+        ("api_token", 1),
+        ("cli_device_auth", 1),
+        ("user_totp", 1),
+        ("user_totp_recovery_code", 1),
+        ("mfa_challenge", 1),
+        ("copy_job", 1),
+        ("trash_batch", 1),
+        ("trash_batch_item", 1),
+    );
 
     let name: String = sqlx::query_scalar(
         "SELECT name FROM file WHERE id = '019b0000-0000-7000-8000-000000000061'",
@@ -150,7 +155,7 @@ async fn upgrade_from_v052_preserves_data_matches_fresh_and_is_idempotent(pool: 
     );
 
     MIGRATOR
-        .run_to(&pool, V052_BASELINE_VERSION)
+        .run_to(V052_BASELINE_VERSION, &pool)
         .await
         .expect("apply v0.5.2 baseline migrations");
     sqlx::raw_sql(V052_SEED)
