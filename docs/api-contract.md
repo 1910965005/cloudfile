@@ -236,5 +236,5 @@
 
 ### 12.4 错误与限流
 
-- Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，带真实 `Retry-After`；**上游 API 429 必须原样透传**。当前边缘配置尚未满足，未验收。
+- Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，边缘生成的 429 带 `Retry-After`；**上游 API 429 的状态码、body 与 `Retry-After` 必须原样透传**。M19 正在按此契约修复，验收前不得启用边缘限速。
 - MFA 错误码如上；组织/OIDC 映射错误码待该功能解冻后定义。
