@@ -1927,6 +1927,10 @@ export interface components {
             rateLimitBackend: components["schemas"]["RateLimitBackend"];
             /** @description Whether a valid Redis URL selected the shared limiter backend. */
             redisConfigured: boolean;
+            /** @description Whether the TOTP encryption key is configured and valid. */
+            totpConfigured: boolean;
+            /** @description Whether TOTP 2FA is globally enabled. */
+            totpEnabled: boolean;
             /** @description WebDAV gateway capabilities. */
             webdav: components["schemas"]["WebdavCapabilities"];
         };
@@ -2320,6 +2324,7 @@ export interface components {
             password: string;
             username: string;
         };
+        LocalLoginResponse: components["schemas"]["AuthMeResponse"] | components["schemas"]["MfaRequiredResponse"];
         MfaRequiredResponse: {
             /** Format: date-time */
             expiresAt: string;
@@ -3808,13 +3813,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Logged in */
+            /** @description Logged in or MFA challenge required */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthMeResponse"];
+                    "application/json": components["schemas"]["LocalLoginResponse"];
                 };
             };
             /** @description Invalid credentials */

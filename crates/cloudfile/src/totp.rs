@@ -572,7 +572,7 @@ async fn verify_second_factor_tx(
 
 pub async fn disable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<(), TotpError> {
     let mut tx = pool.begin().await?;
-    let _ = verify_second_factor_tx(&mut *tx, user_id, code).await?;
+    let _ = verify_second_factor_tx(&mut tx, user_id, code).await?;
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM app_user WHERE id = $1")
         .bind(user_id)
         .fetch_one(&mut *tx)
@@ -654,7 +654,7 @@ pub async fn complete_challenge(
     if row.failed_attempts >= MAX_CHALLENGE_FAILURES {
         return Err(TotpError::RateLimited(retry_after));
     }
-    match verify_second_factor_tx(&mut *tx, row.user_id, code).await {
+    match verify_second_factor_tx(&mut tx, row.user_id, code).await {
         Ok(recovery_used) => {
             if recovery_used {
                 audit::record(

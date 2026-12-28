@@ -276,6 +276,7 @@ pub struct MfaRequiredResponse {
     pub expires_at: DateTime<Utc>,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(untagged)]
 pub enum LocalLoginResponse {
