@@ -175,10 +175,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
       - name: Run cargo deny
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

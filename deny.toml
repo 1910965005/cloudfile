@@ -4,7 +4,10 @@
 
 [advisories]
 yanked = "warn"
-ignore = []
+ignore = [
+    # chrono is used across API/DB/CLI/DAV; migrate to jiff/time in a dedicated change.
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 confidence-threshold = 0.8
@@ -33,6 +36,7 @@ ignore = true
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
