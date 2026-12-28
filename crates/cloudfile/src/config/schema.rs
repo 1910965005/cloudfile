@@ -98,6 +98,7 @@ pub enum ConfigSection {
     PreviewWorker,
     Edge,
     Compose,
+    Script,
     Test,
     Client,
 }
