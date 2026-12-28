@@ -2567,6 +2567,13 @@ describe("App shell and routes", () => {
     expect(await screen.findByText(/已启用两步验证/)).toBeInTheDocument();
   });
 
+  it("denies the admin TOTP reset page to regular users", async () => {
+    mockApi({ user: regularUser });
+    renderAppAt("/admin/security");
+    expect(await screen.findByText("需要平台管理员权限")).toBeInTheDocument();
+    expect(screen.queryByText("重置用户 TOTP")).not.toBeInTheDocument();
+  });
+
   it("lets platform admins reset a user's TOTP with a reason", async () => {
     let resetBody: unknown = null;
     mockApi({
