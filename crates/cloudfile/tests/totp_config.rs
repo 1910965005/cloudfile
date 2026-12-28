@@ -40,9 +40,7 @@ async fn startup_key_validation_and_disabled_bypass(pool: PgPool) {
         .await
         .expect("setup");
     let code = totp::current_code_for_test(&secret, Utc::now().timestamp());
-    totp::enable(&pool, admin.id, &code)
-        .await
-        .expect("enable");
+    totp::enable(&pool, admin.id, &code).await.expect("enable");
 
     unsafe {
         std::env::set_var("CLOUDFILE_TOTP_ENCRYPTION_KEY", OTHER_KEY);
