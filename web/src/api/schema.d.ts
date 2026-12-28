@@ -1921,6 +1921,12 @@ export interface components {
         };
         /** @description Feature capabilities for the current deployment. */
         CapabilitiesResponse: {
+            /** @description Whether multi-instance mode was explicitly configured at startup. */
+            multiInstance: boolean;
+            /** @description Configured shared rate-limit backend (not a live health probe). */
+            rateLimitBackend: components["schemas"]["RateLimitBackend"];
+            /** @description Whether a valid Redis URL selected the shared limiter backend. */
+            redisConfigured: boolean;
             /** @description WebDAV gateway capabilities. */
             webdav: components["schemas"]["WebdavCapabilities"];
         };
@@ -2549,6 +2555,11 @@ export interface components {
         PublicUnlockRequest: {
             password?: string | null;
         };
+        /**
+         * @description Configured shared rate-limit backend.
+         * @enum {string}
+         */
+        RateLimitBackend: "memory" | "redis";
         /** @description Readiness response including the PostgreSQL and object storage checks. */
         ReadinessResponse: {
             /** @description `ok`, `unavailable` or `not_configured`. */

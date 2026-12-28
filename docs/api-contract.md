@@ -202,12 +202,12 @@
 
 ### 12.1 系统能力与指标
 
-- `GET /api/v1/system/capabilities` **M18 目标**：在 M18 验收后兼容追加（当前未实现）：
+- `GET /api/v1/system/capabilities` **M18 已实现（待 M18-3 集成验收）**：兼容追加：
   - `rateLimitBackend`：`"memory" | "redis"`；有效 `CLOUDFILE_REDIS_URL` 创建 Redis 后端时为 `"redis"`，未配置或单实例 URL 非法时为 `"memory"`；
   - `multiInstance`：boolean；来自启动时解析的 `CLOUDFILE_MULTI_INSTANCE`；
   - `redisConfigured`：boolean；有效非空 Redis URL 已创建后端时为 `true`（不表示当前连接健康）。
   - 以上字段表达配置选择；单实例运行中断连回退内存限流时仍报告已配置的 `"redis"`/`true`，通过 `cloudfile_rate_limit_fallback_total`、`cloudfile_redis_errors_total` 和日志观察降级。M20 验收后再追加 TOTP 相关字段。
-- M18 的 `GET /metrics` 约定：保留现有轻量 Prometheus 指标与 `cloudfile_rate_limit_fallback_total`、`cloudfile_redis_errors_total`；移除无调用方的 `cloudfile_sse_pubsub_*` 占位指标（Redis SSE 已移出范围）。不新增 OTel 导出、Grafana 或告警模板。
+- M18 的 `GET /metrics` 约定：保留现有轻量 Prometheus 指标与 `cloudfile_rate_limit_fallback_total`、`cloudfile_redis_errors_total`；已移除无调用方的 `cloudfile_sse_pubsub_*` 占位指标（Redis SSE 已移出范围）。不新增 OTel 导出、Grafana 或告警模板。
 - 限流行为：Redis Lua 令牌桶使用 Redis 服务端时间；键为 `{prefix}:rl:{category}:{client}`；保持 `429 rate_limited` + `Retry-After`；并发槽仍为进程内保护。Redis URL 中的密码不得进入启动错误、日志或指标。
 - 不新增 OTel 相关 HTTP 端点或环境变量依赖。
 
