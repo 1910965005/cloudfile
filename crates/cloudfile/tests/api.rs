@@ -2,7 +2,13 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use cloudfile::{openapi, router, state::AppState};
+use cloudfile::{
+    metrics::Metrics,
+    openapi,
+    rate_limit::{RateLimitSettings, RateLimiter},
+    router,
+    state::AppState,
+};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
@@ -119,6 +125,41 @@ async fn capabilities_reports_webdav_shape_without_faking_enablement() {
         "/dav/spaces/{spaceId}"
     );
     assert!(json["webdav"]["enabled"].is_boolean());
+    assert_eq!(json["rateLimitBackend"], "memory");
+    assert_eq!(json["multiInstance"], false);
+    assert_eq!(json["redisConfigured"], false);
+}
+
+#[tokio::test]
+async fn capabilities_reports_configured_redis_rate_limit_mode() {
+    let limiter = RateLimiter::with_redis_url(
+        RateLimitSettings::default(),
+        Metrics::new(),
+        Some("redis://:secret@127.0.0.1:6379/0"),
+        "capabilities-test",
+        true,
+    );
+    let response = router(AppState::new().with_rate_limiter(limiter))
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/capabilities")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+    assert_eq!(json["rateLimitBackend"], "redis");
+    assert_eq!(json["multiInstance"], true);
+    assert_eq!(json["redisConfigured"], true);
 }
 
 #[test]

@@ -8,7 +8,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use redis::aio::ConnectionManager;
@@ -156,11 +156,11 @@ pub async fn validate_startup_config() -> Result<(), String> {
     }
     let Some(url) = redis_url else {
         return Err(
-            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting and SSE)".to_owned(),
+            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting)".to_owned(),
         );
     };
     let client = redis::Client::open(url.as_str())
-        .map_err(|error| format!("invalid CLOUDFILE_REDIS_URL: {error}"))?;
+        .map_err(|_| "invalid CLOUDFILE_REDIS_URL".to_owned())?;
     let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
@@ -170,11 +170,11 @@ pub async fn validate_startup_config() -> Result<(), String> {
     let mut connection = tokio::time::timeout(timeout, client.get_connection_manager())
         .await
         .map_err(|_| "redis connection timed out during startup".to_owned())?
-        .map_err(|error| format!("redis connection failed during startup: {error}"))?;
+        .map_err(|_| "redis connection failed during startup".to_owned())?;
     let _: String = tokio::time::timeout(timeout, redis::cmd("PING").query_async(&mut connection))
         .await
         .map_err(|_| "redis PING timed out during startup".to_owned())?
-        .map_err(|error| format!("redis PING failed during startup: {error}"))?;
+        .map_err(|_| "redis PING failed during startup".to_owned())?;
     Ok(())
 }
 
@@ -214,8 +214,9 @@ impl std::fmt::Debug for RedisRateLimiter {
 const REDIS_BUCKET_LUA: &str = r#"
 local key = KEYS[1]
 local limit = tonumber(ARGV[1])
-local now = tonumber(ARGV[2])
-local ttl = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[2])
+local now_parts = redis.call('TIME')
+local now = tonumber(now_parts[1]) * 1000 + math.floor(tonumber(now_parts[2]) / 1000)
 local data = redis.call('HMGET', key, 'tokens', 'ts')
 local tokens = tonumber(data[1])
 local ts = tonumber(data[2])
@@ -257,7 +258,7 @@ impl RedisRateLimiter {
                 tokio::time::timeout(self.timeout, self.client.get_connection_manager())
                     .await
                     .map_err(|_| "redis connection timed out".to_owned())?
-                    .map_err(|error| format!("redis connection failed: {error}"))
+                    .map_err(|_| "redis connection failed".to_owned())
             })
             .await?;
         Ok(connection.clone())
@@ -270,10 +271,6 @@ impl RedisRateLimiter {
         limit: u32,
     ) -> Result<Result<(), u64>, String> {
         let mut connection = self.connection().await?;
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or(0);
         let key = format!("{}:rl:{}:{}", self.prefix, category, client);
         let result: (i64, i64) = tokio::time::timeout(
             self.timeout,
@@ -282,13 +279,12 @@ impl RedisRateLimiter {
                 .arg(1)
                 .arg(key)
                 .arg(limit)
-                .arg(now_ms)
                 .arg(120)
                 .query_async(&mut connection),
         )
         .await
         .map_err(|_| "redis rate limit timed out".to_owned())?
-        .map_err(|error| format!("redis rate limit failed: {error}"))?;
+        .map_err(|_| "redis rate limit failed".to_owned())?;
         if result.0 == 1 {
             Ok(Ok(()))
         } else {
@@ -304,6 +300,7 @@ pub struct RateLimiter {
     permits: Arc<Semaphore>,
     metrics: Metrics,
     redis: Option<RedisRateLimiter>,
+    multi_instance: bool,
 }
 
 impl RateLimiter {
@@ -322,6 +319,7 @@ impl RateLimiter {
             permits: Arc::new(Semaphore::new(capacity)),
             metrics,
             redis: None,
+            multi_instance: false,
         }
     }
 
@@ -330,8 +328,10 @@ impl RateLimiter {
         metrics: Metrics,
         redis_url: Option<&str>,
         prefix: &str,
+        multi_instance: bool,
     ) -> Self {
         let mut limiter = Self::with_metrics(settings, metrics);
+        limiter.multi_instance = multi_instance;
         if let Some(url) = redis_url.map(str::trim).filter(|url| !url.is_empty()) {
             match redis::Client::open(url) {
                 Ok(client) => {
@@ -341,8 +341,10 @@ impl RateLimiter {
                         Duration::from_millis(1000),
                     ));
                 }
-                Err(error) => {
-                    tracing::warn!(error = %error, "invalid CLOUDFILE_REDIS_URL; shared rate limiting disabled");
+                Err(_) => {
+                    tracing::warn!(
+                        "invalid CLOUDFILE_REDIS_URL; shared rate limiting disabled"
+                    );
                 }
             }
         }
@@ -351,6 +353,10 @@ impl RateLimiter {
 
     pub fn redis_configured(&self) -> bool {
         self.redis.is_some()
+    }
+
+    pub fn multi_instance(&self) -> bool {
+        self.multi_instance
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -372,6 +378,7 @@ impl RateLimiter {
             metrics,
             redis_url.as_deref(),
             &prefix,
+            multi_instance_from_env(),
         );
         if let Some(redis) = limiter.redis.take() {
             let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
@@ -516,6 +523,32 @@ mod tests {
         });
         assert!(disabled.check("1.2.3.4", "auth").is_ok());
         assert!(disabled.try_acquire_slot().expect("disabled").is_none());
+    }
+
+    #[test]
+    fn config_exposes_backend_without_leaking_redis_credentials() {
+        let redis = RateLimiter::with_redis_url(
+            RateLimitSettings::default(),
+            Metrics::new(),
+            Some("redis://:super-secret@127.0.0.1:6379/0"),
+            "cloudfile",
+            true,
+        );
+        assert_eq!(redis.backend_name(), "redis");
+        assert!(redis.redis_configured());
+        assert!(redis.multi_instance());
+        assert!(!format!("{redis:?}").contains("super-secret"));
+
+        let invalid = RateLimiter::with_redis_url(
+            RateLimitSettings::default(),
+            Metrics::new(),
+            Some("not-a-redis-url"),
+            "cloudfile",
+            true,
+        );
+        assert_eq!(invalid.backend_name(), "memory");
+        assert!(!invalid.redis_configured());
+        assert!(invalid.multi_instance());
     }
 
     #[test]

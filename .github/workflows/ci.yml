@@ -112,18 +112,28 @@ jobs:
           node-version: 26.15.1
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-      - name: Check committed OpenAPI contract
+      - name: Generate OpenAPI contract
         run: |
           cargo run -q -p cloudfile -- openapi --output /tmp/openapi.json
-          diff -u openapi/openapi.json /tmp/openapi.json
       - name: Install web dependencies
         working-directory: web
         run: pnpm install --frozen-lockfile
-      - name: Check generated TypeScript schema
+      - name: Generate TypeScript schema
         working-directory: web
-        run: |
-          pnpm generate:api
-          git diff --exit-code -- src/api/schema.d.ts
+        run: pnpm generate:api
+      - name: Upload generated contract artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-api-contract
+          path: |
+            /tmp/openapi.json
+            web/src/api/schema.d.ts
+          if-no-files-found: warn
+      - name: Check committed OpenAPI contract
+        run: diff -u openapi/openapi.json /tmp/openapi.json
+      - name: Check generated TypeScript schema
+        run: git diff --exit-code -- web/src/api/schema.d.ts
       - name: Web tests
         working-directory: web
         run: pnpm test

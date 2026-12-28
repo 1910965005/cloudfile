@@ -161,12 +161,26 @@ pub struct WebdavCapabilities {
     pub token_scopes: Vec<String>,
 }
 
+/// Configured shared rate-limit backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RateLimitBackend {
+    Memory,
+    Redis,
+}
+
 /// Feature capabilities for the current deployment.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilitiesResponse {
     /// WebDAV gateway capabilities.
     pub webdav: WebdavCapabilities,
+    /// Configured shared rate-limit backend (not a live health probe).
+    pub rate_limit_backend: RateLimitBackend,
+    /// Whether multi-instance mode was explicitly configured at startup.
+    pub multi_instance: bool,
+    /// Whether a valid Redis URL selected the shared limiter backend.
+    pub redis_configured: bool,
 }
 
 fn env_bool(name: &str, default: bool) -> bool {
@@ -241,7 +255,7 @@ async fn probe_dav_ready(base_url: &str) -> bool {
         (status = 200, description = "Deployment feature capabilities", body = CapabilitiesResponse)
     )
 )]
-pub async fn capabilities(State(_state): State<AppState>) -> Json<CapabilitiesResponse> {
+pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
     let opted_in = env_bool("CLOUDFILE_DAV_ENABLED", false);
     let probe_url = std::env::var("CLOUDFILE_DAV_INTERNAL_URL")
         .ok()
@@ -254,6 +268,11 @@ pub async fn capabilities(State(_state): State<AppState>) -> Json<CapabilitiesRe
     } else {
         true
     };
+    let rate_limit_backend = if state.rate_limiter().backend_name() == "redis" {
+        RateLimitBackend::Redis
+    } else {
+        RateLimitBackend::Memory
+    };
     Json(CapabilitiesResponse {
         webdav: WebdavCapabilities {
             enabled,
@@ -265,5 +284,8 @@ pub async fn capabilities(State(_state): State<AppState>) -> Json<CapabilitiesRe
             max_upload_bytes: webdav_max_upload_bytes(),
             token_scopes: vec!["spaces:read".to_owned(), "spaces:write".to_owned()],
         },
+        rate_limit_backend,
+        multi_instance: state.rate_limiter().multi_instance(),
+        redis_configured: state.rate_limiter().redis_configured(),
     })
 }
