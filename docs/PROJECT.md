@@ -2,12 +2,13 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前架构基线**：v0.9（v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
-- **最新代码提交**：`9e60cd5`（`feat: split standalone cloudfile-cli with CLI-1~5 and sync engine`）
-- **最近全量 CI**：GitHub Actions **成功**（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)，提交 `8757d06`；Rust workspace + integration 与 OpenAPI contract + Web 两个 job 全部通过，含 cloudfile-cli 全部测试与生产 Compose 模板校验）
+- **当前生产支持版本**：`v0.4.0`（文档架构基线 v0.9；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
+- **当前代码基线**：`main` @ `8d107df`，包含未验收的 v0.5.0 部分实现；**不是生产可部署版本**
+- **当前阶段**：v0.5.0 新功能冻结（2026-12-28 起），先完成文档/契约/部署基线；M17 可观测性 A 已取消
+- **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
-## 当前已实现能力（首期/可运行基线）
+## 当前已实现能力（v0.4.0 已发布基线）
 
 | 领域 | 已实现能力 |
 | --- | --- |
@@ -19,7 +20,7 @@
 | 发现与集成 | 文件请求 `/r/{token}`（公开单文件受限提交）、搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity`、Webhook（HMAC-SHA256、重试/死信、`scan` 队列） |
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
-| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web 51 个 Vitest 测试与生产构建、生产 Compose 组模板校验；GitHub-hosted CI 自动执行 |
+| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web Vitest 与生产构建、生产 Compose 组模板校验；当前 v0.5 部分实现仍缺少对应功能与部署启动测试（见 [STATUS.md](STATUS.md)） |
 | 发布与部署 | 已发布 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)（Web 批量操作/PWA/活跃会话/审计导出/trigram 搜索 + 安全回归加固；含 v0.3.0 CLI-9 精简输出、`--detail`、`upload --to`、文件夹下载顶层目录、`stat` 版本数）；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
@@ -53,13 +54,13 @@ api（Rust/Axum：认证/空间/元数据/上传/下载/配额/版本/分享/搜
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0013`、任务队列/Worker、OpenAPI 生成 |
+| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0016`（`0016` 为未验收 TOTP 迁移）、任务队列/Worker、OpenAPI 生成 |
 | `crates/cloudfile-cli/` | 独立 CLI `cloudfile-cli`（配置/传输/同步引擎/命令/集成测试） |
 | `crates/cloudfile-storage/` | S3 适配、流式上传/下载、预签名、校验、RustFS 兼容套件 |
 | `crates/cloudfile-preview/` | 独立预览 Worker |
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关 |
 | `web/` | React SPA、组件测试、`packages/upload-core/` |
-| `openapi/openapi.json` | 提交的 OpenAPI 契约（88 个业务路径；`/metrics` 与 `/api/v1/openapi.json` 为运维/契约端点不纳入 schema） |
+| `openapi/openapi.json` | 提交的 OpenAPI 契约（当前 103 个已生成路径，含未验收的 v0.5 TOTP 路径；`/metrics` 与 `/api/v1/openapi.json` 为运维/契约端点不纳入 schema） |
 | `docs/`、`docs/wiki/` | 架构、API 契约、决策、规划、运维、部署与 Wiki 操作手册 |
 | `.github/workflows/ci.yml` | GitHub-hosted 全量 CI（fmt/clippy/全量后端测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 测试与构建） |
 
@@ -109,6 +110,8 @@ sudo docker compose exec -T web-dev sh -c 'pnpm typecheck && pnpm test && pnpm b
 - CLI 后续：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
-- Web 批量选择/批量操作、TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；OpenAPI SDK、Tauri 2 桌面端/PWA；OTel、多实例共享限流、`cargo nextest`/`cargo deny`、自动化告警；Playwright E2E 暂缓。
+- **v0.5.0 进行中但未验收（当前冻结）**：M18 Redis 共享限流（Redis SSE Pub/Sub 尚未实现，当前仍由 PostgreSQL `LISTEN/NOTIFY` 提供跨实例 SSE）、M19 Nginx 分类限速与 Compose 启动验证、M20 TOTP（缺 Web/测试/部署接线，禁止启用）。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始并冻结。详见 [STATUS.md](STATUS.md)。
+- **已取消**：M17 可观测性 A（OTel、Grafana、Prometheus 告警模板及其他复杂观测性）；仅保留既有轻量 `/metrics`、请求 ID 与结构化日志。
+- **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`/`cargo deny`、镜像扫描与自动化告警未进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
 
 后续大进程将在文档整理与全量测试完成后另行讨论。

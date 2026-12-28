@@ -100,7 +100,7 @@ sudo docker compose logs --tail=100 api web-dev
 ### Q16：配额调整失败/页面没有空间列表
 - 确认使用的是管理员范围 Token/Cookie；`GET /api/v1/admin/spaces` 支持 `q/limit/offset`，列表只显示当前分页结果（默认最多 100/页面）。
 - 配额必须是 >=0 的安全整数（字节）；改小不会立即中断在途上传，但阻止后续新上传/复制。
-- 生产升级后确认已应用全部迁移（0001–0013，API 启动日志“database migrations are up to date”）；配额使用率可超过 100%，页面按真实值显示。
+- `v0.4.0` 生产升级确认已应用 0001–0015 迁移；当前 `main` 还包含未验收的 `0016_totp_2fa.sql`，不得部署。API 启动日志应显示“database migrations are up to date”；配额使用率可超过 100%，页面按真实值显示。
 
 ### Q17：`/metrics` 经域名返回 404
 - 设计如此：Web Nginx 对 `/metrics` 默认返回 404，仅内网抓取 API `http://api:8080/metrics`（或容器内 `curl http://127.0.0.1:8080/metrics`）。不要把指标端点裸露公网。
@@ -127,13 +127,13 @@ sudo docker compose logs --tail=100 api web-dev
 ## 7. 已知限制（不是故障）
 
 - 视频/PDF/Office 预览未实现；仅支持静态图片。
-- Web 尚无批量选择/批量操作（回收站除外）、TanStack Virtual、RHF/Zod、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；文件版本/文件夹复制/回收站清空已实现首期。
+- Web 已支持批量选择/移入回收站/同空间移动与 PWA；尚无 TanStack Virtual、RHF/Zod、管理员任务重放/审计检索 UI、IndexedDB 续传持久化。文件版本/文件夹复制/回收站清空已实现首期。
 - 公开分享仅只读，已支持密码/访问与下载次数/固定版本/统计/manifest；水印/二维码/访问分析图表未实现；跨租户内部共享未开放。
-- 文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道未实现；搜索为 metadata `LIKE`，未启用 trigram/全文索引。
+- 文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道未实现；搜索为 metadata `LIKE` 并已启用 `pg_trgm` 索引，全文/标签/收藏未实现。
 - WebDAV 不支持 `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT；桌面客户端手工验收待补。
-- 限流为 API 单进程内存实现；多实例需代理层共享限流。
+- `v0.4.0` 限流为 API 单进程内存实现，多实例需代理层共享限流。当前 `main` 的 Redis 共享限流、边缘限速与 TOTP 后端均为未验收部分实现，不得用于生产；状态见 [STATUS.md](../STATUS.md)。
 - 无内置支付/计费/套餐；无 S3/SFTP/FTP/SMB/NFS 网关；桌面端/OpenAPI SDK 发布待后续。
-- OTel 导出、Playwright E2E 未接入（E2E 按用户决定暂缓）。
+- 复杂观测性（OTel/Grafana/告警模板）已取消；Playwright E2E 按决定暂缓。
 
 ## 8. 获取更多帮助
 

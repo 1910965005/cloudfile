@@ -1,8 +1,8 @@
-# cloudfile 全方位安全测试与加固（2026-12-27）
+# cloudfile 全方位安全测试与加固（2026-12-28 修订）
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效；v0.4 首批之后的专项安全回归基线 |
+| 状态 | 当前有效；`v0.4.0` 生产安全回归基线；当前 `main` 的 v0.5 部分实现未通过安全验收，状态见 [STATUS.md](STATUS.md) |
 | 范围 | HTTP API、认证/会话、租户与对象授权、公开分享与归档、Webhook 出站、审计导出、限流、WebDAV 路径、PWA 静态壳 |
 | 自动化入口 | `crates/cloudfile/tests/security_api.rs`、现有 `crates/cloudfile/tests/*`、`crates/cloudfile-dav`、`web/src/pwa.test.ts` |
 | CI | GitHub Actions `Rust workspace + integration` 与 `OpenAPI contract + Web` 全量执行 |
@@ -69,12 +69,12 @@
 ## 4. 残余风险与生产要求
 
 - **Webhook 出站**：默认禁止私网；`CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` 仅限本地开发/受信内网接收器，生产不得开启。投递校验与实际连接之间仍有 DNS 重绑定 TOCTOU 理论窗口，生产应配合 Worker 出站防火墙/域名允许列表；本轮未引入 IP 固定连接器。
-- **限流**：当前为单 API 进程内存桶；多实例部署需在边缘代理/共享存储做全局限流。转发头仅在受信代理对端条件下生效，部署必须保持 API 不直接暴露公网，且反向代理必须覆盖 `X-Real-IP`/规范追加 `X-Forwarded-For`。
-- **登录防暴力**：已有按 IP 分类限流（auth 默认 60/分钟），尚无按账号锁定/验证码/MFA；TOTP/Passkey 属后续 D1 范围。管理员应使用强密码、HTTPS、`CLOUDFILE_COOKIE_SECURE=true` 与最小化管理员数量。
+- **限流**：`v0.4.0` 为单 API 进程内存桶；多实例部署需在边缘代理/共享存储做全局限流。当前 `main` 的 M18 Redis 共享限流是未验收部分实现，尚无两实例/断连回退自动化安全回归；M19 边缘限速也尚未验证 429 透传与分类限速。转发头仅在受信代理对端条件下生效，部署必须保持 API 不直接暴露公网，且反向代理必须覆盖 `X-Real-IP`/规范追加 `X-Forwarded-For`。
+- **登录防暴力与 MFA**：`v0.4.0` 只有按 IP 分类限流（auth 默认 60/分钟），没有按账号锁定、验证码或 MFA。当前 `main` 虽含 M20 TOTP 后端部分代码，但缺少 Web 流程、challenge 失败限流、原子防重放、pending 过期校验与自动化测试，生产部署也未注入密钥；**不得启用**，不得视为已受保护。管理员在 `v0.4.0` 应使用强密码、HTTPS、`CLOUDFILE_COOKIE_SECURE=true` 与最小化管理员数量。状态见 [STATUS.md](STATUS.md)。
 - **CSRF**：依赖 `Origin` 与 `Host`/`CLOUDFILE_WEB_BASE_URL` 比对、Cookie `SameSite=Lax` 与 HttpOnly；生产 `CLOUDFILE_WEB_BASE_URL` 必须与真实站点完全一致。跨站顶级导航未设独立 CSRF token；写接口均为 JSON/非简单请求并受 Origin 校验。
 - **公开响应与下载**：分享/文件解锁响应设置 `private, no-store`；下载使用 `attachment` 与安全 `Content-Disposition` 编码；预览仅服务端生成图片并带 `nosniff`。不要在反向代理层移除这些头或放宽缓存。
 - **PWA**：Service Worker 仅缓存静态壳；新增缓存逻辑必须同步更新 `web/src/pwa.test.ts`，不得缓存 `/api/`、`/dav/`、`/s/`（导航网络优先）、`/r/`、`/login`、`/device`、指标与健康检查。
-- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、容器镜像漏洞扫描、SBOM/cosign 签名、`cargo deny`、ClamAV 内容扫描与端到端加密；建议在 GA/生产发布前补外部渗透测试与供应链门禁。
+- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、容器镜像漏洞扫描、SBOM/cosign 签名、`cargo deny`、ClamAV 内容扫描与端到端加密；v0.5 新增的 Redis 限流、Nginx 429、TOTP 并发/限流/与部署启动也尚无回归测试。建议在 GA/生产发布前补外部渗透测试与供应链门禁。
 - **兼容性提示**：Content-Type 限制为可打印 ASCII 后，含控制字符或非 ASCII 的自定义 MIME 值会返回 400；如未来确需 RFC 2231 扩展参数，应引入结构化解析后再放开。
 
 ## 5. 运行方式

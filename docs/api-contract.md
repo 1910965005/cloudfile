@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范（实现对齐 v0.3 + v0.4 首批，已通过 GitHub Actions 契约漂移检查） |
-| 日期 | 2026-12-27 |
+| 文档状态 | 当前有效接口契约规范；v0.4.0 已对齐；v0.5 部分实现与目标契约见第 12 节，当前 `main` 未验收 |
+| 日期 | 2026-12-28 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
 | 关联文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[API 指南（Wiki）](wiki/API-Guide.md) |
 
-本文档定义跨模块统一的接口约定、错误码与端点目录。字段级定义、请求/响应 schema 与示例以提交的 OpenAPI 3.1 文档为准；若本文档与 OpenAPI 不一致，应视为契约漂移并修正。官方命令行客户端 `cloudfile-cli` 与本地同步引擎对这些接口的使用/退出码/状态格式见 [cloudfile-cli 架构与接口规范](cli-architecture.md) 与 [CLI 指南](wiki/CLI-Guide.md)。
+本文档定义跨模块统一的接口约定、错误码与端点目录。字段级定义、请求/响应 schema 与示例以提交的 OpenAPI 3.1 文档为准；若本文档与 OpenAPI 不一致，应视为契约漂移并修正。当前已发布的 `v0.4.0` 契约与实现一致；当前 `main` 上 v0.5 部分实现存在已知漂移（特别是 TOTP 登录联合响应与 capability 字段），已在第 12 节标注，未修正前不得验收或发布。官方命令行客户端 `cloudfile-cli` 与本地同步引擎对这些接口的使用/退出码/状态格式见 [cloudfile-cli 架构与接口规范](cli-architecture.md) 与 [CLI 指南](wiki/CLI-Guide.md)。
 
 ## 1. 基础约定
 
@@ -145,7 +145,7 @@
 
 ## 9. 端点目录（实现态，按模块）
 
-> **路由覆盖校验（2026-12-27）**：在 v0.9 基线 90 个路由基础上，v0.4 首批新增 4 个认证/管理端点（`GET /api/v1/auth/sessions`、`DELETE /api/v1/auth/sessions/{session_id}`、`POST /api/v1/auth/sessions/revoke-others`、`GET /api/v1/admin/audit/export`），全部登记在 `openapi/openapi.json` 并由 `crates/cloudfile/tests/api.rs` 契约测试校验；仅 `/metrics` 与 `/api/v1/openapi.json` 两个运维/契约端点不在 OpenAPI schema 中。契约漂移由 GitHub Actions `OpenAPI contract + Web` job 检查（提交 `e4e9a17` run 51862860456 通过）。
+> **路由覆盖校验（2026-12-27）**：在 v0.9 基线 90 个路由基础上，v0.4 首批新增 4 个认证/管理端点（`GET /api/v1/auth/sessions`、`DELETE /api/v1/auth/sessions/{session_id}`、`POST /api/v1/auth/sessions/revoke-others`、`GET /api/v1/admin/audit/export`），全部登记在 `openapi/openapi.json` 并由 `crates/cloudfile/tests/api.rs` 契约测试校验；仅 `/metrics` 与 `/api/v1/openapi.json` 两个运维/契约端点不在 OpenAPI schema 中。契约漂移由 GitHub Actions `OpenAPI contract + Web` job 检查；该检查只能证明生成物一致，不能替代行为与安全验收，当前 v0.5 缺口见 [STATUS.md](STATUS.md)。
 
 ### 9.1 系统/认证
 `GET /healthz`、`GET /readyz`、`GET /api/v1/system/info`、`GET /api/v1/system/capabilities`、
@@ -196,38 +196,39 @@
 - CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
 - 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。
 
-## 12. v0.5.0 API 增量草案（文档先行）
+## 12. v0.5.0 API 增量（部分实现，未验收；开发冻结）
 
-完整请求/响应字段在实现时同步到 OpenAPI 与 `web/src/api/schema.d.ts`；详细语义与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md) 第 4 节。
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。当前 `main` 上已有部分端点代码与 OpenAPI 条目，但**不代表功能已验收或可生产启用**。任何目标契约在实现前必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
 
 ### 12.1 系统能力与指标
 
-- `GET /api/v1/system/capabilities` 兼容追加可选字段：`rateLimitBackend`（`memory|redis`）、`multiInstance`、`redisConfigured`、`totpEnabled`、`totpConfigured`、`oidcRolesClaim`。
-- `GET /metrics` 追加 Redis/限流降级/SSE PubSub/TOTP/OIDC 角色同步指标（见规划文档 3.1）。
+- `GET /api/v1/system/capabilities` **目标**：在 M18 验收后兼容追加 `rateLimitBackend`（`memory|redis`）、`multiInstance`、`redisConfigured`；M20 验收后追加 TOTP 相关字段。**当前均未实现**。
+- `GET /metrics` 保留现有轻量 Prometheus 指标与 Redis 限流回退指标；不新增 OTel 导出、Grafana 或告警模板。Redis SSE Pub/Sub 尚未实现，现有 SSE Pub/Sub 计数为占位且无调用方，不得视为已交付；待 M18 实现后再定义其行为。
+- 不新增 OTel 相关 HTTP 端点或环境变量依赖。
 
-### 12.2 TOTP / MFA
+### 12.2 TOTP / MFA（后端已有部分代码，Web/契约/安全未验收）
 
 - `GET /api/v1/auth/totp`（浏览器会话）：`{enabled, enabledAt, recoveryCodesRemaining}`。
-- `POST /api/v1/auth/totp/setup`（浏览器会话）：返回一次性 `{secret, otpauthUri, expiresAt}` 并写 pending secret；已启用 409。
-- `POST /api/v1/auth/totp/enable`（浏览器会话）：`{code}`，成功返回 `{enabled:true, recoveryCodes:[...]}`（恢复码仅一次）。
+- `POST /api/v1/auth/totp/setup`（浏览器会话）：返回 `{secret, otpauthUri, expiresAt}` 并写 pending secret；已启用 409；pending secret 必须在 `expiresAt` 后失效（**安全修复待完成**）。
+- `POST /api/v1/auth/totp/enable`（浏览器会话）：`{code}`，成功返回 `{enabled:true, recoveryCodes:[...]}`（恢复码仅一次）；必须校验 pending secret 未过期。
 - `POST /api/v1/auth/totp/disable`（浏览器会话）：`{code}`（TOTP 或恢复码），成功 204。
-- `POST /api/v1/auth/local/login`：启用 TOTP 时返回 `200 {mfaRequired:true, expiresAt}` 并设置 `cloudfile_mfa` HttpOnly Cookie，不设置会话 Cookie；未启用时行为不变。
-- `POST /api/v1/auth/mfa/verify`（`cloudfile_mfa` challenge Cookie）：`{code}`（6 位 TOTP 或恢复码）；成功返回 `AuthMeResponse`、设置正常会话 Cookie 并清除 challenge；过期/失败/限流分别返回 401/400/429。
-- OIDC 回调需要 MFA 时设置 `cloudfile_mfa` Cookie 并重定向 `${CLOUDFILE_WEB_BASE_URL}/mfa`。
-- `POST /api/v1/admin/users/{user_id}/totp/reset`（平台管理员，本租户）：`{reason}` 1–500 字符，成功 204，写 `user.totp_reset` 审计。
+- `POST /api/v1/auth/local/login`：**正确契约是联合响应**：未启用 TOTP 返回 `AuthMeResponse`；启用 TOTP 时返回 `200 MfaRequiredResponse {mfaRequired:true, expiresAt}` 并设置 `cloudfile_mfa` HttpOnly Cookie，不设置会话 Cookie。**当前 OpenAPI/TypeScript 仍错误声明只返回 `AuthMeResponse`，M20 验收前必须修正。**
+- `POST /api/v1/auth/mfa/verify`（`cloudfile_mfa` challenge Cookie）：`{code}`（6 位 TOTP 或恢复码）；成功返回 `AuthMeResponse`、设置正常会话 Cookie 并清除 challenge；失败 400/401/429；过期 401。challenge 与验证码消费必须原子、一次性（**并发防重放修复待完成**），并按账户/challenge 做失败限流（**待实现**）。
+- OIDC 回调需要 MFA 时设置 `cloudfile_mfa` Cookie 并重定向 `${CLOUDFILE_WEB_BASE_URL}/mfa`；Web 必须提供 `/mfa` 页面（**待实现**）。
+- `POST /api/v1/admin/users/{user_id}/totp/reset`（平台管理员，本租户）：`{reason}` 1–500 字符，成功 204，写 `user.totp_reset` 审计；Web 管理入口待实现。
+- 错误码：`mfa_required`、`invalid_mfa_code`、`mfa_challenge_expired`、`mfa_challenge_rate_limited`。
 
-### 12.3 组织、多组织切换与管理后台
+### 12.3 组织、多组织切换与管理后台（冻结，未实现）
 
-- `GET /api/v1/organizations`（已登录）：当前用户所属组织列表 `{id, slug, name, role, current}`。
-- `POST /api/v1/auth/organizations/{organization_id}/switch`（浏览器会话）：切换当前组织并签发绑定目标组织成员档案的新会话，写 `organization.switched`。
-- `GET /api/v1/admin/organizations`、`POST /api/v1/admin/organizations`（平台管理员）：组织列表/创建 `{slug, name, ownerUserId?}`。
-- `GET /api/v1/admin/users?q=&limit=&offset=`、`PATCH /api/v1/admin/users/{user_id}`（组织管理员/平台管理员）：本组织用户列表/显示名/状态/组织管理员标记；不得越权提升平台管理员。
-- `GET/POST /api/v1/teams`、`GET/PATCH/DELETE /api/v1/teams/{team_id}`（组织管理员/平台管理员）：团队管理补全，现有成员角色接口保留。
-- `GET /api/v1/admin/roles`（组织管理员/平台管理员）：角色与成员总览。
-- `GET/POST /api/v1/admin/oidc-role-mappings`、`PUT/DELETE /api/v1/admin/oidc-role-mappings/{mapping_id}`（平台管理员）：`providerSlug, claimValue, targetType(platform_admin|organization_admin|team_member|space_member), teamId?, spaceId?, role?`；精确匹配、无通配符、仅同租户目标、每次变更写审计。
+以下仅为后续设计占位，**不纳入当前 v0.5.0 验收且没有对应 API 实现**：
+
+- `GET /api/v1/organizations`、`POST /api/v1/auth/organizations/{organization_id}/switch`；
+- `GET/POST /api/v1/admin/organizations`、`GET/PATCH /api/v1/admin/users/{user_id}`、团队管理补全、`GET /api/v1/admin/roles`；
+- `GET/POST/PUT/DELETE /api/v1/admin/oidc-role-mappings`。
+
+这些接口必须在身份/组织模型重新评审通过、进入实现排期后，才可加入本节与 OpenAPI。
 
 ### 12.4 错误与限流
 
-- Nginx 边缘限流与 API 统一 429：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}` + `Retry-After`。
-- MFA 错误码：`mfa_required`、`invalid_mfa_code`、`mfa_challenge_expired`、`mfa_challenge_rate_limited`。
-- OIDC 映射校验失败统一 `400 invalid_request`，跨租户/无权目标 `404 not_found`。
+- Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，带真实 `Retry-After`；**上游 API 429 必须原样透传**。当前边缘配置尚未满足，未验收。
+- MFA 错误码如上；组织/OIDC 映射错误码待该功能解冻后定义。

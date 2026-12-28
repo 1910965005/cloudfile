@@ -4,10 +4,10 @@
 | --- | --- |
 | 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11、独立 cloudfile-cli 与发布/Compose 组首期实现收敛） |
 | 架构版本 | v0.9.1 |
-| 日期 | 2026-12-26 |
+| 日期 | 2026-12-28（v0.5 冻结状态修订） |
 | 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
-| 关联文档 | [API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
-| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码 |
+| 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
+| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与冻结状态以 [STATUS.md](STATUS.md) 为准 |
 
 ## 版本记录
 
@@ -533,8 +533,8 @@
 ### 12.3 可观测性
 
 - 日志携带请求追踪标识、上传会话 ID、任务 ID 和 pack ID。
-- 指标覆盖上传成功率、失败原因、活跃会话数、分片失败率、过期会话数、孤儿对象数、任务积压和任务延迟、缩略图生成成功率、缩略图/pack 数量与容量、预览缓存命中率、存储用量。
-- 对配额异常、任务持续失败、对象校验失败、缩略图 pack 孤儿增长和对象存储错误设置告警。
+- 轻量 `/metrics` 与运维摘要覆盖上传成功率、失败原因、活跃会话数、分片失败率、过期会话数、孤儿对象数、任务积压和任务延迟、缩略图生成成功率、缩略图/pack 数量与容量、预览缓存命中率、存储用量。
+- 配额异常、任务持续失败、对象校验失败、缩略图 pack 孤儿增长和对象存储错误通过日志/指标观察；项目不内置 OTel、Grafana 或告警模板（M17 已取消）。
 
 ### 12.4 演进路线（v0.7 更新）
 
@@ -555,7 +555,7 @@
 8. **阶段 7：预览与缩略图** — 首期已交付（单对象后端），pack 后端按指标演进
    独立预览 Worker、`PreviewStore` 抽象、单对象后端、预览权限 API、上传异步触发与派生资产清理；pack 后端与热缓存延后。
 9. **阶段 8：生产加固与可观测性**
-   Prometheus/OTel、请求追踪、限流与并发保护、配额管理 API、备份恢复、`cargo nextest`/`cargo deny`/Playwright E2E/CI。
+   轻量 Prometheus 指标、请求 ID、限流与并发保护、配额管理 API、备份恢复、契约检查与 CI（复杂观测性 M17 已取消，Playwright E2E 暂缓）。
 10. **阶段 9：Web 界面全面优化与 upload-core 包化**
     按 `docs/web-ui-guide.md` 实施 Nextcloud 式应用壳、稳定 ID 路由、Proton Drive 视觉 + OneDrive 文件交互、Windows Fluent 默认主题与模块化主题系统；抽离 upload-core 独立包与 IndexedDB 持久化，逐步补充设置/管理后台/团队/授权/Token/配额/审计界面。
 11. **阶段 10：变更流与增量同步协议**
@@ -624,7 +624,7 @@
 | T5 | 对象存储适配 | 官方 `aws-sdk-s3`；显式配置 endpoint、path-style、CRC64NVME，不依赖 SDK 默认校验算法；适配层隔离 RustFS 与生产 S3 差异 |
 | T6 | Web 前端 | React + TypeScript strict + Vite + pnpm；TanStack Query / Router / Virtual；shadcn/ui + Tailwind；OpenAPI 生成客户端；`upload-core` 独立包负责分片、并发、重试、IndexedDB 进度；OIDC 使用 Authorization Code + PKCE |
 | T7 | Worker、CLI 与桌面端 | 预览 Worker 为独立 Rust 容器，调用 `libvips` / `ffmpeg` / `poppler`；pack 写入器用 Rust；CLI 用 Rust + `clap`；桌面端后续使用 Tauri 2 复用 React SPA |
-| T8 | 工程与观测 | 日志 `tracing` + JSON；OpenTelemetry OTLP；Prometheus 指标；`cargo nextest`、`sqlx::test`、`clippy`、`cargo-deny`、Vitest、Playwright；Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC |
+| T8 | 工程与观测 | 日志 `tracing` + JSON、请求 ID、轻量 Prometheus 指标（不引入 OTel/复杂观测性）；`cargo nextest`、`sqlx::test`、`clippy`、`cargo-deny`、Vitest（Playwright 暂缓）；Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC |
 
 阶段 0 需优先验证以下技术点，并形成自动化兼容性测试或测试记录：
 
@@ -913,21 +913,20 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 
 - **A Web 批量操作与审计 UI**：Web 文件页多选批量移入回收站/移动；活动页平台管理员支持审计导出（CSV/JSON）；后续迭代：虚拟滚动、IndexedDB 续传、通知中心、Webhook/文件请求管理 UI。
 - **B 搜索升级**：迁移 `0015_search_trgm.sql` 启用 `pg_trgm` 并给 `lower(file.name)`/`lower(folder.name)` 建立 GIN trigram 索引，加速现有名称模糊搜索；后续迭代：标签/收藏/最近访问、跨空间移动、去重/秒传、PDF/视频预览。
-- **D1 账号安全（首轮）**：新增活跃会话管理 API/设置页 UI：列出当前用户有效会话、撤销指定会话、撤销其他会话；TOTP/Passkey/WebAuthn 作为下一轮安全里程碑（见后续规划）。
+- **D1 账号安全（首轮）**：新增活跃会话管理 API/设置页 UI：列出当前用户有效会话、撤销指定会话、撤销其他会话；TOTP/Passkey/WebAuthn 作为下一轮安全里程碑（TOTP 当前仅部分后端实现，见 [STATUS.md](STATUS.md)）。
 - **D2 Token 与权限（首轮）**：审计导出 `GET /api/v1/admin/audit/export`（平台管理员，JSON/CSV，支持时间范围与 action 过滤）；现有 Token scope/过期管理继续沿用；IP allowlist/更细粒度 scope 后续推进。
 - **E1 PWA**：新增 `web/public/manifest.webmanifest`、Service Worker 静态壳缓存与图标，注册后支持安装/离线壳；不缓存 API 敏感响应（仅静态资源与离线提示）。
 - 详细接口见 [API 契约](api-contract.md) 2.2/2.3；验证与发布记录见 [发布说明](wiki/Release-Notes.md)。
 
-## 30. v0.5.0 架构：多实例、可观测性、TOTP、组织与 OIDC RBAC
+## 30. v0.5.0 架构：共享限流、边缘限速、部署基线与 TOTP（开发冻结）
 
-`v0.5.0` 设计基线见 [v0.5.0 规划与设计](v0.5.0-planning.md)，总体约束如下：
+`v0.5.0` 当前处于开发冻结，`v0.4.0` 是唯一生产支持版本。状态以 [STATUS.md](STATUS.md) 为准，完整设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **可观测性（方案 A）**：不做 API → 异步任务/Worker/Webhook/预览的 `traceparent` 全链路传播；可选 OTel OTLP traces/metrics/logs 导出 + Grafana Dashboard/Prometheus 告警模板；traces 仅 API HTTP span，Worker/预览/Webhook 通过 `taskId`/`deliveryId` 日志和指标关联。
-- **Redis 可选增强**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流与本地 SSE；显式多实例模式未配置 Redis 则 API 启动失败；运行时 Redis 不可用回退本地限流/本地 SSE 并告警，不阻断主服务。第一阶段只用于共享令牌桶限流与 SSE Pub/Sub，不缓存会话/权限/元数据；任务租约/幂等仍以 PostgreSQL 为唯一事实来源。
-- **边缘限速**：生产 Nginx 支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认全部关闭，超限统一 `429 rate_limited` JSON + `Retry-After`；上传限速与直传 S3 限速不做。
-- **Compose 与发布冒烟**：只维护 Compose 组，新增可选 Redis/外部 DB/外部 S3 overlay；Release workflow 在 tag 发布后自动拉起单实例 HTTP 与 Caddy HTTPS 栈做冒烟（多实例冒烟暂缓）。
-- **TOTP 2FA**：所有用户可选启用；secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 进行 AES-256-GCM 加密，恢复码仅存哈希；登录增加 `cloudfile_mfa` 短时 challenge Cookie；平台管理员可重置本租户用户 TOTP 并写审计；服务器 shell break-glass CLI 处理唯一管理员丢失凭据；Passkey/WebAuthn 放在 `v0.5.0` 后期。
-- **组织、多组织与租户管理员**：新增组织领域实体（底层沿用 `tenant_id` 隔离边界并迁移到跨组织 `user_identity`/`organization_member` 模型）、`organization_admin` 角色、多组织切换与管理后台（用户/团队/空间/成员/角色/OIDC 映射）。
-- **OIDC 角色 RBAC**：claim 名称可配置（默认 `roles`），使用精确角色映射而非用户组；映射规则存数据库并通过平台管理员 API/UI 管理，env 仅首次初始化；登录时按 IdP 角色同步并回收，本地手工授予在下次登录被覆盖；允许自动授予平台管理员但必须显式配置、租户内生效并写审计。
+- **可观测性（M17 已取消）**：不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性平台。架构只保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 和结构化日志。
+- **Redis 共享限流与 SSE**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 不可用回退本地能力并告警，不阻断主服务。第一阶段 Redis 用于共享限流与跨实例 SSE Pub/Sub，不缓存会话/权限/元数据。当前仅实现共享限流，Redis SSE Pub/Sub 未实现，跨实例 SSE 仍使用既有 PostgreSQL `LISTEN/NOTIFY`。任务租约、幂等与业务状态仍以 PostgreSQL 为唯一事实来源。
+- **边缘限速**：目标是由 Nginx 按 API、认证、下载/分享、WebDAV 分类支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认关闭，边缘产生的 429 使用统一 `rate_limited` JSON + `Retry-After`，且不得改写上游 API 429。当前实现尚未达到该设计，不能验收。
+- **Compose 与发布冒烟**：只维护 Compose 组，可选 Redis/外部 DB/外部 S3 overlay；发布后对单实例 HTTP 与 Caddy HTTPS 栈冒烟。必须补充当前源码 overlay 的真实启动验证；当前 `main` 生产模板缺少 TOTP 密钥注入，源码栈不能正常启动。
+- **TOTP 2FA（部分实现，禁止启用）**：目标为所有用户可选启用，secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 做 AES-256-GCM 加密，恢复码仅存哈希，登录增加 `cloudfile_mfa` 短时 challenge Cookie，平台管理员可重置本租户用户并写审计，服务器 shell break-glass CLI 处理唯一管理员丢失凭据。当前缺少 Web `/mfa` 与安全中心、并发与限流安全保障、测试及部署接线，不构成可用功能。
+- **组织、多组织、OIDC 角色 RBAC、Passkey**：已冻结，当前不实现，不纳入 v0.5 当前验收；需在 M18-M20 验收后单独评审身份模型和排期。
 
-API 增量草案见 [API 契约](api-contract.md) 第 12 节；部署/环境变量见 [部署指南](deployment.md) 第 8 节。
+当前 API 实现与缺口见 [API 契约](api-contract.md) 第 12 节；部署边界见 [部署指南](deployment.md) 第 8 节。

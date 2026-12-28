@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效状态与任务规划（v0.4.0 已发布，v0.5.0 设计启动：多实例/可观测性/TOTP/组织与 OIDC RBAC） |
-| 日期 | 2026-12-27 |
+| 文档状态 | 历史阶段交付与当前任务规划；当前状态以 [STATUS.md](STATUS.md) 为准（v0.4.0 已发布，v0.5.0 开发冻结） |
+| 日期 | 2026-12-28 |
 | 对应架构 | [架构设计 v0.9](architecture.md) |
 | 对应决策 | [决策记录 v0.9](decisions.md) |
 | 接口契约 | [API 契约与接口规范](api-contract.md) |
@@ -11,9 +11,11 @@
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
 | 实施与操作文档 | [项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[成本与价格](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md)、[生产部署](deployment.md)、[运维手册](operations.md) |
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
-| 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 下一步 M11 共享安全与授权管理，以及阶段 12-13 后续规划与验收标准 |
+| 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 M11 共享安全与授权管理，以及后续规划与验收标准 |
 
-## 1. 当前状态总览
+> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前 v0.5 完成度”。当前发布基线、未验收半成品与冻结范围统一见 [STATUS.md](STATUS.md)。生产只支持 `v0.4.0`；当前 `main` 不得部署。
+
+## 1. 历史阶段与规划总览
 
 ### 1.1 已交付阶段
 
@@ -27,7 +29,7 @@
 | 阶段 5 | 已完成 | Web 登录与工作区、空间/目录浏览、新建文件夹、下载入口、统一上传管理器；浏览器端 CRC64NVME、分片并发、失败重试、取消、会话持久化与刷新后续传 |
 | 阶段 6 | 已完成 | `cloudfile worker` 生命周期 Worker、`upload.cleanup`/`file.cleanup` 幂等清理、过期上传扫描、删除文件配额返还与无引用 blob 清理、配额对账、平台管理员运维摘要 API、死信结构化错误日志 |
 | 阶段 7（首期 + 7E） | 已完成 | 独立 `cloudfile-preview` Worker（图片 sm/md、WebP/JPEG、EXIF、输入限制）、状态/内容 API、pack 阈值封口/Range 读取/空包 GC、LRU 缓存；视频/PDF/Office 预览仍待后续 |
-| 阶段 8（首期） | 已完成 | `/metrics`、`x-request-id`、分类限流/并发保护（429/503）、管理员配额读写与审计、运维摘要、统一错误与契约门禁；OTel、多实例共享限流与自动化告警仍后续 |
+| 阶段 8（首期） | 已完成 | `/metrics`、`x-request-id`、分类限流/并发保护（429/503）、管理员配额读写与审计、运维摘要、统一错误与契约门禁；复杂观测性（M17）已取消；多实例共享限流当前仅部分实现、未验收 |
 | 阶段 9（Phase 1-3 + v0.9 收敛） | 已完成 | 应用壳/稳定 ID 路由/Fluent 主题、文件列表/网格/预览/上传/详情/移动/复制/回收站、设置/API Token/上传偏好、管理员配额/应急模式、`upload-core` workspace 包、位置栏融合/长文件名/搜索/登录/移动端体验收敛 |
 | 阶段 10（首期） | 已完成 | `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒、`compact_space`/`prune_expired_changes`、Web SSE Query 失效联动 |
 | 阶段 11 / v0.8 首批（M6-M10） | 首期已实现 | 回收站（含批量/清空）、公开只读分享与统一 `/s/{token}/download`、内部共享列表/授权边界、文件多版本、WebDAV 网关、Rust CLI、异步文件夹复制、高性能清理、文件请求 `/r/{token}`、搜索 `/search`、活动 `/activity`、Webhook；Web M9/M10 页面；仍待公开分享增强与授权管理 UI |
@@ -52,21 +54,25 @@
   - `0011_async_copy_trash.sql`：`copy_job`、`folder.staging_job_id`、`trash_batch`/`trash_batch_item`
   - `0012_file_requests_search_activity_webhooks.sql`：`file_request`/`file_request_upload`、`webhook`/`webhook_delivery`、搜索索引
   - `0013_share_security_authorization.sql`（M11）：分享密码/次数/固定版本/访问会话表，目录与成员查询索引
+  - `0014_cli_device_auth.sql`：CLI Device Flow 设备授权
+  - `0015_search_trgm.sql`：`pg_trgm` 名称搜索索引（v0.4.0）
+  - `0016_totp_2fa.sql`：TOTP、恢复码与 MFA challenge（v0.5 M20 部分实现，未验收）
 - 后台队列与 Worker：`cleanup`（`worker`）、`preview`（`preview-worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）；均支持 `--once` 与任务归档/死信。
 - 运维：`GET /api/v1/admin/ops/summary`、`/metrics` 覆盖 HTTP/限流/配额/上传/预览/pack/同步/任务/copy/trash 指标；运维手册与 Runbook 已更新。
 - 契约：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 由 Rust DTO 生成并检查漂移；跨模块约定见 [API 契约与接口规范](api-contract.md)。
-- 验证基线：2026-12-26 **GitHub Actions 全量 CI 通过**（提交 `e4e9a17`，[run 51862860456](https://github.com/1910965005/cloudfile/actions/runs/51862860456)：fmt/clippy/全量 SQLx 集成测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 51 tests/Web build）；本地定向回归与开发栈真实 HTTP 冒烟（M11 密码解锁/次数/固定版本/manifest/目录与成员、文件夹复制、回收站批量永久删除等）同样通过。全量测试命令与已知资源约束见 §6。
+- 历史验证基线（2026-12-26）：当时 GitHub Actions 全量 CI 与本地定向回归通过，记录保留在发布说明；当前状态与是否存在未验收缺口统一见 [STATUS.md](STATUS.md)。全量测试命令与已知资源约束见 §6。
 
 ### 1.3 当前边界与已知缺口
 
 - 预览仅静态图片；视频首帧、PDF 首页、Office 预览尚未实现；pack 为顺序拼接。
 - 公开分享水印/二维码、访问分析图表、文件请求可选审核/隔离目录与更强匿名限流、Webhook 管理 UI、邮件/IM/站内通知渠道尚未实现（M11 仅覆盖密码/次数/固定版本/统计/manifest 与内部授权管理）。
-- Web 尚无批量选择/批量操作、TanStack Virtual 大目录、RHF/Zod 表单体系、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；E2E 按决定暂缓。
+- Web 已实现批量选择/移入回收站/同空间移动与基础 PWA（v0.4.0）；尚无 TanStack Virtual 大目录、RHF/Zod 表单体系、管理员任务重放/审计检索 UI、IndexedDB 续传持久化；E2E 按决定暂缓。
 - WebDAV 暂不支持 `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT；桌面客户端手工验收待补。
-- 搜索为名称元数据 `LIKE` 查询，未启用 trigram/全文索引；活动/搜索/共享列表为 `limit/offset`，暂无游标分页。
+- 搜索为名称元数据 `LIKE` 查询并已启用 `pg_trgm` GIN 索引（`0015`）；全文/标签/收藏未实现。活动/搜索/共享列表为 `limit/offset`，暂无游标分页。
 - 跨空间移动未开放；复制跨空间已支持且目标冲突支持 `fail`/`rename`；移动仍限同空间。
-- 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OTel OTLP、多实例共享限流、OpenAPI SDK、Tauri 桌面端与 PWA。
+- 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OpenAPI SDK、Tauri 桌面端。
 - 自动化门禁为 Rust 测试 + OpenAPI/Web schema + Web Vitest + 容器冒烟；Playwright E2E 暂不纳入当前路线。
+- **v0.5.0 相关未验收项**：M18 Redis 共享限流、M19 边缘限速/Compose、M20 TOTP 仅部分实现（详见 [STATUS.md](STATUS.md)）；M17 已取消；组织/多组织、OIDC RBAC、Passkey 冻结。
 
 ### 1.4 v0.4 首批方向（2026-12-27 启动）
 
@@ -80,11 +86,12 @@
 
 接口与架构见 [API 契约](api-contract.md) 2.2/2.3、[架构设计](architecture.md) 29；实现与验证记录见 [发布说明](wiki/Release-Notes.md) 0.7。
 
-### 1.5 v0.5.0 规划（2026-12-27 启动）
+### 1.5 v0.5.0 开发冻结（2026-12-28 重整）
 
-- 前置：`v0.4.0` 已独立发布（协作体验 + 安全基线）。
-- 主题：Compose-only 多实例生产基线 + 可选 OTel 可观测性 + Nginx 边缘限速/发布冒烟 + TOTP 2FA + 组织/多组织/租户管理员 + OIDC 角色 RBAC + Passkey（后期）。
-- 明确不做：Helm/K8s、跨异步任务 traceparent 全链路追踪、会话/权限 Redis 缓存（第一阶段）、上传带宽限速、Playwright E2E、SCIM。
+- **当前状态**：`v0.4.0` 是唯一生产支持版本；`main` 上 M18 Redis 共享限流、M19 边缘限速/Compose、M20 TOTP 为未验收部分实现，不能发布或默认启用。完整事实见 [STATUS.md](STATUS.md)。
+- **本次重整**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki；**取消 M17 可观测性 A 全部内容**（不做 OTel/Grafana/告警模板），仅保留轻量 `/metrics`、请求 ID 与结构化日志。
+- **范围**：Redis 第一阶段为共享限流 + SSE Pub/Sub；当前只实现限流，Redis SSE Pub/Sub 尚未实现，既有跨实例 SSE 仍沿用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
+- **解冻条件**：先完成文档基线评审，再按 M18 → M19 → M20 → M24 单项验收推进；每个里程碑的接口、Web、测试、部署与文档必须同时满足验收清单。
 - 完整决策、架构/API/验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)；Wiki 摘要见 [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md)。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
@@ -95,7 +102,7 @@
 | P2 | `upload-core` 包化时机 | 先保持 `web/src/upload-core` 独立模块边界；阶段 9 抽为 workspace 包并加入 IndexedDB 持久化，供 SPA 与后续 Tauri 复用 |
 | P3 | 认证保持服务端会话 | 继续使用服务端 HttpOnly Cookie、SameSite/Origin 校验与后端 PKCE；不把 OIDC token 放入浏览器存储，`oidc-client-ts` 不再作为必选依赖 |
 | P4 | Worker 拆分策略 | 生命周期 Worker 继续以 `cloudfile worker` 子命令提供；预览处理必须拆为独立预览 Worker 进程/镜像与受限子进程，不与 API/生命周期 Worker 共享解码进程 |
-| P5 | 可观测性分步落地 | 阶段 7 保持结构化日志与操作摘要；阶段 8 增加 Prometheus 指标、OTel 导出、request ID 贯穿与限流/告警 |
+| P5 | 可观测性分步落地 | 阶段 7 保持结构化日志与操作摘要；阶段 8 增加轻量 Prometheus 指标、request ID 贯穿与限流/并发保护；M17 复杂观测性（OTel/Grafana/告警模板）已取消，不再实施 |
 | P6 | 存储后端保持单实例 | 当前保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`；多存储后端与能力矩阵在需要时引入 `storage_backend` 表和选择策略，不在阶段 7 提前泛化 |
 | P7 | 删除语义与回收站 | 当前删除为逻辑删除并立即清理无引用 blob；阶段 11 引入回收站时改为延迟清理（保留期后 purge），并允许恢复未过期文件 |
 
@@ -215,7 +222,7 @@ Web SPA / CLI / 后续客户端
 ### 阶段 8：生产加固与可观测性（首期已完成）
 
 - **首期已交付**：Prometheus `/metrics`（HTTP/限流/配额计数与任务、上传、预览、pack、同步、配额数据库 gauge）；`x-request-id` 请求 ID 与结构化日志/任务 ID 关联；按客户端与类别的令牌桶限流（429 + `Retry-After`）与同时请求并发保护（503）；管理员空间配额读写 API 与 `quota.updated` 审计；运维/备份/告警手册 [operations.md](operations.md)；CI 已覆盖 fmt/clippy/测试/RustFS 兼容/契约/Web 构建测试。
-- **后续项**：OpenTelemetry OTLP 导出、多实例共享限流/网关规则、`cargo nextest`/`cargo deny`、Playwright 基础 E2E 与告警规则自动化部署。
+- **后续项**：多实例共享限流（当前 main 仅部分实现、未验收）、`cargo nextest`/`cargo deny`、镜像扫描与 Playwright 基础 E2E（暂缓）；M17 观测性导出与告警模板自动化已取消。
 - 验收：核心指标可抓取告警；死信与失败任务可定位；配额可审计调整；关键路径具备 CI 回归（E2E 后续补充）。
 
 ### 阶段 9：Web 界面全面优化与 upload-core 包化
@@ -304,18 +311,18 @@ Web SPA / CLI / 后续客户端
 | 候选项 | 内容 | 依赖 | 适用目标 |
 | --- | --- | --- | --- |
 | A. Web UI Phase 1（已完成） | 应用壳、稳定 ID 路由、Windows Fluent 主题、文件主界面（Proton + OneDrive 风格） | 现有 API 足够，不需要先补后端 | 尽快交付完整 Web 网盘体验、便于你进行界面验收 |
-| B. 阶段 8 生产加固与可观测性（首期已完成） | 指标/请求 ID/限流/配额管理 API/运维手册；OTel/E2E 后续 | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
+| B. 阶段 8 生产加固与可观测性（首期已完成） | 轻量指标/请求 ID/限流/配额管理 API/运维手册；M17 复杂观测性已取消，E2E 暂缓 | 现有生命周期与预览 Worker | 面向生产部署与运维监控 |
 | C. 阶段 7E pack 后端（已完成） | 预览 pack 阈值封口、Range 读取、pack GC 与 LRU 热缓存 | 需要先评估单对象数量/延迟指标 | 预览对象规模增长后的性能优化 |
 | D. 阶段 10 变更流与增量同步协议（首期已完成） | 持久化变更日志、快照+游标拉取、SSE 通知、checkpoint/compaction、Web SSE 失效联动；后续客户端同步库/性能优化按指标推进 | 已交付后端与 Web SSE 联动 | 所有客户端增量同步与性能基础 |
 
-说明：A/C/B/D 已按 D → A → C → B 顺序交付首期；后续优先项为 Web Phase 2/3、OTel/E2E 与按指标推进的同步/pack 性能优化。
+说明：A/C/B/D 已按 D → A → C → B 顺序交付首期；后续优先项为 Web Phase 2/3、按指标推进的同步/pack 性能优化与冻结项单项验收（不再包含 M17 观测性，E2E 暂缓）。
 
 ### 阶段 8 近期迭代清单（下一阶段起点）
 
 | 顺序 | 任务 | 主要涉及模块 | 验收 |
 | --- | --- | --- | --- |
 | 1 | Prometheus 指标与 `/metrics`（已完成） | API 指标模块 + 数据库抓取快照 | 指标可抓取，覆盖任务/上传/预览/pack/同步/配额 |
-| 2 | 请求/任务追踪 ID（已完成首期，OTel 后续） | `tracing` span、`x-request-id`、任务 payload 关联 | 日志可按 request/task 检索 |
+| 2 | 请求/任务追踪 ID（首期完成，最终基线） | `tracing` span、`x-request-id`、任务 payload 关联；不引入 OTel | 日志可按 request/task 检索 |
 | 3 | 限流与并发保护（已完成） | API 中间件、上传/下载/预览分类限流配置 | 超限返回稳定 429/503 并记录指标 |
 | 4 | 管理员配额管理 API（已完成） | 空间配额读写、审计 | 管理员可调整 quota 并记录审计 |
 | 5 | 工程门禁与 E2E（CI 已有；Playwright E2E 按用户决定暂缓，nextest/deny 后续） | nextest/cargo-deny | 流水线门禁通过（E2E 另行排期） |

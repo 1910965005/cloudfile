@@ -38,12 +38,12 @@
 | T5 | 对象存储 | 官方 aws-sdk-s3；显式 CRC64NVME 与 RustFS 兼容测试 |
 | T6 | Web 前端 | React + TypeScript strict + Vite + pnpm；TanStack、shadcn/ui、upload-core |
 | T7 | Worker/CLI/桌面 | Rust 预览 Worker、CLI；桌面端后续 Tauri 2 复用 SPA |
-| T8 | 工程与观测 | tracing + OTel + Prometheus；Rust/前端自动化测试与 Compose 开发环境 |
+| T8 | 工程与观测 | tracing + 轻量 Prometheus + 请求 ID；不引入 OTel/复杂观测性（M17 已取消）；Rust/前端自动化测试与 Compose 开发环境 |
 | P1 | Web 渐进升级 | 保留现有 React 基线与手写 CSS，阶段 8/9 逐步引入路由/虚拟列表/统一组件体系，不在阶段 7 前全量重写 |
 | P2 | upload-core 包化 | 先保持独立源码模块边界，阶段 9 抽为 workspace 包并增加 IndexedDB 持久化 |
 | P3 | 服务端会话认证 | 继续使用 HttpOnly Cookie、SameSite/Origin 校验与后端 PKCE；不在浏览器保存 OIDC token |
 | P4 | Worker 拆分 | 生命周期 Worker 保留 `cloudfile worker` 子命令；预览处理拆为独立 Worker 进程/镜像与受限子进程 |
-| P5 | 可观测性分步 | 阶段 7 前保持结构化日志与运维摘要，阶段 8 增加 Prometheus/OTel/限流/告警 |
+| P5 | 可观测性分步 | 阶段 7 前保持结构化日志与运维摘要，阶段 8 增加轻量 Prometheus/限流/并发保护；M17 复杂观测性（OTel/Grafana/告警模板）已取消 |
 | P6 | 单存储实例 | 保留单 bucket + `CLOUDFILE_S3_PUBLIC_ENDPOINT`，多后端/能力矩阵按需在后续阶段引入 |
 | P7 | 删除与回收站 | 当前逻辑删除后立即清理无引用 blob；阶段 11 引入回收站时改为延迟清理并支持恢复 |
 | W1 | Web 路由方案 | 采用稳定 ID 目录路由 `/files/space/{spaceId}`、`/files/space/{spaceId}/folder/{folderId}`；视图/排序用查询参数 |
@@ -791,7 +791,7 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 ### 结论
 
 - 日志：`tracing` + `tracing-subscriber` JSON 输出；请求追踪 ID 贯穿 API、任务和存储调用。
-- 指标与追踪：OpenTelemetry（OTLP）+ Prometheus 指标；健康检查 `/healthz`。
+- 指标与追踪：仅保留轻量 Prometheus 指标、请求 ID 与结构化日志；原 OpenTelemetry 计划已由 V5-2 取消，不再引入复杂观测性组件；健康检查 `/healthz`。
 - Rust 质量门禁：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo nextest`、`cargo deny`（依赖许可证/漏洞/重复版本）；主服务 crate 禁止 `unsafe`。
 - 测试：SQLx 数据库测试；PostgreSQL + RustFS 集成测试；任务并发/租约测试；前端 Vitest + Testing Library + Playwright E2E；OpenAPI 生成物漂移检查。
 - 开发环境：Docker Compose 提供 PostgreSQL、固定版本 RustFS 与轻量 OIDC（Dex 或 Keycloak）；版本固定并纳入兼容性矩阵。
@@ -825,8 +825,8 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 ### P5 可观测性分步落地
 
-- **结论**：当前以结构化 `tracing` 日志、死信 `error` 日志和 `GET /api/v1/admin/ops/summary` 作为基础运维手段；阶段 8 增加 Prometheus 指标、OTel 导出、请求/任务 ID 贯穿、限流与告警接入。
-- **理由**：先保证生命周期正确性与死信可见，再引入指标/追踪后端依赖，避免拖慢阶段 7。
+- **结论**：以结构化 `tracing` 日志、死信 `error` 日志和 `GET /api/v1/admin/ops/summary` 作为基础运维手段；阶段 8 增加轻量 Prometheus 指标、请求/任务 ID 贯穿、限流与并发保护。M17 复杂观测性（OTel/Grafana/告警模板）已取消，不引入追踪后端依赖。
+- **理由**：先保证生命周期正确性与死信可见；轻量指标与日志已满足运维基线，避免为复杂观测性增加依赖与维护成本。
 
 ### P6 单存储实例
 
@@ -970,6 +970,27 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 
 ---
 
+---
+
+## v0.5.0 决策（文档冻结基线，2026-12-28 修订）
+
+- **V5-1 部署边界**：只维护 Compose 组，不做 Helm/K8s；`v0.4.0` 为当前唯一生产支持版本。
+- **V5-2 可观测性（已取消）**：放弃 M17 可观测性 A 的全部内容，不实施 OTel/OTLP、Grafana Dashboard、Prometheus 告警规则模板或其他复杂观测性。保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 与结构化日志作为最低运维基线。
+- **V5-3 Redis 依赖**：Redis 是可选增强依赖；单实例可不启用；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 异常时共享限流回退进程内限流并告警，不阻断主服务。
+- **V5-4 Redis 范围**：Redis 第一阶段用于共享限流与跨实例 SSE Pub/Sub，不用于会话、权限或元数据缓存。当前仅实现限流；Redis SSE 尚未实现，期间跨实例 SSE 继续使用已验证的 PostgreSQL `LISTEN/NOTIFY`，预留的 SSE Pub/Sub 指标在实现前不得计为已完成。
+- **V5-5 边缘限速**：按 API、认证、下载/分享、WebDAV 分类限速；默认关闭；API 与边缘统一 429 JSON 并保留准确 `Retry-After`；不改写上游 429；上传与直传 S3 限速不做。
+- **V5-6 发布冒烟**：发布 tag 后自动拉起单实例 HTTP/HTTPS 栈验证 `/readyz`、基础流程与安全头；CI 还必须能用当前源码 overlay 启动真实栈，不能只做 `compose config`。
+- **V5-7 TOTP**：可选启用；secret 加密存储；恢复码只存哈希；挑战与验证码消费必须原子且一次性；失败限流；平台管理员可在本租户重置并写审计；唯一管理员丢失凭据走服务器侧 break-glass CLI；缺少 Web 流程与测试前不得启用。
+- **V5-8 OIDC RBAC**：角色精确映射、claim 可配置、DB 存储、登录同步覆盖本地手工授予、自动平台管理员需显式配置并审计；**冻结，未进入当前实现排期**。
+- **V5-9 组织**：新增组织实体、多组织切换与组织管理员；**冻结，需单独身份模型评审**。
+- **V5-10 Passkey**：在 TOTP 完整验收并稳定后实施；**当前冻结**。
+- **V5-11 供应链**：`cargo deny` 与镜像扫描优先进入 CI，SBOM/cosign 后置；当前尚未进入 CI。
+- **V5-12 功能冻结与文档优先**：自 2026-12-28 起暂停新功能。文档、API 契约、部署与实际代码必须先完成对齐；未验收的部分实现不得默认启用、不得进入发布说明。完成基线评审后按 M18→M19→M20→M24 单项解冻；M21-M23 另行评审。
+
+当前状态只在 [STATUS.md](STATUS.md) 维护；完整设计与验收见 [v0.5.0 规划](v0.5.0-planning.md)。
+
+---
+
 ## 参考链接汇总
 
 - OpenCloud 身份与认证：
@@ -1007,4 +1028,3 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
   - [Tauri 2](https://v2.tauri.app/)
   - [React](https://react.dev/)
   - [TanStack Query](https://tanstack.com/query)
-  - [OpenTelemetry Rust](https://opentelemetry.io/docs/languages/rust/)

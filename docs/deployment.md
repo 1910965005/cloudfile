@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前发布：[`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；首次发布 `v0.1.0`。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前唯一生产支持发布：[`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；首次发布 `v0.1.0`。当前 `main` 含未验收的 v0.5 部分实现，不得用于生产；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -203,15 +203,16 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
 
-## 8. v0.5.0 规划中的部署增量（文档先行）
+## 8. v0.5.0 当前状态与部署边界（开发冻结）
 
-详细设计见 [v0.5.0 规划与设计](v0.5.0-planning.md)；实现前以下行为尚未生效：
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **Compose-only 扩展**：新增 `compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并去除本地依赖）；不做 Helm/K8s。
-- **Redis/多实例**：`CLOUDFILE_REDIS_URL` 未配置时单实例使用内存限流；`CLOUDFILE_MULTI_INSTANCE=true` 且未配置 Redis 时 API 拒绝启动；运行时 Redis 不可用回退本地限流/SSE，不阻断主服务。支持外部 Redis（含 `rediss://`）。
-- **TOTP 密钥**：`scripts/init-prod-env.sh` 生成 `CLOUDFILE_TOTP_ENCRYPTION_KEY`（32 字节）；缺失/错误/变更时 API 启动失败，提示临时将 `CLOUDFILE_TOTP_ENABLED=false` 跳过二次验证或更换密钥后重置用户重新绑定。密钥需与数据库一起备份但分开保管。
-- **Nginx 边缘限速**（全部默认关闭）：`CLOUDFILE_EDGE_RATE_LIMIT_ENABLED`、`CLOUDFILE_EDGE_RATE_LIMIT_PER_SECOND`、`CLOUDFILE_EDGE_RATE_LIMIT_BURST`、`CLOUDFILE_EDGE_CONN_LIMIT_ENABLED`、`CLOUDFILE_EDGE_CONN_LIMIT_PER_IP`、`CLOUDFILE_EDGE_BANDWIDTH_LIMIT_ENABLED`、`CLOUDFILE_EDGE_BANDWIDTH_KBPS`、`CLOUDFILE_EDGE_BANDWIDTH_AFTER_KB`；超限统一 429 JSON + `Retry-After`；Caddy 后置时需正确设置真实客户端 IP 才能按 IP 限速。
-- **OIDC RBAC**：`CLOUDFILE_OIDC_ROLES_CLAIM`（默认 `roles`）与一次性初始化 `CLOUDFILE_OIDC_ROLE_MAPPINGS`；后续映射以数据库和平台管理员 `/admin/oidc-mappings` 为准。
-- **发布后自动 Compose 冒烟**：tag 发布并推送 GHCR 后，Release workflow 自动启动单实例 HTTP 与 HTTPS（Caddy 内部 CA）临时栈，验证 `/readyz`、系统信息、登录与 Web 静态资源；多实例栈暂不纳入。
-- **可观测性**：`CLOUDFILE_OTEL_ENABLED=false`（默认）、`CLOUDFILE_OTEL_SERVICE_NAME`、`CLOUDFILE_OTEL_EXPORTER_OTLP_ENDPOINT`、`CLOUDFILE_OTEL_TRACES_SAMPLE_RATIO`；Grafana/告警模板将位于 `deploy/observability/`。
-- **供应链**：优先加入 `cargo deny` 与镜像扫描；SBOM/cosign 后置。
+- **生产支持版本**：仅 `v0.4.0`。当前 `main` 的 v0.5 代码没有版本标签、没有完整验收，不得用于生产。
+- **Compose-only 扩展（已加入模板，未完整验收）**：`compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并去除本地依赖）；不做 Helm/K8s。CI 目前只验证模板可解析，尚未验证所有 overlay 的真实启动。
+- **Redis/多实例（部分实现）**：`CLOUDFILE_REDIS_URL` 未配置时单实例使用内存限流；`CLOUDFILE_MULTI_INSTANCE=true` 且未配置或无法连接 Redis 时 API 拒绝启动；运行时 Redis 不可用回退进程内限流，不阻断主服务。Redis SSE Pub/Sub 尚未实现，当前跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`；Redis 不用于会话/权限/元数据缓存。支持外部 Redis（含 `rediss://`）。
+- **TOTP 密钥（部分实现，禁止启用）**：`scripts/init-prod-env.sh` 会生成 `CLOUDFILE_TOTP_ENCRYPTION_KEY`（32 字节），但当前 `main` 的 `compose.yaml` 尚未把该变量传入 API 容器；而 TOTP 默认开启且启动时校验密钥，因此**当前 `main` 的生产源码栈会启动失败**。必须在修复部署接线、补齐 Web 安全中心、测试与并发/限流安全属性后才能启用。密钥需与数据库一起备份但分开保管。
+- **Nginx 边缘限速（部分实现，未验收，默认关闭）**：变量为 `CLOUDFILE_EDGE_RATE_LIMIT_ENABLED`、`CLOUDFILE_EDGE_RATE_LIMIT_PER_SECOND`、`CLOUDFILE_EDGE_RATE_LIMIT_BURST`、`CLOUDFILE_EDGE_CONN_LIMIT_ENABLED`、`CLOUDFILE_EDGE_CONN_LIMIT_PER_IP`、`CLOUDFILE_EDGE_BANDWIDTH_LIMIT_ENABLED`、`CLOUDFILE_EDGE_BANDWIDTH_KBPS`、`CLOUDFILE_EDGE_BANDWIDTH_AFTER_KB`。当前实现尚未按 API/认证/下载/DAV 分类，且会改写 API 自身 429 并固定 `Retry-After`；修复并完成真实容器回归前不要在生产开启。
+- **组织与 OIDC RBAC（冻结）**：未实现，不纳入当前 v0.5.0 验收；不得在部署文档中要求配置 `CLOUDFILE_OIDC_ROLES_CLAIM`、`CLOUDFILE_OIDC_ROLE_MAPPINGS` 或 `/admin/oidc-mappings`。
+- **发布后自动 Compose 冒烟**：已提供单实例 HTTP 与 HTTPS（Caddy 内部 CA）临时栈脚本，验证 `/readyz`、系统信息、登录与 Web 静态资源；多实例栈暂不纳入。现有冒烟针对已发布镜像，仍需增加针对当前源码 overlay 的真实启动测试。
+- **可观测性（M17 已取消）**：不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性；不再需要任何 OTel 环境变量配置。继续使用 `/readyz`、`/metrics`（内网）、请求 ID 与 JSON 日志。
+- **供应链**：`cargo deny` 与镜像扫描尚未进入 CI；SBOM/cosign 后置。

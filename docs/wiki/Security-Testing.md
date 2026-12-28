@@ -2,6 +2,8 @@
 
 本页面向管理员、运维与开发者，概述 cloudfile 的安全测试范围、已修复问题和生产安全要求。完整矩阵与命令见 [全方位安全测试与加固](../security-testing.md)。
 
+> 当前生产安全基线是 `v0.4.0`。当前 `main` 的 v0.5 部分实现（Redis 限流、边缘限速、TOTP 后端）尚未通过安全验收；TOTP 禁止启用。详见 [当前状态](../STATUS.md)。
+
 ## 1. 自动化安全回归
 
 - **认证与会话**（`security_api::auth_csrf_sessions_token_scopes_and_login_hardening`）：Cookie 属性、跨源 Cookie 403、会话跨用户撤销 404、API Token scope/撤销/过期、登录统一错误与超长凭据、SQL 注入式用户名。
@@ -28,9 +30,9 @@
 - `CLOUDFILE_COOKIE_SECURE=true` + HTTPS；`CLOUDFILE_WEB_BASE_URL` 与真实站点一致。
 - API 不直接暴露公网；反向代理覆盖 `X-Real-IP` 并按规范追加 `X-Forwarded-For`。
 - 生产保持 `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=false`（默认）；Worker 出站建议配合防火墙/允许列表。
-- 多实例部署在边缘/共享存储做全局限流；当前进程内限流只保护单实例。
+- `v0.4.0` 多实例部署需在边缘/共享存储做全局限流；进程内限流只保护单实例。当前 `main` 的 Redis 共享限流与边缘限速尚未验收，不得作为生产安全能力依赖。
 - 不修改 Nginx 安全响应头/`/metrics` 隐藏/反代缓冲关闭；PWA 缓存路径变更必须更新 `web/src/pwa.test.ts`。
-- 管理员使用强密码并最小化账号数量；TOTP/Passkey 尚未实现，登录仅按 IP 分类限流。
+- 管理员使用强密码并最小化账号数量；`v0.4.0` 登录仅按 IP 分类限流。当前 `main` 的 TOTP 后端缺少 Web 流程、失败限流、原子防重放与部署接线，禁止启用；Passkey 未实现。
 
 ## 4. 运行
 
