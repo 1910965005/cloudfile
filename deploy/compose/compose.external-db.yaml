@@ -9,29 +9,23 @@ services:
   api:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
 
   worker:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
 
   worker-copy:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
 
   worker-scan:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
 
   dav:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
 
   preview-worker:
     environment:
       DATABASE_URL: ${CLOUDFILE_DATABASE_URL:?set CLOUDFILE_DATABASE_URL for external-db overlay}
-    depends_on: !reset {}
