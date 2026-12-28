@@ -1,5 +1,8 @@
+use std::{net::SocketAddr, time::Duration};
+
 use axum::{
     body::Body,
+    extract::ConnectInfo,
     http::{Request, StatusCode, header},
 };
 use cloudfile::{
@@ -7,6 +10,11 @@ use cloudfile::{
     rate_limit::{RateLimitSettings, RateLimiter},
     router,
     state::AppState,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::watch,
 };
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -26,6 +34,65 @@ fn settings(enabled: bool, api_per_minute: u32) -> RateLimitSettings {
         preview_per_minute: api_per_minute,
         max_concurrent_requests: 16,
     }
+}
+
+async fn start_toggle_proxy(target: SocketAddr) -> (SocketAddr, watch::Sender<bool>) {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("proxy binds an ephemeral port");
+    let address = listener.local_addr().expect("proxy local address");
+    let (enabled, _) = watch::channel(true);
+    let task_enabled = enabled.clone();
+    tokio::spawn(async move {
+        let listener_state = task_enabled.subscribe();
+        loop {
+            let Ok((mut inbound, _)) = listener.accept().await else {
+                break;
+            };
+            if !*listener_state.borrow() {
+                drop(inbound);
+                continue;
+            }
+            let mut connection_state = task_enabled.subscribe();
+            tokio::spawn(async move {
+                let Ok(mut outbound) = TcpStream::connect(target).await else {
+                    return;
+                };
+                let mut inbound_buffer = [0_u8; 4096];
+                let mut outbound_buffer = [0_u8; 4096];
+                loop {
+                    tokio::select! {
+                        result = inbound.read(&mut inbound_buffer) => {
+                            match result {
+                                Ok(0) | Err(_) => break,
+                                Ok(read) => {
+                                    if outbound.write_all(&inbound_buffer[..read]).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        result = outbound.read(&mut outbound_buffer) => {
+                            match result {
+                                Ok(0) | Err(_) => break,
+                                Ok(read) => {
+                                    if inbound.write_all(&outbound_buffer[..read]).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        changed = connection_state.changed() => {
+                            if changed.is_err() || !*connection_state.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    (address, enabled)
 }
 
 #[tokio::test]
@@ -138,6 +205,92 @@ async fn redis_failure_falls_back_to_memory_and_records_metrics() {
     let rendered = metrics.render(&DbMetrics::default());
     assert!(rendered.contains("cloudfile_rate_limit_fallback_total 2"));
     assert!(rendered.contains("cloudfile_redis_errors_total 2"));
+}
+
+#[tokio::test]
+async fn shared_redis_limit_ignores_spoofed_forwarded_headers() {
+    let limiter = RateLimiter::with_redis_url(
+        settings(true, 2),
+        Metrics::new(),
+        Some(&redis_url()),
+        &format!("test-spoof-{}", Uuid::now_v7()),
+        true,
+    );
+    let app = router(AppState::new().with_rate_limiter(limiter));
+    let public_peer: SocketAddr = "198.51.100.10:40000".parse().expect("peer address");
+
+    for spoof in ["198.51.100.1", "198.51.100.2"] {
+        let mut request = Request::builder()
+            .uri("/api/v1/system/info")
+            .header("x-forwarded-for", spoof)
+            .body(Body::empty())
+            .expect("valid request");
+        request.extensions_mut().insert(ConnectInfo(public_peer));
+        let response = app
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("request succeeds");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    let mut request = Request::builder()
+        .uri("/api/v1/system/info")
+        .header("x-forwarded-for", "198.51.100.3")
+        .body(Body::empty())
+        .expect("valid request");
+    request.extensions_mut().insert(ConnectInfo(public_peer));
+    let response = app.oneshot(request).await.expect("request succeeds");
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn redis_backend_reconnects_after_proxy_outage() {
+    let redis = url::Url::parse(&redis_url()).expect("valid Redis test URL");
+    let target: SocketAddr = format!(
+        "{}:{}",
+        redis.host_str().expect("Redis host"),
+        redis.port_or_known_default().expect("Redis port")
+    )
+    .parse()
+    .expect("Redis socket address");
+    let (proxy_addr, enabled) = start_toggle_proxy(target).await;
+    let metrics = Metrics::new();
+    let limiter = RateLimiter::with_redis_url(
+        settings(true, 1),
+        metrics.clone(),
+        Some(&format!("redis://{proxy_addr}/0")),
+        &format!("test-recover-{}", Uuid::now_v7()),
+        true,
+    );
+    let client = format!("recover-{}", Uuid::now_v7());
+
+    assert!(
+        limiter.check_async(&client, "api").await.is_ok(),
+        "initial request uses Redis"
+    );
+
+    enabled.send(false).expect("proxy has a listener");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        limiter.check_async(&client, "api").await.is_ok(),
+        "first request after outage uses the local fallback"
+    );
+    let rendered = metrics.render(&DbMetrics::default());
+    assert!(rendered.contains("cloudfile_rate_limit_fallback_total 1"));
+
+    enabled.send(true).expect("proxy still running");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let result = limiter.check_async(&client, "api").await;
+    assert!(
+        result.is_err(),
+        "reconnected Redis bucket must reject the exhausted client"
+    );
+    let rendered = metrics.render(&DbMetrics::default());
+    assert!(
+        rendered.contains("cloudfile_rate_limit_fallback_total 1"),
+        "request after recovery must use Redis, not fallback: {rendered}"
+    );
 }
 
 #[tokio::test]

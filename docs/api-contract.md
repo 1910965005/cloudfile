@@ -202,7 +202,7 @@
 
 ### 12.1 系统能力与指标
 
-- `GET /api/v1/system/capabilities` **M18 已实现（待 M18-3 集成验收）**：兼容追加：
+- `GET /api/v1/system/capabilities` **M18 已实现并通过验收**：兼容追加：
   - `rateLimitBackend`：`"memory" | "redis"`；有效 `CLOUDFILE_REDIS_URL` 创建 Redis 后端时为 `"redis"`，未配置或单实例 URL 非法时为 `"memory"`；
   - `multiInstance`：boolean；来自启动时解析的 `CLOUDFILE_MULTI_INSTANCE`；
   - `redisConfigured`：boolean；有效非空 Redis URL 已创建后端时为 `true`（不表示当前连接健康）。

@@ -35,8 +35,8 @@
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 | [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、当前仅 M18 执行、其他里程碑冻结、M17 取消与各阶段缺口 |
-| [v0.5.0 规划与设计](v0.5.0-planning.md) | 仅 M18 执行 / 其他冻结 | Redis 共享限流（M18 当前范围）、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、M18 已完成验收、M19/M20 冻结、M17 取消与各阶段缺口 |
+| [v0.5.0 规划与设计](v0.5.0-planning.md) | M18 完成 / 其他冻结 | Redis 共享限流（M18 已验收）、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
 

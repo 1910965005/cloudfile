@@ -2,7 +2,7 @@
 
 OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`）；Web 类型 `web/src/api/schema.d.ts` 由契约生成；跨模块统一约定与完整端点目录见 [API 契约与接口规范](../api-contract.md)。Base URL 开发为 `http://127.0.0.1:8080`，生产为同源 `https://<domain>`。
 
-> **v0.5 状态**：本指南描述已发布的 `v0.4.0` 稳定接口。当前 `main` 上仅 M18 Redis 共享限流执行中，M19/M20 冻结；v0.5 变更均为未验收部分实现：TOTP 接口仅有后端且 OpenAPI 登录响应尚未正确表达 MFA 联合类型，Web 无 `/mfa`，禁止启用；M18/M19 还有契约与验收缺口；组织/OIDC RBAC 端点未实现。不要将 [API 契约](../api-contract.md) 第 12 节的目标路径当作可用接口，状态见 [当前状态](../STATUS.md)。
+> **v0.5 状态**：本指南描述已发布的 `v0.4.0` 稳定接口。当前 `main` 上 M18 Redis 共享限流已完成并通过验收（capabilities 限流字段已生效），M19/M20 冻结；TOTP 接口仅有后端且 OpenAPI 登录响应尚未正确表达 MFA 联合类型，Web 无 `/mfa`，禁止启用；M19 仍有契约与验收缺口；组织/OIDC RBAC 端点未实现。不要将 [API 契约](../api-contract.md) 第 12 节的目标路径当作可用接口，状态见 [当前状态](../STATUS.md)。
 
 ## 1. 认证方式
 
