@@ -183,6 +183,7 @@ pub async fn create_file_request(
             max_file_bytes: request.max_file_bytes,
             allowed_content_types: request.allowed_content_types,
         },
+        state.config().web.file_request_max_file_bytes,
     )
     .await?;
     let path = format!("/r/{token}");
@@ -317,6 +318,7 @@ pub async fn create_public_file_request_upload(
         &request.name,
         request.content_type.as_deref(),
         request.size_bytes,
+        state.config().upload,
     )
     .await?;
     Ok((
@@ -363,6 +365,7 @@ pub async fn upload_public_file_request_content(
         upload_id,
         crate::http::upload::streaming_body(body),
         content_length,
+        state.config().upload,
     )
     .await?;
     Ok(Json(PublicFileRequestUploadResultDto {

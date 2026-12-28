@@ -1,10 +1,11 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use cloudfile_storage::S3Storage;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    config::{Config, ServiceRole},
     download::DownloadSettings,
     metrics::Metrics,
     oidc::SharedOidcService,
@@ -17,6 +18,7 @@ use crate::{
 /// Shared, read-mostly application state.
 #[derive(Clone)]
 pub struct AppState {
+    config: Arc<Config>,
     instance_id: Uuid,
     db: Option<PgPool>,
     storage: Option<S3Storage>,
@@ -33,6 +35,7 @@ pub struct AppState {
 impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
+            .field("config", &self.config)
             .field("instance_id", &self.instance_id)
             .field("db", &self.db.is_some())
             .field("storage", &self.storage.is_some())
@@ -52,66 +55,69 @@ impl fmt::Debug for AppState {
 }
 
 impl AppState {
+    fn build(config: Config, db: Option<PgPool>, storage: Option<S3Storage>) -> Self {
+        let metrics = Metrics::new();
+        let rate_limiter = RateLimiter::from_config(&config.rate_limit, metrics.clone());
+        let sync_hub = db.as_ref().map(|db| SyncHub::start(db.clone()));
+        let upload = config.upload;
+        let download = config.download;
+        let preview_cache = PreviewCache::new(config.preview.cache_max_bytes);
+        let webhook_allow_private_networks = config.webhook.allow_private_networks;
+        Self {
+            config: Arc::new(config),
+            instance_id: Uuid::now_v7(),
+            db,
+            storage,
+            oidc: None,
+            upload,
+            download,
+            sync_hub,
+            preview_cache,
+            metrics,
+            rate_limiter,
+            webhook_allow_private_networks,
+        }
+    }
+
     /// Create a state without dependencies. Useful for unit tests that only
     /// exercise liveness and contract endpoints.
     pub fn new() -> Self {
-        let metrics = Metrics::new();
-        let rate_limiter = RateLimiter::from_env(metrics.clone());
-        Self {
-            instance_id: Uuid::now_v7(),
-            db: None,
-            storage: None,
-            oidc: None,
-            upload: UploadSettings::from_env(),
-            download: DownloadSettings::from_env(),
-            sync_hub: None,
-            preview_cache: PreviewCache::from_env(),
-            metrics,
-            rate_limiter,
-            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
-        }
+        Self::build(Config::test_default(ServiceRole::Api), None, None)
+    }
+
+    /// Create application state from validated runtime configuration.
+    pub fn from_config(config: Config, db: PgPool, storage: S3Storage) -> Self {
+        Self::build(config, Some(db), Some(storage))
+    }
+
+    /// Create state from validated configuration with optional dependencies
+    /// (used by tests and diagnostic endpoints).
+    pub fn from_config_parts(
+        config: Config,
+        db: Option<PgPool>,
+        storage: Option<S3Storage>,
+    ) -> Self {
+        Self::build(config, db, storage)
     }
 
     /// Create a state backed by PostgreSQL and object storage. The instance
     /// identifier uses UUIDv7 as required by the architecture.
     pub fn with_dependencies(db: PgPool, storage: S3Storage) -> Self {
-        let sync_hub = Some(SyncHub::start(db.clone()));
-        let metrics = Metrics::new();
-        let rate_limiter = RateLimiter::from_env(metrics.clone());
-        Self {
-            instance_id: Uuid::now_v7(),
-            db: Some(db),
-            storage: Some(storage),
-            oidc: None,
-            upload: UploadSettings::from_env(),
-            download: DownloadSettings::from_env(),
-            sync_hub,
-            preview_cache: PreviewCache::from_env(),
-            metrics,
-            rate_limiter,
-            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
-        }
+        Self::build(
+            Config::test_default(ServiceRole::Api),
+            Some(db),
+            Some(storage),
+        )
     }
 
     /// Create a state backed only by PostgreSQL. Readiness reports object
     /// storage as `not_configured`.
     pub fn with_db(db: PgPool) -> Self {
-        let sync_hub = Some(SyncHub::start(db.clone()));
-        let metrics = Metrics::new();
-        let rate_limiter = RateLimiter::from_env(metrics.clone());
-        Self {
-            instance_id: Uuid::now_v7(),
-            db: Some(db),
-            storage: None,
-            oidc: None,
-            upload: UploadSettings::from_env(),
-            download: DownloadSettings::from_env(),
-            sync_hub,
-            preview_cache: PreviewCache::from_env(),
-            metrics,
-            rate_limiter,
-            webhook_allow_private_networks: crate::webhook::allow_private_networks_from_env(),
-        }
+        Self::build(Config::test_default(ServiceRole::Api), Some(db), None)
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
     }
 
     /// Attach an optional OIDC client for browser login flows.

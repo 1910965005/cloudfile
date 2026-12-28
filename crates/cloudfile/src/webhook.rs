@@ -106,20 +106,6 @@ fn random_secret() -> Result<String, WebhookError> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-/// Whether webhook delivery to loopback/private networks is explicitly allowed
-/// (for local development or trusted internal receivers only).
-pub fn allow_private_networks_from_env() -> bool {
-    std::env::var("CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS")
-        .ok()
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
-}
-
 fn is_forbidden_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {

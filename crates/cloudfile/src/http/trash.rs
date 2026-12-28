@@ -15,7 +15,7 @@ use crate::{
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
     state::AppState,
-    trash::{self, TrashEntry, TrashSettings},
+    trash::{self, TrashEntry},
     trash_batch::{self, TrashBatch, TrashBatchItem},
 };
 
@@ -69,8 +69,8 @@ pub async fn list_trash(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
-    let settings = TrashSettings::from_env();
-    let entries = trash::list_trash(db, context.user.id, settings.retention_days).await?;
+    let entries =
+        trash::list_trash(db, context.user.id, state.config().trash.retention_days).await?;
     Ok(Json(entries.into_iter().map(TrashEntryDto::from).collect()))
 }
 
@@ -242,7 +242,14 @@ pub async fn purge_trash_batch(
         .into_iter()
         .map(|entry| (entry.node_type, entry.node_id))
         .collect();
-    let (batch, items) = trash_batch::create_batch(db, context.user.id, "purge", entries).await?;
+    let (batch, items) = trash_batch::create_batch(
+        db,
+        context.user.id,
+        "purge",
+        entries,
+        state.config().trash.retention_days,
+    )
+    .await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(TrashBatchDto::from_parts(batch, items)),
@@ -275,7 +282,14 @@ pub async fn restore_trash_batch(
         .into_iter()
         .map(|entry| (entry.node_type, entry.node_id))
         .collect();
-    let (batch, items) = trash_batch::create_batch(db, context.user.id, "restore", entries).await?;
+    let (batch, items) = trash_batch::create_batch(
+        db,
+        context.user.id,
+        "restore",
+        entries,
+        state.config().trash.retention_days,
+    )
+    .await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(TrashBatchDto::from_parts(batch, items)),
@@ -300,17 +314,19 @@ pub async fn clear_trash(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let roots = trash::list_trash(
-        db,
-        context.user.id,
-        TrashSettings::from_env().retention_days,
-    )
-    .await?;
+    let roots = trash::list_trash(db, context.user.id, state.config().trash.retention_days).await?;
     let entries = roots
         .into_iter()
         .map(|entry| (entry.node_type, entry.node_id))
         .collect();
-    let (batch, items) = trash_batch::create_batch(db, context.user.id, "clear", entries).await?;
+    let (batch, items) = trash_batch::create_batch(
+        db,
+        context.user.id,
+        "clear",
+        entries,
+        state.config().trash.retention_days,
+    )
+    .await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(TrashBatchDto::from_parts(batch, items)),

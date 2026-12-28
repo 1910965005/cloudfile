@@ -42,44 +42,6 @@ impl Default for RateLimitSettings {
 }
 
 impl RateLimitSettings {
-    pub fn from_env() -> Self {
-        let defaults = Self::default();
-        let enabled = std::env::var("CLOUDFILE_RATE_LIMIT_ENABLED")
-            .ok()
-            .map(|value| {
-                let normalized = value.trim().to_ascii_lowercase();
-                !matches!(normalized.as_str(), "0" | "false" | "off" | "no")
-            })
-            .unwrap_or(defaults.enabled);
-        Self {
-            enabled,
-            api_per_minute: parse_env_u32(
-                "CLOUDFILE_RATE_LIMIT_PER_MINUTE",
-                defaults.api_per_minute,
-            ),
-            auth_per_minute: parse_env_u32(
-                "CLOUDFILE_RATE_LIMIT_AUTH_PER_MINUTE",
-                defaults.auth_per_minute,
-            ),
-            upload_per_minute: parse_env_u32(
-                "CLOUDFILE_RATE_LIMIT_UPLOAD_PER_MINUTE",
-                defaults.upload_per_minute,
-            ),
-            download_per_minute: parse_env_u32(
-                "CLOUDFILE_RATE_LIMIT_DOWNLOAD_PER_MINUTE",
-                defaults.download_per_minute,
-            ),
-            preview_per_minute: parse_env_u32(
-                "CLOUDFILE_RATE_LIMIT_PREVIEW_PER_MINUTE",
-                defaults.preview_per_minute,
-            ),
-            max_concurrent_requests: parse_env_usize(
-                "CLOUDFILE_MAX_CONCURRENT_REQUESTS",
-                defaults.max_concurrent_requests,
-            ),
-        }
-    }
-
     pub fn limit_for(&self, category: &str) -> u32 {
         match category {
             "auth" => self.auth_per_minute,
@@ -90,20 +52,6 @@ impl RateLimitSettings {
             _ => self.api_per_minute,
         }
     }
-}
-
-fn parse_env_u32(name: &str, fallback: u32) -> u32 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<u32>().ok())
-        .unwrap_or(fallback)
-}
-
-fn parse_env_usize(name: &str, fallback: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(fallback)
 }
 
 pub fn classify_path(path: &str) -> &'static str {
@@ -132,34 +80,19 @@ pub fn classify_path(path: &str) -> &'static str {
     "api"
 }
 
-pub fn multi_instance_from_env() -> bool {
-    std::env::var("CLOUDFILE_MULTI_INSTANCE")
-        .ok()
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
-}
-
 /// Validate multi-instance startup requirements. A multi-instance deployment
 /// must have a reachable Redis URL; single-instance deployments may run without.
-pub async fn validate_startup_config() -> Result<(), String> {
-    let redis_url = std::env::var("CLOUDFILE_REDIS_URL")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| (100..=30_000).contains(value))
-        .unwrap_or(1000);
-    validate_startup_config_values(multi_instance_from_env(), redis_url.as_deref(), timeout_ms)
-        .await
+pub async fn validate_startup(config: &crate::config::RateLimitConfig) -> Result<(), String> {
+    validate_startup_config_values(
+        config.multi_instance,
+        config
+            .redis_url
+            .as_ref()
+            .map(crate::config::SecretString::as_str),
+        config.redis_operation_timeout_ms,
+    )
+    .await
 }
-
 async fn validate_startup_config_values(
     multi_instance: bool,
     redis_url: Option<&str>,
@@ -332,6 +265,26 @@ impl RateLimiter {
         }
     }
 
+    pub fn from_config(config: &crate::config::RateLimitConfig, metrics: Metrics) -> Self {
+        let mut limiter = Self::with_redis_url(
+            config.settings,
+            metrics,
+            config
+                .redis_url
+                .as_ref()
+                .map(crate::config::SecretString::as_str),
+            &config.redis_prefix,
+            config.multi_instance,
+        );
+        if let Some(redis) = limiter.redis.take() {
+            limiter.redis = Some(RedisRateLimiter {
+                timeout: Duration::from_millis(config.redis_operation_timeout_ms),
+                ..redis
+            });
+        }
+        limiter
+    }
+
     pub fn with_redis_url(
         settings: RateLimitSettings,
         metrics: Metrics,
@@ -372,33 +325,6 @@ impl RateLimiter {
         } else {
             "memory"
         }
-    }
-
-    pub fn from_env(metrics: Metrics) -> Self {
-        let redis_url = std::env::var("CLOUDFILE_REDIS_URL").ok();
-        let prefix = std::env::var("CLOUDFILE_REDIS_PREFIX")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "cloudfile".to_owned());
-        let mut limiter = Self::with_redis_url(
-            RateLimitSettings::from_env(),
-            metrics,
-            redis_url.as_deref(),
-            &prefix,
-            multi_instance_from_env(),
-        );
-        if let Some(redis) = limiter.redis.take() {
-            let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
-                .ok()
-                .and_then(|value| value.parse::<u64>().ok())
-                .filter(|value| (100..=30_000).contains(value))
-                .unwrap_or(1000);
-            limiter.redis = Some(RedisRateLimiter {
-                timeout: Duration::from_millis(timeout_ms),
-                ..redis
-            });
-        }
-        limiter
     }
 
     /// Check a request against the shared Redis bucket when configured, falling

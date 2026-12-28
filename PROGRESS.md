@@ -18,11 +18,11 @@
 
 ## 批次 F1-A：统一配置 schema 与严格解析
 
-- [ ] A1 统一环境变量 schema 声明、类型解析与聚合错误
-- [ ] A2 服务角色必填/可选矩阵与跨字段校验
-- [ ] A3 `cloudfile config check/schema` 命令与单测
-- [ ] A4 secret 脱敏与未知变量 warning/strict 策略
-- [ ] A5 清理未实现变量并接入 CI 校验
+- [x] A1 统一环境变量 schema 声明、类型解析与聚合错误
+- [x] A2 服务角色必填/可选矩阵与跨字段校验
+- [x] A3 `cloudfile config check/schema` 命令与单测
+- [x] A4 secret 脱敏与未知变量 warning/strict 策略
+- [x] A5 清理未实现变量并接入 CI 校验
 
 ## 批次 F1-B：运行时接入与 capabilities 同源
 
@@ -87,6 +87,7 @@
 
 ## 完成记录
 
+- 2026-12-29：F1-A（A1–A5）完成，PR #31；新增统一环境变量 schema（覆盖运行时/edge/compose/script/test/client 元数据）、纯 ConfigSource 解析与严格类型/范围/URL/跨字段校验、角色必填矩阵、secret 脱敏、未知变量 warning/`--strict` 与 `cloudfile config check/schema` 命令及单测/CLI 测试；清理未实现 sync/version 示例变量；Rust、OpenAPI/Web、边缘、供应链与当前源码/backup drill CI 全绿。
 - 2026-12-29：F0-D3（D3）完成，PR #29/#30；版本统一升级为 `0.5.9`（crates/Cargo.lock/Web/OpenAPI/Compose `.env.example`），新增 F0 验收与供应链门禁文档，同步 STATUS/部署/运维/安全/Wiki/规划文档并移除过期供应链缺口描述；PR #29 全量 CI（Rust、OpenAPI/Web、边缘回归、供应链、当前源码/overlay/镜像扫描/备份恢复演练）通过；创建并推送 `v0.5.9` tag，Release workflow run `52337521370` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F0-A–F0-D 全部完成，`PROGRESS.md` 全部勾选。
 - 2026-12-28：F0-D2（D2）完成，PR #28；CI 对当前源码 `cloudfile` 与 `cloudfile-web` 镜像执行 Trivy HIGH/CRITICAL（仅未修复项忽略）扫描，失败阻断并上传报告 artifact；Web 镜像与边缘回归升级到 `nginx:1.30.9-alpine`，Web 镜像构建时应用 Alpine 安全更新。
 - 2026-12-28：F0-D1（D1）完成，PR #27；新增 `deny.toml` 供应链策略与 CI `Supply chain gates` 的 `cargo deny check` 门禁。

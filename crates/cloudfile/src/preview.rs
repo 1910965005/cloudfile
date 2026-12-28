@@ -54,32 +54,6 @@ impl Default for PreviewPackSettings {
     }
 }
 
-impl PreviewPackSettings {
-    pub fn from_env() -> Self {
-        let defaults = Self::default();
-        Self {
-            min_assets: parse_env_usize("CLOUDFILE_PREVIEW_PACK_MIN_ASSETS", defaults.min_assets),
-            max_assets: parse_env_usize("CLOUDFILE_PREVIEW_PACK_MAX_ASSETS", defaults.max_assets)
-                .max(1),
-            max_bytes: parse_env_u64("CLOUDFILE_PREVIEW_PACK_MAX_BYTES", defaults.max_bytes).max(1),
-        }
-    }
-}
-
-fn parse_env_usize(name: &str, fallback: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(fallback)
-}
-
-fn parse_env_u64(name: &str, fallback: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(fallback)
-}
-
 type CacheKey = (Uuid, i32, i64);
 
 #[derive(Debug)]
@@ -108,14 +82,6 @@ impl PreviewCache {
             })),
             max_bytes,
         }
-    }
-
-    pub fn from_env() -> Self {
-        let max_bytes = parse_env_usize(
-            "CLOUDFILE_PREVIEW_CACHE_MAX_BYTES",
-            PREVIEW_DEFAULT_CACHE_MAX_BYTES,
-        );
-        Self::new(max_bytes)
     }
 
     pub fn max_bytes(&self) -> usize {

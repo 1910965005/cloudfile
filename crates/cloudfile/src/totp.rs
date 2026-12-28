@@ -6,10 +6,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
@@ -23,6 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    config::TotpSettings,
     identity,
 };
 
@@ -61,34 +59,23 @@ fn random_bytes(len: usize) -> Result<Vec<u8>, TotpError> {
     Ok(bytes)
 }
 
-pub fn feature_enabled() -> bool {
-    std::env::var("CLOUDFILE_TOTP_ENABLED")
-        .ok()
-        .map(|value| {
-            !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "off" | "no"
-            )
-        })
-        .unwrap_or(true)
+pub fn feature_enabled(settings: &TotpSettings) -> bool {
+    settings.enabled
 }
 
-fn configured_window() -> i64 {
-    std::env::var("CLOUDFILE_TOTP_WINDOW")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .filter(|value| (0..=2).contains(value))
-        .unwrap_or(1)
+fn configured_window(settings: &TotpSettings) -> i64 {
+    settings.window
 }
 
-pub fn configured() -> bool {
-    encryption_key().is_ok()
+pub fn configured(settings: &TotpSettings) -> bool {
+    encryption_key(settings).is_ok()
 }
 
-fn encryption_key() -> Result<[u8; 32], TotpError> {
-    let raw = std::env::var("CLOUDFILE_TOTP_ENCRYPTION_KEY")
-        .ok()
-        .map(|value| value.trim().to_owned())
+fn encryption_key(settings: &TotpSettings) -> Result<[u8; 32], TotpError> {
+    let raw = settings
+        .encryption_key
+        .as_ref()
+        .map(|value| value.as_str().trim())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
             TotpError::Config(
@@ -96,34 +83,11 @@ fn encryption_key() -> Result<[u8; 32], TotpError> {
                     .to_owned(),
             )
         })?;
-    let bytes = STANDARD
-        .decode(raw.as_bytes())
-        .or_else(|_| URL_SAFE_NO_PAD.decode(raw.as_bytes()))
-        .or_else(|_| {
-            if raw.len() == 64 && raw.chars().all(|ch| ch.is_ascii_hexdigit()) {
-                (0..32)
-                    .map(|index| u8::from_str_radix(&raw[index * 2..index * 2 + 2], 16))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| base64::DecodeError::InvalidByte(0, 0))
-            } else {
-                Err(base64::DecodeError::InvalidLength(raw.len()))
-            }
-        })
-        .map_err(|_| {
-            TotpError::Config(
-                "CLOUDFILE_TOTP_ENCRYPTION_KEY must be a 32-byte key (base64 or 64-char hex); set CLOUDFILE_TOTP_ENABLED=false to temporarily disable TOTP"
-                    .to_owned(),
-            )
-        })?;
-    bytes.try_into().map_err(|_| {
-        TotpError::Config(
-            "CLOUDFILE_TOTP_ENCRYPTION_KEY must decode to exactly 32 bytes".to_owned(),
-        )
-    })
+    crate::config::decode_totp_key(raw).map_err(TotpError::Config)
 }
 
-fn encrypt_secret(secret: &str) -> Result<String, TotpError> {
-    let key = encryption_key()?;
+fn encrypt_secret(secret: &str, settings: &TotpSettings) -> Result<String, TotpError> {
+    let key = encryption_key(settings)?;
     let unbound = UnboundKey::new(&AES_256_GCM, &key)
         .map_err(|_| TotpError::Config("failed to initialize TOTP encryption".to_owned()))?;
     let less_safe = LessSafeKey::new(unbound);
@@ -145,8 +109,8 @@ fn encrypt_secret(secret: &str) -> Result<String, TotpError> {
     ))
 }
 
-fn decrypt_secret(ciphertext: &str) -> Result<String, TotpError> {
-    let key = encryption_key()?;
+fn decrypt_secret(ciphertext: &str, settings: &TotpSettings) -> Result<String, TotpError> {
+    let key = encryption_key(settings)?;
     let mut parts = ciphertext.split(':');
     if parts.next() != Some("v1") {
         return Err(TotpError::Config(
@@ -187,12 +151,12 @@ fn decrypt_secret(ciphertext: &str) -> Result<String, TotpError> {
 }
 
 /// Fail fast on missing/invalid/changed TOTP key when any TOTP secret exists.
-pub async fn validate_startup(pool: &PgPool) -> Result<(), String> {
-    if !feature_enabled() {
+pub async fn validate_startup(pool: &PgPool, settings: &TotpSettings) -> Result<(), String> {
+    if !feature_enabled(settings) {
         tracing::warn!("TOTP is disabled by CLOUDFILE_TOTP_ENABLED=false");
         return Ok(());
     }
-    let _key = encryption_key().map_err(|error| match error {
+    let _key = encryption_key(settings).map_err(|error| match error {
         TotpError::Config(message) => message,
         _ => "TOTP configuration error".to_owned(),
     })?;
@@ -201,7 +165,7 @@ pub async fn validate_startup(pool: &PgPool) -> Result<(), String> {
         .await
         .map_err(|error| format!("failed to verify TOTP storage: {error}"))?;
     for ciphertext in ciphertexts {
-        decrypt_secret(&ciphertext).map_err(|error| match error {
+        decrypt_secret(&ciphertext, settings).map_err(|error| match error {
             TotpError::Config(message) => message,
             _ => "TOTP key verification failed".to_owned(),
         })?;
@@ -353,7 +317,11 @@ struct ChallengeRow {
     failed_attempts: i32,
 }
 
-pub async fn status(pool: &PgPool, user_id: Uuid) -> Result<TotpStatus, TotpError> {
+pub async fn status(
+    pool: &PgPool,
+    user_id: Uuid,
+    settings: &TotpSettings,
+) -> Result<TotpStatus, TotpError> {
     let row: Option<(bool, Option<DateTime<Utc>>)> =
         sqlx::query_as("SELECT enabled, enabled_at FROM user_totp WHERE user_id = $1")
             .bind(user_id)
@@ -368,12 +336,20 @@ pub async fn status(pool: &PgPool, user_id: Uuid) -> Result<TotpStatus, TotpErro
     Ok(TotpStatus {
         enabled: row.as_ref().is_some_and(|(enabled, _)| *enabled),
         enabled_at: row.and_then(|(_, at)| at),
-        recovery_codes_remaining: if feature_enabled() { remaining } else { 0 },
+        recovery_codes_remaining: if feature_enabled(settings) {
+            remaining
+        } else {
+            0
+        },
     })
 }
 
-pub async fn is_enabled(pool: &PgPool, user_id: Uuid) -> Result<bool, TotpError> {
-    if !feature_enabled() {
+pub async fn is_enabled(
+    pool: &PgPool,
+    user_id: Uuid,
+    settings: &TotpSettings,
+) -> Result<bool, TotpError> {
+    if !feature_enabled(settings) {
         return Ok(false);
     }
     let enabled: Option<bool> =
@@ -389,12 +365,13 @@ pub async fn setup(
     user_id: Uuid,
     tenant_id: Uuid,
     label: &str,
+    settings: &TotpSettings,
 ) -> Result<(String, String, DateTime<Utc>), TotpError> {
-    if !feature_enabled() {
+    if !feature_enabled(settings) {
         return Err(TotpError::Forbidden);
     }
     let secret = base32_encode(&random_bytes(SECRET_BYTES)?);
-    let ciphertext = encrypt_secret(&secret)?;
+    let ciphertext = encrypt_secret(&secret, settings)?;
     let started_at = Utc::now();
     let expires_at = started_at + Duration::minutes(CHALLENGE_MINUTES);
     let mut tx = pool.begin().await?;
@@ -435,7 +412,7 @@ pub async fn setup(
     )
     .await?;
     tx.commit().await?;
-    let issuer = std::env::var("CLOUDFILE_TOTP_ISSUER").unwrap_or_else(|_| "cloudfile".to_owned());
+    let issuer = settings.issuer.as_str();
     let otpauth_uri = format!(
         "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
         url::form_urlencoded::byte_serialize(issuer.as_bytes()).collect::<String>(),
@@ -446,8 +423,13 @@ pub async fn setup(
     Ok((secret, otpauth_uri, expires_at))
 }
 
-pub async fn enable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<Vec<String>, TotpError> {
-    if !feature_enabled() {
+pub async fn enable(
+    pool: &PgPool,
+    user_id: Uuid,
+    code: &str,
+    settings: &TotpSettings,
+) -> Result<Vec<String>, TotpError> {
+    if !feature_enabled(settings) {
         return Err(TotpError::Forbidden);
     }
     let codes = generate_recovery_codes()?;
@@ -467,8 +449,8 @@ pub async fn enable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<Vec<Stri
     if started_at + Duration::minutes(CHALLENGE_MINUTES) <= Utc::now() {
         return Err(TotpError::SetupExpired);
     }
-    let secret = decrypt_secret(&row.secret_ciphertext)?;
-    let step = verify_code_at(&secret, code, now_timestamp(), configured_window())
+    let secret = decrypt_secret(&row.secret_ciphertext, settings)?;
+    let step = verify_code_at(&secret, code, now_timestamp(), configured_window(settings))
         .ok_or(TotpError::InvalidCode)?;
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM app_user WHERE id = $1")
         .bind(user_id)
@@ -513,6 +495,7 @@ async fn verify_second_factor_tx(
     conn: &mut PgConnection,
     user_id: Uuid,
     code: &str,
+    settings: &TotpSettings,
 ) -> Result<bool, TotpError> {
     let row = sqlx::query_as::<_, TotpRow>(
         "SELECT secret_ciphertext, enabled, last_used_step \
@@ -523,8 +506,9 @@ async fn verify_second_factor_tx(
     .await?
     .filter(|row| row.enabled)
     .ok_or(TotpError::InvalidCode)?;
-    let secret = decrypt_secret(&row.secret_ciphertext)?;
-    if let Some(step) = verify_code_at(&secret, code, now_timestamp(), configured_window()) {
+    let secret = decrypt_secret(&row.secret_ciphertext, settings)?;
+    if let Some(step) = verify_code_at(&secret, code, now_timestamp(), configured_window(settings))
+    {
         if row.last_used_step.is_some_and(|last| step <= last) {
             return Err(TotpError::InvalidCode);
         }
@@ -570,9 +554,14 @@ async fn verify_second_factor_tx(
     Ok(true)
 }
 
-pub async fn disable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<(), TotpError> {
+pub async fn disable(
+    pool: &PgPool,
+    user_id: Uuid,
+    code: &str,
+    settings: &TotpSettings,
+) -> Result<(), TotpError> {
     let mut tx = pool.begin().await?;
-    let _ = verify_second_factor_tx(&mut tx, user_id, code).await?;
+    let _ = verify_second_factor_tx(&mut tx, user_id, code, settings).await?;
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM app_user WHERE id = $1")
         .bind(user_id)
         .fetch_one(&mut *tx)
@@ -632,6 +621,7 @@ pub async fn complete_challenge(
     pool: &PgPool,
     token: &str,
     code: &str,
+    settings: &TotpSettings,
 ) -> Result<(Uuid, Uuid, String), TotpError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query_as::<_, ChallengeRow>(
@@ -654,7 +644,7 @@ pub async fn complete_challenge(
     if row.failed_attempts >= MAX_CHALLENGE_FAILURES {
         return Err(TotpError::RateLimited(retry_after));
     }
-    match verify_second_factor_tx(&mut tx, row.user_id, code).await {
+    match verify_second_factor_tx(&mut tx, row.user_id, code, settings).await {
         Ok(recovery_used) => {
             if recovery_used {
                 audit::record(

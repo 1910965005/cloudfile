@@ -113,6 +113,8 @@ pub async fn copy_folder(
             name: request.name,
             conflict_policy: request.conflict_policy,
         },
+        state.config().copy_max_files,
+        state.config().upload.default_space_quota_bytes,
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(CopyJobDto::from(job))))

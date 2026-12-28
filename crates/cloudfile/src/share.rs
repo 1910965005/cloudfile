@@ -138,14 +138,6 @@ pub struct PublicShareEntry {
 const PUBLIC_ARCHIVE_MAX_ENTRIES: usize = 10_000;
 const PUBLIC_ARCHIVE_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024 - 1;
 
-fn share_access_ttl_minutes() -> i64 {
-    std::env::var("CLOUDFILE_SHARE_ACCESS_MINUTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .unwrap_or(30)
-        .clamp(5, 1440)
-}
-
 fn validate_limit(name: &str, value: Option<i64>) -> Result<Option<i64>, ShareError> {
     match value {
         None => Ok(None),
@@ -586,6 +578,7 @@ pub async fn unlock_share(
     pool: &PgPool,
     token: &str,
     password: Option<&str>,
+    access_ttl_minutes: i64,
 ) -> Result<ShareUnlock, ShareError> {
     let password = validate_share_password_input(password)?;
     let link = active_link_by_token(pool, token).await?;
@@ -608,7 +601,7 @@ pub async fn unlock_share(
     }
     let access_token = generate_access_token()?;
     let token_hash = hash_share_token(&access_token);
-    let expires_at = Utc::now() + chrono::Duration::minutes(share_access_ttl_minutes());
+    let expires_at = Utc::now() + chrono::Duration::minutes(access_ttl_minutes);
     let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM share_access_session WHERE expires_at <= now()")
         .execute(&mut *tx)

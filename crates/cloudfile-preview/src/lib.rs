@@ -43,7 +43,7 @@ impl Default for PreviewWorkerConfig {
             lease: Duration::from_secs(120),
             retry_base_delay: Duration::from_secs(5),
             retry_max_delay: Duration::from_secs(300),
-            pack_settings: PreviewPackSettings::from_env(),
+            pack_settings: PreviewPackSettings::default(),
         }
     }
 }
@@ -514,8 +514,4 @@ fn generate_preview(source: &[u8], variant: PreviewVariant) -> Result<GeneratedP
         width,
         height,
     })
-}
-
-pub fn storage_from_env() -> Result<S3Storage, cloudfile_storage::StorageError> {
-    Ok(S3Storage::new(cloudfile_storage::S3Config::from_env()?))
 }

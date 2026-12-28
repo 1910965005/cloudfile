@@ -15,13 +15,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    config::Config,
     copy_job::{self, CopyJobError},
     quota,
     sync::{self, SyncError, SyncMaintenanceSettings},
     task::{self, NewTask, Task, TaskQueue, TaskStatus},
     trash::{self, TrashError, TrashSettings},
     trash_batch::{self, TrashBatchError},
-    upload::{self, UploadError},
+    upload::{self, UploadError, UploadSettings},
     version::{self, VersionError, VersionSettings},
     webhook,
 };
@@ -46,7 +47,40 @@ impl Default for WorkerConfig {
             retry_base_delay: Duration::from_secs(5),
             retry_max_delay: Duration::from_secs(300),
             sweep_batch: 100,
-            webhook_allow_private_networks: webhook::allow_private_networks_from_env(),
+            webhook_allow_private_networks: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkerDomainConfig {
+    pub sync: SyncMaintenanceSettings,
+    pub trash: TrashSettings,
+    pub versions: VersionSettings,
+    pub upload: UploadSettings,
+    pub task_retention_days: i32,
+}
+
+impl Default for WorkerDomainConfig {
+    fn default() -> Self {
+        Self {
+            sync: SyncMaintenanceSettings::default(),
+            trash: TrashSettings::default(),
+            versions: VersionSettings::default(),
+            upload: UploadSettings::default(),
+            task_retention_days: 7,
+        }
+    }
+}
+
+impl WorkerDomainConfig {
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            sync: config.sync.maintenance,
+            trash: config.trash,
+            versions: config.versions,
+            upload: config.upload,
+            task_retention_days: config.task_retention_days,
         }
     }
 }
@@ -161,6 +195,7 @@ pub struct Worker {
     storage: S3Storage,
     queue: TaskQueue,
     config: WorkerConfig,
+    domain: WorkerDomainConfig,
 }
 
 impl Worker {
@@ -171,7 +206,13 @@ impl Worker {
             storage,
             queue,
             config,
+            domain: WorkerDomainConfig::default(),
         }
+    }
+
+    pub fn with_domain_config(mut self, domain: WorkerDomainConfig) -> Self {
+        self.domain = domain;
+        self
     }
 
     pub fn config(&self) -> &WorkerConfig {
@@ -198,8 +239,7 @@ impl Worker {
                 "space quota counters were reconciled"
             );
         }
-        let sync_settings = SyncMaintenanceSettings::from_env();
-        let sync_summary = sync::run_maintenance(&self.pool, sync_settings).await?;
+        let sync_summary = sync::run_maintenance(&self.pool, self.domain.sync).await?;
         if sync_summary.compacted_spaces > 0 || sync_summary.pruned_changes > 0 {
             tracing::info!(
                 compacted_spaces = sync_summary.compacted_spaces,
@@ -207,10 +247,9 @@ impl Worker {
                 "space sync change log maintenance completed"
             );
         }
-        let trash_settings = TrashSettings::from_env();
         let trash_purge_scheduled = trash::schedule_expired_trash(
             &self.pool,
-            trash_settings.retention_days,
+            self.domain.trash.retention_days,
             self.config.sweep_batch,
         )
         .await?;
@@ -222,7 +261,8 @@ impl Worker {
         }
         let versions_pruned = version::prune_versions(
             &self.pool,
-            VersionSettings::from_env(),
+            self.domain.versions,
+            self.domain.upload.default_space_quota_bytes,
             self.config.sweep_batch,
         )
         .await?;
@@ -236,11 +276,7 @@ impl Worker {
         if dav_locks_expired > 0 {
             tracing::info!(dav_locks_expired, "expired WebDAV locks removed");
         }
-        let task_retention_days = std::env::var("CLOUDFILE_TASK_RETENTION_DAYS")
-            .ok()
-            .and_then(|value| value.trim().parse::<i32>().ok())
-            .unwrap_or(7)
-            .clamp(1, 3650);
+        let task_retention_days = self.domain.task_retention_days;
         let tasks_archived = sqlx::query(
             "DELETE FROM task WHERE id IN (                  SELECT id FROM task                  WHERE status IN ('completed', 'cancelled')                    AND COALESCE(completed_at, updated_at) < now() - make_interval(days => $1)                  ORDER BY COALESCE(completed_at, updated_at) LIMIT $2              )",
         )

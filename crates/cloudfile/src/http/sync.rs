@@ -286,11 +286,7 @@ pub async fn stream_sync_events(
         .ok_or_else(|| ApiError::service_unavailable("sync notification hub is not configured"))?;
     let mut receiver = hub.subscribe();
     let user_id = context.user.id;
-    let heartbeat_seconds = std::env::var("CLOUDFILE_SYNC_SSE_HEARTBEAT_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| (5..=300).contains(value))
-        .unwrap_or(25);
+    let heartbeat_seconds = state.config().sync.sse_heartbeat_seconds;
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, BoxError>>(32);
     tokio::spawn(async move {
         if tx

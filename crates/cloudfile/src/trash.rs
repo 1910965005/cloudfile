@@ -114,19 +114,6 @@ impl Default for TrashSettings {
     }
 }
 
-impl TrashSettings {
-    pub fn from_env() -> Self {
-        let days = std::env::var("CLOUDFILE_TRASH_RETENTION_DAYS")
-            .ok()
-            .and_then(|value| value.trim().parse::<i64>().ok())
-            .unwrap_or(30)
-            .clamp(1, 3650);
-        Self {
-            retention_days: days,
-        }
-    }
-}
-
 #[derive(Debug, Clone, FromRow)]
 pub struct TrashEntry {
     pub node_type: String,

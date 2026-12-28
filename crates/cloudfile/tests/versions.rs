@@ -8,6 +8,7 @@ use cloudfile::{
     router,
     spaces::ensure_personal_space,
     state::AppState,
+    upload::UploadSettings,
     version::{self, VersionSettings},
 };
 use cloudfile_storage::{S3Config, S3Storage};
@@ -396,9 +397,14 @@ async fn file_versions_upload_restore_delete_quota_permissions_and_prune(pool: P
         max_versions_per_file: 2,
         retention_days: 90,
     };
-    let pruned = version::prune_versions(&pool, settings, 100)
-        .await
-        .expect("prune");
+    let pruned = version::prune_versions(
+        &pool,
+        settings,
+        UploadSettings::default().default_space_quota_bytes,
+        100,
+    )
+    .await
+    .expect("prune");
     assert!(pruned >= 2);
     let remaining: Vec<(i32, bool)> = sqlx::query_as(
         "SELECT version_no, (id = (SELECT current_version_id FROM file WHERE id = $1)) \

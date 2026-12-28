@@ -187,26 +187,6 @@ pub struct CapabilitiesResponse {
     pub totp_configured: bool,
 }
 
-fn env_bool(name: &str, default: bool) -> bool {
-    match std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("1" | "true" | "yes" | "on") => true,
-        Some("0" | "false" | "no" | "off") => false,
-        _ => default,
-    }
-}
-
-fn webdav_max_upload_bytes() -> i64 {
-    std::env::var("CLOUDFILE_DAV_MAX_UPLOAD_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .unwrap_or(5 * 1024 * 1024 * 1024)
-        .clamp(1, 5 * 1024 * 1024 * 1024)
-}
-
 async fn probe_dav_ready(base_url: &str) -> bool {
     let Ok(url) = url::Url::parse(base_url) else {
         return false;
@@ -260,19 +240,16 @@ async fn probe_dav_ready(base_url: &str) -> bool {
     )
 )]
 pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
-    let opted_in = env_bool("CLOUDFILE_DAV_ENABLED", false);
-    let probe_url = std::env::var("CLOUDFILE_DAV_INTERNAL_URL")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    let enabled = if !opted_in {
+    let config = state.config();
+    let enabled = if !config.dav.enabled {
         false
-    } else if let Some(probe_url) = probe_url.as_deref() {
+    } else if let Some(probe_url) = config.dav.internal_url.as_deref() {
         probe_dav_ready(probe_url).await
     } else {
         true
     };
-    let rate_limit_backend = if state.rate_limiter().backend_name() == "redis" {
+    let redis_configured = config.rate_limit.redis_url.is_some();
+    let rate_limit_backend = if redis_configured {
         RateLimitBackend::Redis
     } else {
         RateLimitBackend::Memory
@@ -285,13 +262,13 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesRes
                 me: "/dav/me".to_owned(),
                 spaces: "/dav/spaces/{spaceId}".to_owned(),
             },
-            max_upload_bytes: webdav_max_upload_bytes(),
+            max_upload_bytes: config.dav.max_upload_bytes,
             token_scopes: vec!["spaces:read".to_owned(), "spaces:write".to_owned()],
         },
         rate_limit_backend,
-        multi_instance: state.rate_limiter().multi_instance(),
-        redis_configured: state.rate_limiter().redis_configured(),
-        totp_enabled: crate::totp::feature_enabled(),
-        totp_configured: crate::totp::configured(),
+        multi_instance: config.rate_limit.multi_instance,
+        redis_configured,
+        totp_enabled: crate::totp::feature_enabled(&config.auth.totp),
+        totp_configured: crate::totp::configured(&config.auth.totp),
     })
 }

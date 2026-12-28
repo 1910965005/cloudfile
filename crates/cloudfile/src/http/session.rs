@@ -2,6 +2,7 @@ use axum::http::{HeaderMap, header};
 use chrono::Duration;
 
 use crate::{
+    config::WebConfig,
     http::error::ApiError,
     identity::{AuthContext, AuthMethod, authenticate_api_token, authenticate_session},
     state::AppState,
@@ -9,35 +10,35 @@ use crate::{
 
 pub const SESSION_COOKIE: &str = "cloudfile_session";
 
-pub fn session_ttl() -> Duration {
-    let hours = std::env::var("CLOUDFILE_SESSION_HOURS")
-        .ok()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|hours| (1..=720).contains(hours))
-        .unwrap_or(12);
-    Duration::hours(hours)
+pub fn session_ttl(web: &WebConfig) -> Duration {
+    Duration::hours(web.session_hours)
 }
 
-pub fn secure_cookies() -> bool {
-    std::env::var("CLOUDFILE_COOKIE_SECURE")
-        .map(|value| matches!(value.as_str(), "true" | "1" | "yes"))
-        .unwrap_or(false)
+pub fn secure_cookies(web: &WebConfig) -> bool {
+    web.cookie_secure
 }
 
-pub fn session_cookie(token: &str, max_age_seconds: i64) -> String {
-    let secure = if secure_cookies() { "; Secure" } else { "" };
+pub fn session_cookie(token: &str, max_age_seconds: i64, web: &WebConfig) -> String {
+    let secure = if secure_cookies(web) { "; Secure" } else { "" };
     format!(
         "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_seconds}{secure}"
     )
 }
 
-pub fn clear_session_cookie() -> String {
-    let secure = if secure_cookies() { "; Secure" } else { "" };
+pub fn clear_session_cookie(web: &WebConfig) -> String {
+    let secure = if secure_cookies(web) { "; Secure" } else { "" };
     format!("{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure}")
 }
 
-pub fn session_cookie_header(token: &str, max_age_seconds: i64) -> (header::HeaderName, String) {
-    (header::SET_COOKIE, session_cookie(token, max_age_seconds))
+pub fn session_cookie_header(
+    token: &str,
+    max_age_seconds: i64,
+    web: &WebConfig,
+) -> (header::HeaderName, String) {
+    (
+        header::SET_COOKIE,
+        session_cookie(token, max_age_seconds, web),
+    )
 }
 
 pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
@@ -70,7 +71,7 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
     (!token.is_empty()).then(|| token.to_owned())
 }
 
-fn cookie_origin_allowed(headers: &HeaderMap) -> bool {
+fn cookie_origin_allowed(headers: &HeaderMap, web: &WebConfig) -> bool {
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -91,9 +92,7 @@ fn cookie_origin_allowed(headers: &HeaderMap) -> bool {
     {
         return true;
     }
-    let web_base = std::env::var("CLOUDFILE_WEB_BASE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:5173".to_owned());
-    origin.trim_end_matches('/') == web_base.trim_end_matches('/')
+    origin.trim_end_matches('/') == web.web_base_url.trim_end_matches('/')
 }
 
 /// Return the configured PostgreSQL pool or a service-unavailable error.
@@ -116,7 +115,7 @@ pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<AuthC
     }
 
     if let Some(token) = extract_session_token(headers) {
-        if !cookie_origin_allowed(headers) {
+        if !cookie_origin_allowed(headers, &state.config().web) {
             return Err(ApiError::forbidden("cross-origin cookie request rejected"));
         }
         return authenticate_session(db, &token)

@@ -86,20 +86,6 @@ pub struct DeviceTokenResponse {
     pub name: String,
 }
 
-fn web_base_url() -> Result<String, ApiError> {
-    let raw = std::env::var("CLOUDFILE_WEB_BASE_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
-    let base = raw.trim().trim_end_matches('/').to_owned();
-    if !(base.starts_with("http://") || base.starts_with("https://")) {
-        return Err(ApiError::internal(
-            "CLOUDFILE_WEB_BASE_URL must be an http(s) URL",
-        ));
-    }
-    Ok(base)
-}
-
 /// Start a CLI device authorization flow.
 #[utoipa::path(
     post,
@@ -120,7 +106,7 @@ pub async fn device_authorize(
     let client_name = request.client_name.as_deref().unwrap_or_default();
     let scopes = request.scopes.as_deref().unwrap_or(&[]);
     let issued = device_auth::authorize(db, client_name, scopes).await?;
-    let base = web_base_url()?;
+    let base = state.config().web.web_base_url.clone();
     let verification_uri = format!("{base}/device");
     let verification_uri_complete = format!("{base}/device?user_code={}", issued.user_code);
     Ok(Json(DeviceAuthorizeResponse {

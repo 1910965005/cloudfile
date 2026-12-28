@@ -21,7 +21,6 @@ use crate::{
 
 const DEFAULT_MAX_FILES: i32 = 100;
 const DEFAULT_MAX_TOTAL_BYTES: i64 = 1024 * 1024 * 1024;
-const DEFAULT_MAX_FILE_BYTES: i64 = 100 * 1024 * 1024;
 const ABSOLUTE_MAX_FILE_BYTES: i64 = 100 * 1024 * 1024;
 const MAX_BATCH_BYTES: i64 = 10 * 1024 * 1024 * 1024;
 
@@ -217,6 +216,7 @@ pub async fn create_file_request(
     actor_id: Uuid,
     space_id: Uuid,
     input: CreateFileRequestInput,
+    global_max_file_bytes: i64,
 ) -> Result<(FileRequest, String), FileRequestError> {
     let title = input.title.trim();
     if title.is_empty() || title.chars().count() > 200 {
@@ -249,11 +249,7 @@ pub async fn create_file_request(
             "maxTotalBytes must be between 1 and {MAX_BATCH_BYTES}"
         )));
     }
-    let global_max = std::env::var("CLOUDFILE_FILE_REQUEST_MAX_FILE_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .unwrap_or(DEFAULT_MAX_FILE_BYTES)
-        .clamp(1, ABSOLUTE_MAX_FILE_BYTES);
+    let global_max = global_max_file_bytes.clamp(1, ABSOLUTE_MAX_FILE_BYTES);
     let max_file_bytes = input.max_file_bytes.unwrap_or(global_max);
     if max_file_bytes <= 0 || max_file_bytes > global_max {
         return Err(FileRequestError::Validation(format!(
@@ -452,6 +448,7 @@ pub async fn create_public_upload(
     name: &str,
     content_type: Option<&str>,
     size_bytes: i64,
+    upload_settings: UploadSettings,
 ) -> Result<PublicUploadSession, FileRequestError> {
     let request = active_request_by_token(pool, token).await?;
     let name = metadata::validate_name(name).map_err(FileRequestError::from_metadata)?;
@@ -484,7 +481,7 @@ pub async fn create_public_upload(
         ));
     }
     let actor_id = request.created_by.ok_or(FileRequestError::Forbidden)?;
-    let mut settings = UploadSettings::from_env();
+    let mut settings = upload_settings;
     settings.single_threshold_bytes = ABSOLUTE_MAX_FILE_BYTES;
     settings.direct_upload_enabled = false;
     let session = upload::create_upload(
@@ -541,6 +538,7 @@ pub async fn complete_public_upload<B>(
     upload_id: Uuid,
     body: B,
     content_length: u64,
+    upload_settings: UploadSettings,
 ) -> Result<PublicUploadResult, FileRequestError>
 where
     B: http_body::Body<Data = bytes::Bytes> + Send + Sync + 'static,
@@ -573,7 +571,7 @@ where
             "file request has reached maxTotalBytes".to_owned(),
         ));
     }
-    let mut settings = UploadSettings::from_env();
+    let mut settings = upload_settings;
     settings.single_threshold_bytes = ABSOLUTE_MAX_FILE_BYTES;
     settings.direct_upload_enabled = false;
     if let Err(error) = upload::upload_single_stream(

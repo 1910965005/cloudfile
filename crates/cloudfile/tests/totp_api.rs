@@ -4,7 +4,13 @@ use axum::{
     http::{Request, Response, StatusCode, header},
 };
 use chrono::Utc;
-use cloudfile::{identity::bootstrap_local_admin, router, state::AppState, totp};
+use cloudfile::{
+    config::{Config, ServiceRole},
+    identity::bootstrap_local_admin,
+    router,
+    state::AppState,
+    totp,
+};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -310,9 +316,10 @@ async fn concurrent_challenges_cannot_reuse_one_totp_step(pool: PgPool) {
         .await
         .expect("second challenge");
 
+    let settings = Config::test_default(ServiceRole::Api).auth.totp;
     let (first, second) = tokio::join!(
-        totp::complete_challenge(&pool, &token_a, &code),
-        totp::complete_challenge(&pool, &token_b, &code)
+        totp::complete_challenge(&pool, &token_a, &code, &settings),
+        totp::complete_challenge(&pool, &token_b, &code, &settings)
     );
     assert!(
         first.is_ok() ^ second.is_ok(),

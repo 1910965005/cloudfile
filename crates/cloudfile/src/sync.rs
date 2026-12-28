@@ -217,27 +217,6 @@ impl Default for SyncMaintenanceSettings {
     }
 }
 
-impl SyncMaintenanceSettings {
-    pub fn from_env() -> Self {
-        fn parse(name: &str, default: i64, min: i64) -> i64 {
-            std::env::var(name)
-                .ok()
-                .and_then(|value| value.parse::<i64>().ok())
-                .filter(|value| *value >= min)
-                .unwrap_or(default)
-        }
-        Self {
-            retention_days: parse("CLOUDFILE_SYNC_RETENTION_DAYS", DEFAULT_RETENTION_DAYS, 1),
-            compact_rows: parse("CLOUDFILE_SYNC_COMPACT_ROWS", DEFAULT_COMPACT_ROWS, 1),
-            compact_after_hours: parse(
-                "CLOUDFILE_SYNC_COMPACT_AFTER_HOURS",
-                DEFAULT_COMPACT_AFTER_HOURS,
-                1,
-            ),
-        }
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotPageToken {

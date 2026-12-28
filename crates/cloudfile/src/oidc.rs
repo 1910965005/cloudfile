@@ -93,88 +93,26 @@ pub struct OidcConfig {
 }
 
 impl OidcConfig {
-    /// Read a single provider configuration from the environment. Returning
-    /// `Ok(None)` means OIDC is not configured (local admin still works).
-    pub fn from_env() -> Result<Option<Self>, OidcError> {
-        let Some(issuer) = env_optional("CLOUDFILE_OIDC_ISSUER") else {
-            return Ok(None);
-        };
-        let client_id = env_required("CLOUDFILE_OIDC_CLIENT_ID")?;
-        let redirect_uri = env_required("CLOUDFILE_OIDC_REDIRECT_URI")?;
-        validate_http_url(&issuer, "CLOUDFILE_OIDC_ISSUER")?;
-        validate_http_url(&redirect_uri, "CLOUDFILE_OIDC_REDIRECT_URI")?;
-        let internal_base = env_optional("CLOUDFILE_OIDC_INTERNAL_BASE");
-        if let Some(base) = &internal_base {
-            validate_http_url(base, "CLOUDFILE_OIDC_INTERNAL_BASE")?;
-        }
-        let slug = env_optional("CLOUDFILE_OIDC_PROVIDER_SLUG").unwrap_or_else(|| "dex".to_owned());
-        if !is_valid_slug(&slug) {
-            return Err(OidcError::Config(
-                "CLOUDFILE_OIDC_PROVIDER_SLUG must be lowercase letters, digits or '-'".to_owned(),
-            ));
-        }
-        let scopes = env_optional("CLOUDFILE_OIDC_SCOPES")
-            .unwrap_or_else(|| "openid profile email".to_owned())
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        if !scopes.iter().any(|scope| scope == "openid") {
-            return Err(OidcError::Config(
-                "OIDC scopes must include 'openid'".to_owned(),
-            ));
-        }
-        let auto_provision = env_optional("CLOUDFILE_OIDC_AUTO_PROVISION")
-            .map(|value| !matches!(value.as_str(), "false" | "0" | "no"))
-            .unwrap_or(true);
-        let session_hours = env_optional("CLOUDFILE_OIDC_SESSION_HOURS")
-            .map(|value| {
-                value.parse::<i64>().map_err(|_| {
-                    OidcError::Config("CLOUDFILE_OIDC_SESSION_HOURS must be an integer".to_owned())
-                })
-            })
-            .transpose()?
-            .unwrap_or(12);
-        if !(1..=24 * 30).contains(&session_hours) {
-            return Err(OidcError::Config(
-                "CLOUDFILE_OIDC_SESSION_HOURS must be between 1 and 720".to_owned(),
-            ));
-        }
-        let web_base_url = env_optional("CLOUDFILE_WEB_BASE_URL")
-            .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
-        validate_http_url(&web_base_url, "CLOUDFILE_WEB_BASE_URL")?;
-        let tenant_slug =
-            env_optional("CLOUDFILE_OIDC_TENANT_SLUG").unwrap_or_else(|| "default".to_owned());
-        if !is_valid_slug(&tenant_slug) {
-            return Err(OidcError::Config(
-                "CLOUDFILE_OIDC_TENANT_SLUG must be lowercase letters, digits or '-'".to_owned(),
-            ));
-        }
-
-        Ok(Some(Self {
-            slug,
-            issuer: issuer.trim_end_matches('/').to_owned(),
-            internal_base: internal_base.map(|base| base.trim_end_matches('/').to_owned()),
-            client_id,
-            client_secret: env_optional("CLOUDFILE_OIDC_CLIENT_SECRET"),
-            redirect_uri,
-            web_base_url,
-            scopes,
-            tenant_slug,
-            auto_provision,
-            session_ttl: Duration::hours(session_hours),
-        }))
+    /// Build the runtime OIDC client from validated configuration.
+    pub fn from_settings(settings: &crate::config::OidcSettings) -> Option<Self> {
+        let issuer = settings.issuer.clone()?;
+        Some(Self {
+            slug: settings.provider_slug.clone(),
+            issuer,
+            internal_base: settings.internal_base.clone(),
+            client_id: settings.client_id.clone().unwrap_or_default(),
+            client_secret: settings
+                .client_secret
+                .as_ref()
+                .map(|secret| secret.as_str().to_owned()),
+            redirect_uri: settings.redirect_uri.clone().unwrap_or_default(),
+            web_base_url: settings.web_base_url.clone(),
+            scopes: settings.scopes.clone(),
+            tenant_slug: settings.tenant_slug.clone(),
+            auto_provision: settings.auto_provision,
+            session_ttl: Duration::hours(settings.session_hours),
+        })
     }
-}
-
-fn env_optional(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-}
-
-fn env_required(name: &str) -> Result<String, OidcError> {
-    env_optional(name).ok_or_else(|| OidcError::Config(format!("{name} is not configured")))
 }
 
 fn validate_http_url(value: &str, name: &str) -> Result<(), OidcError> {
@@ -186,13 +124,6 @@ fn validate_http_url(value: &str, name: &str) -> Result<(), OidcError> {
         )));
     }
     Ok(())
-}
-
-fn is_valid_slug(value: &str) -> bool {
-    (1..=63).contains(&value.len())
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
 }
 
 #[derive(Debug, Clone, FromRow, Serialize)]

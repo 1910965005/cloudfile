@@ -754,7 +754,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
         .await
         .expect("gone after worker");
     assert_eq!(file_gone, 0);
-    let _ = trash_batch::create_batch(&pool, alice, "purge", Vec::new())
+    let _ = trash_batch::create_batch(&pool, alice, "purge", Vec::new(), 30)
         .await
         .expect_err("empty purge batch rejected");
 }

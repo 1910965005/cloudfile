@@ -2,20 +2,22 @@
 
 use std::{net::SocketAddr, time::Duration};
 
+use cloudfile::config::{Config, LogFormat, ServiceRole};
 use cloudfile_dav::{handlers::DavState, router, settings::DavSettings};
-use cloudfile_storage::{S3Config, S3Storage};
+use cloudfile_storage::S3Storage;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    init_tracing();
-    let pool = cloudfile::db::connect_from_env().await?;
+    let config = Config::from_env(ServiceRole::Dav)?;
+    init_tracing(config.server.log_format);
+    let pool = cloudfile::db::connect(config.database.url.as_str()).await?;
     cloudfile::db::migrate(&pool).await?;
-    let storage = S3Storage::new(S3Config::from_env()?);
+    let storage = S3Storage::new(config.storage.to_s3_config());
     storage.ensure_bucket().await?;
-    let settings = DavSettings::from_env();
+    let settings = DavSettings::from_config(&config.dav);
     let bind: SocketAddr = settings.bind.parse()?;
-    let state = DavState::new(pool, storage, settings);
+    let state = DavState::new(pool, storage, settings).with_upload_settings(config.upload);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(
         address = %listener.local_addr()?,
@@ -27,13 +29,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn init_tracing() {
+fn init_tracing(log_format: LogFormat) {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info"));
-    if std::env::var("CLOUDFILE_LOG_FORMAT")
-        .map(|value| value.eq_ignore_ascii_case("json"))
-        .unwrap_or(false)
-    {
+    if matches!(log_format, LogFormat::Json) {
         tracing_subscriber::fmt()
             .with_env_filter(filter)
             .json()
