@@ -155,12 +155,13 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 - A：文件页批量移动/移入回收站；D1：活跃会话 API/设置页；D2：管理员审计 JSON/CSV 导出；B：`0015_search_trgm.sql` 搜索名称索引；E1：PWA manifest/图标/静态壳 Service Worker。
 - 约束：PWA Service Worker 不缓存 API/认证/指标/健康检查；会话撤销只作用 `user_session`，不影响 API Token；审计导出仅平台管理员并写 `audit.exported`。
 
-### 2.10 v0.5.0 当前范围（开发冻结，未验收）
+### 2.10 v0.5.0 当前范围（仅 M18 执行中，其余冻结）
 
 - 状态唯一来源：[STATUS.md](STATUS.md)。`v0.4.0` 是当前生产基线；`main` 上的 v0.5 代码不得用于生产。
 - **已取消**：M17 可观测性 A 全部内容（OTel/OTLP、Grafana、Prometheus 告警模板及其他复杂观测性）；保留既有轻量 `/metrics`、请求 ID 与结构化日志。
-- **部分实现**：M18 Redis 共享限流（Redis SSE Pub/Sub 尚未实现，当前跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`）；M19 Nginx 分类限速/Compose 启动验证；M20 TOTP（缺 Web、测试与部署接线，禁止启用）。
-- **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需先完成文档基线评审与前序验收，再单独决定排期。
+- **当前执行**：M18 只做 Redis 共享限流，小阶段清单见 [PROGRESS.md](../PROGRESS.md)；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`。
+- **部分实现但冻结**：M19 Nginx 分类限速/Compose 启动验证；M20 TOTP（缺 Web、测试与部署接线，禁止启用）。
+- **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需 M18 验收后再按顺序解冻，不得并行。
 - 详细设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 ## 3. 质量基线与验证方式
@@ -328,7 +329,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | 媒体/Office 工具链镜像体积大、CPU/内存高 | 高/中 | 独立 Worker 资源限制、按需要素启用、非 root/无外网、超时与输入上限；必要时独立转换服务 |
 | 公开分享链接泄露/枚举 | 中/高 | 高熵 token 仅存哈希、日志脱敏、公开下载限流、撤销即时生效、审计；后续可选密码/水印 |
 | 生产直传需要公网对象存储导致暴露面 | 中/高 | 默认模式 A 同源中转；模式 B 只暴露受控签名路径/CORS，不暴露 bucket 管理面 |
-| 多实例限流/SSE 扩展 | 中/中 | 入口代理共享限流；按指标评估共享广播；先保证单实例正确性 |
+| 多实例限流扩展 | 中/中 | M18 只做 Redis 共享限流；Redis SSE 后续单独评估（当前跨实例 SSE 用 PostgreSQL 通知）；先保证限流正确性 |
 | Rust 全量编译/测试在低资源环境耗时 | 高/中 | 定向测试先行、后台全量门禁、避免并行 Cargo；CI 使用缓存与更长超时 |
 | OIDC/外部 IdP 不可用 | 中/高 | 应急模式有界窗口（审计+自动过期）；本地管理员 bootstrap 受控；监控登录失败 |
 | 既有测试/客户端依赖旧删除语义 | 中/中 | 发布说明与 OpenAPI 文档明确回收站语义；保留旧 `metadata::delete_file` 仅内部测试路径，HTTP 已切换回收站；后续版本清理同步说明 |
