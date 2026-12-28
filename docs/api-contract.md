@@ -196,9 +196,9 @@
 - CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
 - 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。
 
-## 12. v0.5.0 / v0.5.1 API 增量（M18 已验收；M20 后端已实现，Web 待验收）
+## 12. v0.5.1 API 增量（M18、M20 已随 v0.5.1 发布；M19 冻结）
 
-状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。M18 已完成；当前执行 M20 TOTP，后端安全内核与契约已实现，Web `/mfa`、安全中心和发布验证尚未完成，**不代表 TOTP 已可生产启用**。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。M18 Redis 共享限流与 M20 TOTP（含登录联合响应、`/mfa`、`/settings/security`、`/admin/security` 与部署接线）已通过验收并随 `v0.5.1` 发布；M19 边缘限速等仍未验收且冻结。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
 
 ### 12.1 系统能力与指标
 
@@ -212,7 +212,7 @@
 - 限流行为：Redis Lua 令牌桶使用 Redis 服务端时间；键为 `{prefix}:rl:{category}:{client}`；保持 `429 rate_limited` + `Retry-After`；并发槽仍为进程内保护。Redis URL 中的密码不得进入启动错误、日志或指标。
 - 不新增 OTel 相关 HTTP 端点或环境变量依赖。
 
-### 12.2 TOTP / MFA（M20 后端已实现；Web 页面与发布验证待完成）
+### 12.2 TOTP / MFA（M20 已随 v0.5.1 发布）
 
 - `GET /api/v1/auth/totp`（浏览器会话）：`{enabled, enabledAt, recoveryCodesRemaining}`；全局关闭时用户已有配置保留，安全中心结合 capabilities 的 `totpEnabled` 展示临时停用说明。
 - `POST /api/v1/auth/totp/setup`（浏览器会话）：返回 `{secret, otpauthUri, expiresAt}` 并写 pending secret；已启用 409；pending secret 5 分钟后失效，过期由 `enable` 返回 `400 totp_setup_expired`。
@@ -220,8 +220,8 @@
 - `POST /api/v1/auth/totp/disable`（浏览器会话）：`{code}`（TOTP 或恢复码），成功 204。
 - `POST /api/v1/auth/local/login`：联合响应已写入 OpenAPI/TypeScript：未启用 TOTP 返回 `AuthMeResponse`；启用 TOTP 时返回 `200 MfaRequiredResponse {mfaRequired:true, expiresAt}` 并设置 `cloudfile_mfa` HttpOnly Cookie，不设置会话 Cookie。
 - `POST /api/v1/auth/mfa/verify`（`cloudfile_mfa` challenge Cookie）：`{code}`（6 位 TOTP 或恢复码）；成功返回 `AuthMeResponse`、设置正常会话 Cookie 并清除 challenge；挑战、验证码和恢复码消费在同一事务内原子完成；过期 401；每个 challenge 最多 5 次失败，后续返回 `429 mfa_challenge_rate_limited` + `Retry-After`。
-- OIDC 回调需要 MFA 时设置 `cloudfile_mfa` Cookie 并重定向 `${CLOUDFILE_WEB_BASE_URL}/mfa`；Web `/mfa` 页面待 M20-2 实现。
-- `POST /api/v1/admin/users/{user_id}/totp/reset`（平台管理员，本租户）：`{reason}` 1–500 字符，成功 204，写 `user.totp_reset` 审计；break-glass 写 `source=break_glass` 且不伪造用户 actor；Web 管理入口待 M20-3 实现。
+- OIDC 回调需要 MFA 时设置 `cloudfile_mfa` Cookie 并重定向 `${CLOUDFILE_WEB_BASE_URL}/mfa`；Web `/mfa` 页面已在 v0.5.1 提供。
+- `POST /api/v1/admin/users/{user_id}/totp/reset`（平台管理员，本租户）：`{reason}` 1–500 字符，成功 204，写 `user.totp_reset` 审计；break-glass 写 `source=break_glass` 且不伪造用户 actor；Web `/admin/security` 管理入口已在 v0.5.1 提供。
 - 错误码：`mfa_required`、`invalid_mfa_code`、`mfa_challenge_expired`、`mfa_challenge_rate_limited`、`totp_setup_expired`。
 
 ### 12.3 组织、多组织切换与管理后台（冻结，未实现）

@@ -2,13 +2,15 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前生产支持版本**：`v0.4.0`（文档架构基线 v0.9；v0.8 首批 M6-M10 与 M11 共享安全/授权管理首期已实现）
-- **当前代码基线**：`main` @ `8d107df`，包含未验收的 v0.5.0 部分实现；**不是生产可部署版本**
-- **当前阶段**：v0.5.0 新功能冻结（2026-12-28 起），先完成文档/契约/部署基线；M17 可观测性 A 已取消
+- **当前生产支持版本**：`v0.5.1`（包含 M18 Redis 共享限流与 M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.4.0` 为历史版本）
+- **当前代码基线**：`main`（v0.5.1 已发布；M19/M21-M23 为冻结的未验收部分实现，不在发布声明中）
+- **当前阶段**：v0.5.1 已发布；M19 边缘限速/Compose 扩展与 M21-M23 继续冻结；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
-## 当前已实现能力（v0.4.0 已发布基线）
+## 当前已实现能力（v0.4.0 基线 + v0.5.1 增量）
+
+> v0.5.1 在以下 v0.4.0 基线能力之上新增：M18 Redis 共享限流（多实例/回退/重连/能力字段）与 M20 TOTP 2FA（后端安全内核、`/mfa`、`/settings/security` 本地二维码/128-bit 恢复码、`/admin/security` 管理员重置、生产 Compose 接线）。
 
 | 领域 | 已实现能力 |
 | --- | --- |
@@ -110,7 +112,8 @@ gh pr checks --watch
 - CLI 后续：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
-- **v0.5.0 进行中但未发布**：M18 Redis 共享限流已完成并通过验收（只做共享限流，Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续由 PostgreSQL `LISTEN/NOTIFY` 提供，记录见 [PROGRESS.md](../PROGRESS.md)）；M19 Nginx 分类限速与 Compose 启动验证、M20 TOTP（缺 Web/测试/部署接线，禁止启用）冻结；M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始并冻结。详见 [STATUS.md](STATUS.md)。
+- **v0.5.1 已发布范围**：M18 Redis 共享限流与 M20 TOTP 安全中心已完成验收并发布（记录见 [PROGRESS.md](../PROGRESS.md)）；Redis SSE Pub/Sub 仍移出，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。
+- **冻结/不纳入 v0.5.1**：M19 Nginx 分类限速与 Compose 扩展、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未完成或未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
 - **已取消**：M17 可观测性 A（OTel、Grafana、Prometheus 告警模板及其他复杂观测性）；仅保留既有轻量 `/metrics`、请求 ID 与结构化日志。
 - **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`/`cargo deny`、镜像扫描与自动化告警未进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
 

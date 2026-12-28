@@ -1,6 +1,17 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.4.0`（文档架构基线 v0.9；唯一生产支持版本）。`v0.5.0` 尚未发布：M18 Redis 共享限流已完成并通过验收（记录见 [PROGRESS.md](../../PROGRESS.md)），M19/M20 其余阶段冻结；`main` 未达到发布条件。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.5.1`（包含 M18 Redis 共享限流 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M19 与 M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.12 v0.5.1 发布：M18 Redis 共享限流与 M20 TOTP 安全中心（2026-12-28）
+
+- **版本策略**：不创建 `v0.5.0` tag，直接发布 `v0.5.1`；M19 保持冻结，不纳入本次发布声明。生产镜像标签 `v0.5.1` 由 Release workflow 构建一次。
+- **M18 Redis 共享限流**：Redis 令牌桶使用 Redis 服务端时间；支持多实例共享限流、故障回退/重连、启动守卫、`rateLimitBackend`/`multiInstance`/`redisConfigured` 能力字段；移除 SSE 占位指标；Redis SSE Pub/Sub 移出范围，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。PR #5–#8。
+- **M20 TOTP 安全中心**：
+  - 后端：迁移 `0017_mfa_hardening.sql`；challenge/验证码/恢复码事务化一次性消费，防止并发重放；每个 challenge 5 次失败后 429 + `Retry-After`；pending secret 5 分钟过期；128-bit 恢复码只存哈希；启动全量密钥校验；登录联合响应 `AuthMeResponse | MfaRequiredResponse`；break-glass 审计修复；capabilities 追加 `totpEnabled`/`totpConfigured`。PR #9。
+  - Web：`/mfa` 二次验证页；`/settings/security` 安全中心（本地 `qrcode.react` 二维码/手动密钥、启用、一次性恢复码、关闭）；`/admin/security` 平台管理员搜索本租户用户、填写原因并重置 TOTP。前端依赖与 `pnpm-lock.yaml` 由 Actions `Update Web Lockfile` 工作流生成并回填。PR #10–#12。
+  - 部署与发布：`deploy/compose/compose.yaml` 仅向 API 服务注入 TOTP 配置；`scripts/smoke-prod-compose.sh` 校验 `totpEnabled/totpConfigured`；缺失密钥 API 二进制启动失败测试；完整测试通过后创建 `v0.5.1` tag 并由 Release workflow 构建镜像和运行单实例 HTTP/HTTPS Compose 冒烟。PR #13。
+- **验证范围**：M18/M20 后端集成测试、Web Vitest（含 MFA/安全中心/管理员重置）、OpenAPI 与 TS schema 漂移、Compose 配置与冒烟；`cargo deny`/镜像扫描供应链项仍未进入 CI，记录为后续项，不阻塞本次发布。
+- **已知不包含**：M19 边缘分类限速、外部 DB/S3 overlay 完整启动验收、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey；M17 可观测性仍取消。
 
 > **验证状态**：不再在本页维护“最新 CI 提交”。`v0.4.0` 的发布验证保留在 0.9 节；当前 `main` 的 v0.5 部分实现尚无完整验收记录，见 [STATUS.md](../STATUS.md)。
 
@@ -9,7 +20,7 @@
 - **冻结**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki 基线。生产只支持 `v0.4.0`；当前 `main` @ `8d107df` 不是可部署版本。
 - **M17 可观测性 A 取消**：不实施 OTel/OTLP、Grafana Dashboard、Prometheus 告警规则模板或其他复杂观测性；删除 `deploy/observability/` 与 OTel 环境变量示例，保留 `/healthz`、`/readyz`、`/metrics`、请求 ID 与结构化日志。
 - **范围（2026-12-28 M18 收敛）**：M18 Redis 共享限流已完成并通过验收，只做限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续由 PostgreSQL `LISTEN/NOTIFY` 承担，不用于会话/权限/元数据缓存。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，不在当前阶段实现。
-- **当前未验收实现**：M19 Nginx 边缘限速/Compose、M20 TOTP 后端冻结且未验收。TOTP 缺 Web `/mfa`/安全中心、并发与限流安全修复、测试与生产密钥注入，**禁止启用**；当前 `main` 的源码生产栈因缺少密钥注入无法正常启动。
+- **后续完成记录（v0.5.1）**：M20 TOTP 后续已完成安全修复、Web `/mfa`/安全中心、部署接线与测试，并随 `v0.5.1` 发布；M19 Nginx 边缘限速/Compose 仍冻结且未验收。
 - **M18 验证记录（2026-12-28）**：M18-1 至 M18-4 全部通过；PR #5–#8；`rate_limit_redis` 集成测试覆盖双实例共享 429、Redis 断连回退、代理中断后重连、转发头不能绕过、停用限流不访问 Redis；能力字段与 OpenAPI/TS schema 已同步；CI run `52248954916`（重跑）与 `52253014462` 等通过；未发布版本、未创建 tag。
 - **文档基线**：新增 [STATUS.md](../STATUS.md) 作为唯一状态源；重整 v0.5 规划、API 契约、部署、运维、架构、决策与 Wiki。M18 已完成；后续需确认后再按 M19 → M20 → M24 单项解冻，每项必须满足验收清单后才能进入实现/发布。
 
