@@ -276,6 +276,14 @@ pub struct MfaRequiredResponse {
     pub expires_at: DateTime<Utc>,
 }
 
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum LocalLoginResponse {
+    Authenticated(AuthMeResponse),
+    MfaRequired(MfaRequiredResponse),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TotpStatusResponse {
@@ -350,7 +358,7 @@ pub async fn auth_config(
     operation_id = "localAdminLogin",
     request_body = LocalLoginRequest,
     responses(
-        (status = 200, description = "Logged in", body = AuthMeResponse),
+        (status = 200, description = "Logged in or MFA challenge required", body = LocalLoginResponse),
         (status = 401, description = "Invalid credentials", body = crate::http::error::ErrorResponse)
     )
 )]

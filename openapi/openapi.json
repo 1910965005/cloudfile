@@ -944,11 +944,11 @@
         },
         "responses": {
           "200": {
-            "description": "Logged in",
+            "description": "Logged in or MFA challenge required",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthMeResponse"
+                  "$ref": "#/components/schemas/LocalLoginResponse"
                 }
               }
             }
@@ -6597,7 +6597,9 @@
           "webdav",
           "rateLimitBackend",
           "multiInstance",
-          "redisConfigured"
+          "redisConfigured",
+          "totpEnabled",
+          "totpConfigured"
         ],
         "properties": {
           "multiInstance": {
@@ -6611,6 +6613,14 @@
           "redisConfigured": {
             "type": "boolean",
             "description": "Whether a valid Redis URL selected the shared limiter backend."
+          },
+          "totpConfigured": {
+            "type": "boolean",
+            "description": "Whether the TOTP encryption key is configured and valid."
+          },
+          "totpEnabled": {
+            "type": "boolean",
+            "description": "Whether TOTP 2FA is globally enabled."
           },
           "webdav": {
             "$ref": "#/components/schemas/WebdavCapabilities",
@@ -7920,6 +7930,16 @@
             "type": "string"
           }
         }
+      },
+      "LocalLoginResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AuthMeResponse"
+          },
+          {
+            "$ref": "#/components/schemas/MfaRequiredResponse"
+          }
+        ]
       },
       "MfaRequiredResponse": {
         "type": "object",

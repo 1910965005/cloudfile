@@ -25,8 +25,12 @@ export function LoginPage() {
   const login = useMutation({
     mutationFn: ({ username, password }: { username: string; password: string }) =>
       loginLocalAdmin(username, password),
-    onSuccess: (me) => {
-      queryClient.setQueryData(["auth-me"], me);
+    onSuccess: (result) => {
+      if ("mfaRequired" in result) {
+        window.location.assign("/mfa");
+        return;
+      }
+      queryClient.setQueryData(["auth-me"], result);
       setPassword("");
       if (nextPath.includes("?")) {
         window.location.assign(nextPath);

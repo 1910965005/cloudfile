@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
+    retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -39,7 +40,13 @@ impl ApiError {
             status,
             code,
             message: message.into(),
+            retry_after: None,
         }
+    }
+
+    pub fn with_retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after = Some(seconds.max(1));
+        self
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
@@ -93,7 +100,7 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
+        let mut response = (
             self.status,
             Json(ErrorResponse {
                 error: ErrorDetail {
@@ -102,7 +109,13 @@ impl IntoResponse for ApiError {
                 },
             }),
         )
-            .into_response()
+            .into_response();
+        if let Some(seconds) = self.retry_after
+            && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
+        {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        response
     }
 }
 
@@ -505,6 +518,17 @@ impl From<crate::totp::TotpError> for ApiError {
                 StatusCode::UNAUTHORIZED,
                 "mfa_challenge_expired",
                 "MFA challenge is invalid or expired; sign in again",
+            ),
+            TotpError::RateLimited(seconds) => Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "mfa_challenge_rate_limited",
+                "too many invalid MFA attempts; sign in again later",
+            )
+            .with_retry_after(seconds),
+            TotpError::SetupExpired => Self::new(
+                StatusCode::BAD_REQUEST,
+                "totp_setup_expired",
+                "TOTP setup has expired; start setup again",
             ),
             TotpError::Conflict(message) => Self::conflict(message),
             TotpError::NotFound => Self::not_found("resource not found"),
