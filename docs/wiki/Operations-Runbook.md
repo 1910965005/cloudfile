@@ -2,7 +2,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.5.9`（F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，F0 验收见 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.5.13`（F1 统一配置 schema + F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 
@@ -175,6 +175,12 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 - **客户共享桶/真实 IP 错误**：确认 `CLOUDFILE_EDGE_TRUSTED_PROXIES` 只包含实际覆盖或追加 `X-Forwarded-For` 的代理 IPv4 地址/CIDR（默认空）；Caddy overlay 默认只信任独立 Compose 子网 `172.30.0.0/24`，冲突时同时调整 `CLOUDFILE_NETWORK_SUBNET` 与受信代理。HTTP 直连模式不信任客户端转发头。
 - **SSE/上传/WebDAV 异常**：SSE 不应进入连接/带宽限制；上传不做响应带宽限制；下载/分享与 DAV 使用有界内存响应缓冲使 `limit_rate` 生效且不落临时文件。检查 web 容器 `/etc/nginx/edge/*.inc` 与启动日志；配置非法时容器应启动失败。
 - **回归与定位**：CI `Edge limits config + container regression`、`Current-source Compose + overlays` 覆盖配置矩阵、429 透传、真实 IP 与端到端流程；本地可运行 `scripts/smoke-current-compose.sh source-edge`（需先有当前源码镜像）或在 CI 重跑。
+
+## 8.6 配置校验与生成（F1，v0.5.13）
+
+- 启动前或排障时执行 `cloudfile config check --role api --json`（角色：`api`/`worker`/`dav`/`preview-worker`/`migrate`/`db-check`/`admin-reset-totp`/`all`；`--strict` 将未知变量 warning 视为错误）。
+- 非法已声明变量会在启动前聚合报错并退出非 0；TOTP/OIDC/Redis/URL/范围/跨字段规则均由同一 schema 校验；secret 在 Debug/错误/JSON 中脱敏。
+- 配置文档与模板由 schema 生成：`cloudfile config docs --output docs/configuration.md`、`cloudfile config example --profile dev|prod|test`；CI 检查 `docs/configuration.md`、根 `.env.example`、`deploy/compose/.env.example` 漂移。完整变量/差异矩阵见 [配置参考](../configuration.md)。
 
 ## 9. 备份与恢复演练
 

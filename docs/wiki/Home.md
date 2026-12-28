@@ -7,9 +7,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.5.9` 已发布**（F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.6.0` 统一节点模型尚未开始；M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结且不在本次发布声明中；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.5.13` 已发布**（F1 统一配置 schema + F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.6.0` 统一节点模型尚未开始；M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结且不在本次发布声明中；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9)（F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.5.13`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.13)（F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -38,7 +38,8 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
-| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.5.9（F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
+| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.5.13（F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
+| [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
 | [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前大阶段 F0 的目标与完成记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
@@ -81,7 +82,8 @@
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
 - **v0.5.9 已发布（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `cloudfile db check`、PostgreSQL 备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描；无新增迁移与 Web 界面变更。见 [F0 验收](../f0-acceptance.md)。
-- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.5.9`，M21-M23 冻结能力勿用于生产
+- **v0.5.13 已发布（F1）**：统一配置 schema/严格启动校验/失败退出、capabilities 同源配置、配置文档与 `.env.example` 生成/CI 漂移检查、生产/开发/测试差异矩阵；无新增业务 API/数据库迁移/Web 界面变更。见 [配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.5.13`，M21-M23 冻结能力勿用于生产
 
 ## 5. 重要安全提示
 

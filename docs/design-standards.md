@@ -185,7 +185,7 @@ http/、协议网关协议层（WebDAV 等）
 3. 日志 JSON 可开关、分级合理、request/task id 关联；避免记录 token/密码/密钥/分享明文/大请求体。
 4. 生产镜像：多阶段构建、非 root 运行、固定版本基础镜像、健康检查、最小运行时依赖；容器通过环境变量/secrets 配置。
 5. 数据库/对象存储备份纳入变更影响评估；迁移可回滚/向后兼容；发布前备份/健康检查/回滚路径文档化。
-6. 配置项必须同步 `.env.example`/`deploy/compose/.env.example`/部署文档/Wiki；新增环境变量需给默认值与安全范围。
+6. 配置项必须在 `crates/cloudfile/src/config/schema.rs` 声明（类型/默认值/范围/角色/是否 secret），由 schema 生成/检查 `.env.example`、`deploy/compose/.env.example`、`docs/configuration.md` 与差异矩阵；启动严格校验并失败退出，capabilities 从同一配置派生，业务代码不得直接读取 `CLOUDFILE_*`。
 7. 反向代理/Web 静态配置需明确 SPA fallback、`/api`、`/dav` 独立路由、`/metrics` 不公网、流式上传下载/SSE 无缓冲与超时、安全头、缓存策略。
 8. **观测性边界**：M17 可观测性 A 已取消，不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性组件；保留 `/healthz`、`/readyz`、轻量 `/metrics`、请求 ID 与结构化日志。新功能不得依赖外部观测平台。
 
@@ -229,7 +229,7 @@ http/、协议网关协议层（WebDAV 等）
 
 - 所有文档明确“已实现/部分实现（未验收）/规划中/已取消/冻结/待决策”，不得把规划、部分实现或已取消能力写成已上线功能。
 - 当前代码基线、CI/验证结论、完成度与未验收缺口只在 `docs/STATUS.md` 维护；其他文档使用相对日期与相对链接，不再复制“最新提交/最近 CI”硬编码信息。
-- API/迁移/配置变更必须同步 OpenAPI、`.env.example`、运维/部署/Wiki 与专项设计文档。
+- API/迁移/配置变更必须同步 OpenAPI、配置 schema 及生成的 `.env.example`/配置参考、运维/部署/Wiki 与专项设计文档。
 - 每个里程碑结束必须在 `docs/STATUS.md` 与 `docs/wiki/Release-Notes.md` 记录验证命令、结果、未通过项与迁移；只记录实际完成的验证。
 - M17 可观测性 A 已取消，任何文档、部署模板或环境变量示例不得重新引入 OTel/Grafana/告警模板要求。
 - 决策编号连续、可追溯；被替代或取消的决策注明替代关系与日期，不删除历史记录。

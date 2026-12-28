@@ -32,7 +32,7 @@ cloudfile 采用 API-first 的模块化单体 + 独立后台 Worker 架构，当
 3. **协作与生命周期能力缺失**：删除为立即释放配额并清理，尚未支持回收站/延迟清理、文件版本、复制、公开分享链接与完整共享 UI。
 4. **高级内容能力缺失**：预览仅支持静态图片；无视频首帧、PDF 首页、Office 预览、内容扫描/去重、未知大小流式上传。
 5. **客户端生态缺失**：没有 Rust CLI、发布策略、Tauri 桌面端；`upload-core` 仍位于 `web/src/upload-core`，续传元数据使用 `localStorage`。
-6. **运维与工程门禁现状**：M17 复杂观测性（OTel/Grafana/告警模板）已取消；保留轻量 `/metrics`、请求 ID 与日志。多实例共享限流/边缘限速已完成，`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI；`cargo nextest`、SBOM/cosign 与 Playwright E2E 仍待后续（见 [STATUS.md](STATUS.md)）。
+6. **运维与工程门禁现状**：M17 复杂观测性（OTel/Grafana/告警模板）已取消；保留轻量 `/metrics`、请求 ID 与日志。多实例共享限流/边缘限速已完成，`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI；F1/v0.5.13 已完成统一配置 schema/严格校验/生成配置文档与模板；`cargo nextest`、SBOM/cosign 与 Playwright E2E 仍待后续（见 [STATUS.md](STATUS.md)）。
 7. **验证注意项**：本机资源受限，Rust 全量构建耗时较长；C/B 后已运行定向测试与全 workspace clippy，下一大阶段开始前应补一次完整 `cargo test --workspace --all-targets` 基线。
 
 ### 1.3 设计原则与约束

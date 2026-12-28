@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 日期 | 2026-12-29 |
-| 适用范围 | 生产支持基线 `v0.5.9`（含 `v0.5.2` 的 M18/M19/M20 与 F0 数据安全网）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份恢复、完整性检查与供应链门禁；M21-M23 仍冻结 |
+| 适用范围 | 生产支持基线 `v0.5.13`（含 `v0.5.2` 的 M18/M19/M20、F0 数据安全网与 F1 配置 schema）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、配置校验、备份恢复、完整性检查与供应链门禁；M21-M23 仍冻结 |
 | 相关文档 | [当前状态](STATUS.md)、[架构设计](architecture.md)、[v0.5 规划](v0.5.0-planning.md)、[同步协议](sync-protocol.md) |
 
 > **范围**：M17 可观测性 A 已取消，不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性。本页只描述保留的轻量 `/metrics`、请求 ID、结构化日志与现行运维边界。
@@ -149,9 +149,16 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - 失败登录 challenge 每个最多 5 次错误，随后返回 `429 mfa_challenge_rate_limited` 与 `Retry-After`；启动、日志与审计不记录密钥、验证码和恢复码明文。
 - 平台管理员在 `/admin/security` 重置本租户用户 TOTP 必须填写原因并写 `user.totp_reset` 审计；唯一管理员事故使用 `cloudfile admin reset-totp`（服务器 shell，审计标记 `source=break_glass`）。
 
+## 5.6 配置校验与生成（F1，v0.5.13 起）
+
+- 统一配置 schema 位于 `crates/cloudfile/src/config/schema.rs`；API/Worker/DAV/Preview/Migrate/DB check/Admin reset 启动时执行严格校验，非法已声明变量会聚合报错并退出非 0；未知 `CLOUDFILE_*` 默认输出 warning。
+- 启动前预检：`cloudfile config check --role api --json`（可用 `worker`/`dav`/`preview-worker`/`migrate`/`db-check`/`admin-reset-totp`/`all`；`--strict` 将 warning 视为错误）。
+- 配置文档与模板生成：`cloudfile config schema`、`cloudfile config docs --output docs/configuration.md`、`cloudfile config example --profile dev|prod|test`；CI 检查 `docs/configuration.md`、根 `.env.example`、`deploy/compose/.env.example` 漂移。
+- 变量表、默认值/范围/角色、生产/开发/测试差异矩阵与兼容性说明见 [配置参考](configuration.md) 与 [F1 验收](f1-acceptance.md)；新增/修改环境变量必须更新 schema 并重新生成模板，禁止在业务代码直接读取 `CLOUDFILE_*`。
+
 ## 6. 已知边界
 
-- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭；`v0.5.9` 起 F0 迁移/不变量/备份恢复/供应链门禁生效。Redis 只用于限流，不承载 SSE 或缓存。
+- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭；`v0.5.9` 起 F0 迁移/不变量/备份恢复/供应链门禁生效；`v0.5.13` 起 F1 统一配置 schema/严格校验/生成模板生效。Redis 只用于限流，不承载 SSE 或缓存。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。
