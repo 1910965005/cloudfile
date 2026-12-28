@@ -10,6 +10,7 @@
   - 后端：迁移 `0017_mfa_hardening.sql`；challenge/验证码/恢复码事务化一次性消费，防止并发重放；每个 challenge 5 次失败后 429 + `Retry-After`；pending secret 5 分钟过期；128-bit 恢复码只存哈希；启动全量密钥校验；登录联合响应 `AuthMeResponse | MfaRequiredResponse`；break-glass 审计修复；capabilities 追加 `totpEnabled`/`totpConfigured`。PR #9。
   - Web：`/mfa` 二次验证页；`/settings/security` 安全中心（本地 `qrcode.react` 二维码/手动密钥、启用、一次性恢复码、关闭）；`/admin/security` 平台管理员搜索本租户用户、填写原因并重置 TOTP。前端依赖与 `pnpm-lock.yaml` 由 Actions `Update Web Lockfile` 工作流生成并回填。PR #10–#12。
   - 部署与发布：`deploy/compose/compose.yaml` 仅向 API 服务注入 TOTP 配置；`scripts/smoke-prod-compose.sh` 校验 `totpEnabled/totpConfigured`；缺失密钥 API 二进制启动失败测试；完整测试通过后创建 `v0.5.1` tag 并由 Release workflow 构建镜像和运行单实例 HTTP/HTTPS Compose 冒烟。PR #13。
+- **发布验证**：Release workflow run `52270783162` 成功：CLI 三平台归档与 SHA256、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）、单实例 HTTP 与 HTTPS Caddy Compose 冒烟全部通过；未创建 `v0.5.0` tag。
 - **验证范围**：M18/M20 后端集成测试、Web Vitest（含 MFA/安全中心/管理员重置）、OpenAPI 与 TS schema 漂移、Compose 配置与冒烟；`cargo deny`/镜像扫描供应链项仍未进入 CI，记录为后续项，不阻塞本次发布。
 - **已知不包含**：M19 边缘分类限速、外部 DB/S3 overlay 完整启动验收、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey；M17 可观测性仍取消。
 
