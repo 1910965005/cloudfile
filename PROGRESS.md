@@ -1,10 +1,10 @@
 # PROGRESS
 
 > 当前大阶段：F0 迁移与数据安全网
-> 基线版本：v0.5.2（已发布）
+> 基线版本：v0.5.9（已发布）
 > F0 版本规划：v0.5.4–v0.5.10（按批次使用；未使用版本保留；必要时可追加）
 > 大阶段出口：批次 F0-A–F0-D 全部通过并完成 F0 验收
-> 最后更新：2026-12-28
+> 最后更新：2026-12-29
 
 ## 版本与 PR 规划
 
@@ -17,6 +17,8 @@
 | F0-D2 | 当前源码镜像扫描门禁 | v0.5.8 |
 | F0-D3 | F0 文档、版本与最终验收 | v0.5.9 |
 | 备用 | 修复/追加 PR | v0.5.10 |
+
+> 实际发布：F0 统一发布 `v0.5.9`（PR #24–#29，Release run `52337521370`）；`v0.5.3`–`v0.5.8`、`v0.5.10` 未单独发布。
 
 ## 批次 F0-A：迁移安全网与升级测试
 
@@ -43,10 +45,11 @@
 
 - [x] D1 `deny.toml` 与 `cargo deny` CI 门禁
 - [x] D2 当前源码镜像扫描与报告/阈值策略
-- [ ] D3 F0 文档、状态、版本与最终验收
+- [x] D3 F0 文档、状态、版本与最终验收
 
 ## 完成记录
 
+- 2026-12-29：F0-D3（D3）完成，PR #29/#30；版本统一升级为 `0.5.9`（crates/Cargo.lock/Web/OpenAPI/Compose `.env.example`），新增 F0 验收与供应链门禁文档，同步 STATUS/部署/运维/安全/Wiki/规划文档并移除过期供应链缺口描述；PR #29 全量 CI（Rust、OpenAPI/Web、边缘回归、供应链、当前源码/overlay/镜像扫描/备份恢复演练）通过；创建并推送 `v0.5.9` tag，Release workflow run `52337521370` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F0-A–F0-D 全部完成，`PROGRESS.md` 全部勾选。
 - 2026-12-28：F0-D2（D2）完成，PR #28；CI 对当前源码 `cloudfile` 与 `cloudfile-web` 镜像执行 Trivy HIGH/CRITICAL（仅未修复项忽略）扫描，失败阻断并上传报告 artifact；Web 镜像与边缘回归升级到 `nginx:1.30.9-alpine`，Web 镜像构建时应用 Alpine 安全更新。
 - 2026-12-28：F0-D1（D1）完成，PR #27；新增 `deny.toml` 供应链策略与 CI `Supply chain gates` 的 `cargo deny check` 门禁。
 - 2026-12-28：F0-C（C1–C3）完成，PR #26；新增 PostgreSQL 备份/恢复脚本（custom dump、SHA256、迁移版本 manifest、空库校验/--force）、对象存储/TOTP 密钥/外部依赖边界文档与 CI 真实备份→换卷→恢复→API 验证演练。
