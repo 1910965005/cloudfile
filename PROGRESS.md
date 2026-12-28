@@ -32,11 +32,11 @@
 
 ## 批次 D：Compose overlay 与当前源码栈真实启动
 
-- [ ] D1 修复外部 DB/S3 overlay 依赖与 Redis 注释
-- [ ] D2 当前源码栈真实启动与关键流程 Actions 回归
-- [ ] D3 Redis/外部 DB/外部 S3 及组合 overlay 真实启动
-- [ ] D4 开启边缘限速的当前源码栈端到端回归
-- [ ] D5 同步生产环境变量模板与部署说明
+- [x] D1 修复外部 DB/S3 overlay 依赖与 Redis 注释
+- [x] D2 当前源码栈真实启动与关键流程 Actions 回归
+- [x] D3 Redis/外部 DB/外部 S3 及组合 overlay 真实启动
+- [x] D4 开启边缘限速的当前源码栈端到端回归
+- [x] D5 同步生产环境变量模板与部署说明
 
 ## 批次 E：文档、v0.5.2 发布与收尾
 

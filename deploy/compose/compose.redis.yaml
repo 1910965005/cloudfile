@@ -1,4 +1,4 @@
-# Optional Redis overlay for shared rate limiting and cross-instance SSE Pub/Sub.
+# Optional Redis overlay for shared rate limiting.
 # Combine with the base stack:
 #   docker compose -f compose.yaml -f compose.redis.yaml -f compose.http.yaml --env-file .env up -d
 # Requires REDIS_PASSWORD in .env. Redis stays on the internal network (no host port).

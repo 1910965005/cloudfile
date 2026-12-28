@@ -13,7 +13,6 @@ services:
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
       CLOUDFILE_S3_PUBLIC_ENDPOINT: ${CLOUDFILE_S3_PUBLIC_ENDPOINT:-${CLOUDFILE_S3_ENDPOINT}}
       CLOUDFILE_S3_FORCE_PATH_STYLE: ${CLOUDFILE_S3_FORCE_PATH_STYLE:-false}
-    depends_on: !reset {}
 
   worker:
     environment:
@@ -21,7 +20,6 @@ services:
       CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
       CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
-    depends_on: !reset {}
 
   worker-copy:
     environment:
@@ -29,7 +27,6 @@ services:
       CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
       CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
-    depends_on: !reset {}
 
   worker-scan:
     environment:
@@ -37,7 +34,6 @@ services:
       CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
       CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
-    depends_on: !reset {}
 
   preview-worker:
     environment:
@@ -45,7 +41,6 @@ services:
       CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
       CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
-    depends_on: !reset {}
 
   dav:
     environment:
@@ -53,4 +48,3 @@ services:
       CLOUDFILE_S3_BUCKET: ${CLOUDFILE_S3_BUCKET:?set CLOUDFILE_S3_BUCKET for external-s3 overlay}
       CLOUDFILE_S3_ACCESS_KEY_ID: ${CLOUDFILE_S3_ACCESS_KEY_ID:?set CLOUDFILE_S3_ACCESS_KEY_ID for external-s3 overlay}
       CLOUDFILE_S3_SECRET_ACCESS_KEY: ${CLOUDFILE_S3_SECRET_ACCESS_KEY:?set CLOUDFILE_S3_SECRET_ACCESS_KEY for external-s3 overlay}
-    depends_on: !reset {}
