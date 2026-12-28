@@ -121,7 +121,14 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - 检查项和修复边界见 [数据库数据不变量与 db check](data-invariants.md)；修复应通过 Worker/领域逻辑并写审计，不直接手工改行。
 - 迁移规范与 v0.5.2 升级测试见 [数据库迁移与升级规范](database-migrations.md)。
 
-## 5.2 Nginx 边缘限速运维要点（M19，随 v0.5.2 发布）
+## 5.2 备份、恢复与演练（F0）
+
+- 生产备份：`scripts/backup-prod.sh` 生成 `pg_dump --format=custom`、SHA256 与 manifest（迁移版本/cloudfile 版本），不包含密码或 TOTP 密钥。
+- 恢复：`scripts/restore-prod.sh <dump> [--force]` 先校验 checksum，拒绝默认覆盖非空库；恢复后重启 API 执行迁移并运行 `cloudfile db check`。
+- 对象存储、TOTP 密钥、OIDC/S3/DB 凭据需独立备份；外部 PostgreSQL/S3 使用服务商原生备份工具。
+- CI 演练见 `scripts/test-backup-restore.sh`；完整步骤与边界见 [备份、恢复与恢复演练](backup-restore.md)。
+
+## 5.3 Nginx 边缘限速运维要点（M19，随 v0.5.2 发布）
 
 - 全部 `CLOUDFILE_EDGE_*` 默认关闭；开启前按 `deploy/compose/.env.example` 配置分类请求/连接/带宽阈值，并仅将真正覆盖/追加 `X-Forwarded-For` 的代理地址写入 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（默认空，默认不信任任何转发头）。
 - Caddy overlay 默认使用独立 Compose 子网 `172.30.0.0/24` 并只信任该网段；与既有网络冲突时同时覆盖 `CLOUDFILE_NETWORK_SUBNET` 与 `CLOUDFILE_EDGE_TRUSTED_PROXIES`。直接 HTTP 模式不信任客户端转发头。
@@ -129,7 +136,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - 调整阈值或配置后需重启 web 容器并检查 `nginx -t`/容器启动日志；排查时先确认生成配置 `/etc/nginx/edge/{http,api,auth,download,dav,bandwidth-*}.inc` 与受信代理列表。
 - 回归：`docker/prod/test-edge-config.sh`、`docker/prod/test-edge-runtime.sh` 与 `scripts/smoke-current-compose.sh source-edge` 均由 CI 执行。
 
-## 5.3 TOTP 运维要点（M20，随 v0.5.1 发布）
+## 5.4 TOTP 运维要点（M20，随 v0.5.1 发布）
 
 - `CLOUDFILE_TOTP_ENABLED=false` 可临时停用二次验证并保留用户原有配置，用于密钥事故应急；恢复后原配置继续生效。
 - `CLOUDFILE_TOTP_ENCRYPTION_KEY` 必须是 32 字节密钥（base64 或 64 位 hex）；缺失、格式错误或与已有密文不匹配时 API 拒绝启动，需恢复原密钥或临时禁用后重置用户重新绑定。
