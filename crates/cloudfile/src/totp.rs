@@ -196,11 +196,10 @@ pub async fn validate_startup(pool: &PgPool) -> Result<(), String> {
         TotpError::Config(message) => message,
         _ => "TOTP configuration error".to_owned(),
     })?;
-    let ciphertexts: Vec<String> =
-        sqlx::query_scalar("SELECT secret_ciphertext FROM user_totp")
-            .fetch_all(pool)
-            .await
-            .map_err(|error| format!("failed to verify TOTP storage: {error}"))?;
+    let ciphertexts: Vec<String> = sqlx::query_scalar("SELECT secret_ciphertext FROM user_totp")
+        .fetch_all(pool)
+        .await
+        .map_err(|error| format!("failed to verify TOTP storage: {error}"))?;
     for ciphertext in ciphertexts {
         decrypt_secret(&ciphertext).map_err(|error| match error {
             TotpError::Config(message) => message,

@@ -241,7 +241,10 @@ async fn mfa_challenge_locks_after_five_failed_attempts(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(response.headers().get(header::RETRY_AFTER).is_some());
-    assert_eq!(json_body(response).await["error"]["code"], "mfa_challenge_rate_limited");
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "mfa_challenge_rate_limited"
+    );
 
     let response = send(
         &app,
@@ -286,7 +289,10 @@ async fn expired_totp_setup_cannot_be_enabled(pool: PgPool) {
     )
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(json_body(response).await["error"]["code"], "totp_setup_expired");
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "totp_setup_expired"
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -308,7 +314,10 @@ async fn concurrent_challenges_cannot_reuse_one_totp_step(pool: PgPool) {
         totp::complete_challenge(&pool, &token_a, &code),
         totp::complete_challenge(&pool, &token_b, &code)
     );
-    assert!(first.is_ok() ^ second.is_ok(), "exactly one challenge must succeed");
+    assert!(
+        first.is_ok() ^ second.is_ok(),
+        "exactly one challenge must succeed"
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
