@@ -37,6 +37,8 @@ enum Command {
     Api(ApiArgs),
     /// Apply PostgreSQL migrations and exit.
     Migrate,
+    /// Database status and integrity diagnostics.
+    Db(DbArgs),
     /// Print or write the generated OpenAPI contract.
     Openapi(OpenapiArgs),
     /// Run the background lifecycle worker.
@@ -45,6 +47,25 @@ enum Command {
     Cli(CliPassthroughArgs),
     /// Server-side administrative recovery commands (requires database access).
     Admin(AdminArgs),
+}
+
+#[derive(Debug, Args)]
+struct DbArgs {
+    #[command(subcommand)]
+    command: DbCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum DbCommand {
+    /// Run read-only database invariant checks.
+    Check(DbCheckArgs),
+}
+
+#[derive(Debug, Args)]
+struct DbCheckArgs {
+    /// Emit the report as machine-readable JSON.
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -117,6 +138,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Cli::parse().command {
         Command::Api(args) => run_api(args).await?,
         Command::Migrate => run_migrate().await?,
+        Command::Db(args) => match args.command {
+            DbCommand::Check(args) => run_db_check(args).await?,
+        },
         Command::Openapi(args) => write_openapi(args)?,
         Command::Worker(args) => run_worker(args).await?,
         Command::Cli(args) => {
@@ -332,6 +356,23 @@ async fn run_migrate() -> Result<(), Box<dyn std::error::Error>> {
     init_tracing();
     let pool = db::connect_from_env().await?;
     db::migrate(&pool).await?;
+    Ok(())
+}
+
+async fn run_db_check(args: DbCheckArgs) -> Result<(), Box<dyn std::error::Error>> {
+    if !args.json {
+        init_tracing();
+    }
+    let pool = db::connect_from_env().await?;
+    let report = cloudfile::integrity::check_database(&pool).await?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", report.render_text());
+    }
+    if !report.ok {
+        return Err("database integrity check failed".into());
+    }
     Ok(())
 }
 

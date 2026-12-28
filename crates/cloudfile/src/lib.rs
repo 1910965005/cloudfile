@@ -15,6 +15,7 @@ pub mod download;
 pub mod file_request;
 pub mod http;
 pub mod identity;
+pub mod integrity;
 pub mod metadata;
 pub mod metrics;
 pub mod oidc;

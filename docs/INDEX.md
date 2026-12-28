@@ -36,6 +36,7 @@
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 | [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
 | [数据库迁移与升级规范](database-migrations.md) | 当前有效（F0） | 已发布迁移不可变、append-only、expand/contract、v0.5.2 升级测试、并发迁移与 CI 校验 |
+| [数据库数据不变量与 db check](data-invariants.md) | 当前有效（F0） | 只读完整性检查、错误/警告分级、异常注入测试与修复边界 |
 | [当前状态](STATUS.md) | **唯一状态源** | `v0.5.2` 生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
