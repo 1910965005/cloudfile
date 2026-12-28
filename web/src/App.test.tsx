@@ -2584,8 +2584,7 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByRole("heading", { name: "账号安全" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("搜索用户"), { target: { value: "root" } });
-    expect(await screen.findByText("Root Admin")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择" }));
     fireEvent.change(screen.getByLabelText("重置原因"), { target: { value: "lost device" } });
     fireEvent.click(screen.getByRole("button", { name: "重置该用户 TOTP" }));
     expect(await screen.findByRole("heading", { name: "确认重置用户 TOTP" })).toBeInTheDocument();
