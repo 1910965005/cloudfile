@@ -1,6 +1,6 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.4.0`（文档架构基线 v0.9；唯一生产支持版本）。`v0.5.0` **开发冻结中**，`main` 上的部分实现未验收、不得发布。本页记录已发布里程碑与当前冻结记录；实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.4.0`（文档架构基线 v0.9；唯一生产支持版本）。`v0.5.0` 当前**仅执行 M18 Redis 共享限流**（小阶段见 [PROGRESS.md](../../PROGRESS.md)），其余阶段冻结；`main` 上的部分实现未验收、不得发布。实际状态统一见 [STATUS.md](../STATUS.md)。
 
 > **验证状态**：不再在本页维护“最新 CI 提交”。`v0.4.0` 的发布验证保留在 0.9 节；当前 `main` 的 v0.5 部分实现尚无完整验收记录，见 [STATUS.md](../STATUS.md)。
 
@@ -8,7 +8,7 @@
 
 - **冻结**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki 基线。生产只支持 `v0.4.0`；当前 `main` @ `8d107df` 不是可部署版本。
 - **M17 可观测性 A 取消**：不实施 OTel/OTLP、Grafana Dashboard、Prometheus 告警规则模板或其他复杂观测性；删除 `deploy/observability/` 与 OTel 环境变量示例，保留 `/healthz`、`/readyz`、`/metrics`、请求 ID 与结构化日志。
-- **范围**：Redis 第一阶段仍为共享限流 + SSE Pub/Sub，不用于会话/权限/元数据缓存；当前只实现限流，Redis SSE Pub/Sub 尚未实现（既有跨实例 SSE 仍由 PostgreSQL `LISTEN/NOTIFY` 承担）。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，不在当前阶段实现。
+- **范围（2026-12-28 M18 收敛）**：当前只执行 M18 Redis 共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续由 PostgreSQL `LISTEN/NOTIFY` 承担，不用于会话/权限/元数据缓存。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，不在当前阶段实现。
 - **当前未验收实现**：M18 Redis 共享限流、M19 Nginx 边缘限速/Compose、M20 TOTP 后端。TOTP 缺 Web `/mfa`/安全中心、并发与限流安全修复、测试与生产密钥注入，**禁止启用**；当前 `main` 的源码生产栈因缺少密钥注入无法正常启动。
 - **文档基线**：新增 [STATUS.md](../STATUS.md) 作为唯一状态源；重整 v0.5 规划、API 契约、部署、运维、架构、决策与 Wiki。后续按 M18 → M19 → M20 → M24 单项解冻，每项必须满足验收清单后才能进入实现/发布。
 

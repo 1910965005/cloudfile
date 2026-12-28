@@ -86,12 +86,12 @@
 
 接口与架构见 [API 契约](api-contract.md) 2.2/2.3、[架构设计](architecture.md) 29；实现与验证记录见 [发布说明](wiki/Release-Notes.md) 0.7。
 
-### 1.5 v0.5.0 开发冻结（2026-12-28 重整）
+### 1.5 v0.5.0 当前仅执行 M18（2026-12-28 重整）
 
 - **当前状态**：`v0.4.0` 是唯一生产支持版本；`main` 上 M18 Redis 共享限流、M19 边缘限速/Compose、M20 TOTP 为未验收部分实现，不能发布或默认启用。完整事实见 [STATUS.md](STATUS.md)。
 - **本次重整**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki；**取消 M17 可观测性 A 全部内容**（不做 OTel/Grafana/告警模板），仅保留轻量 `/metrics`、请求 ID 与结构化日志。
-- **范围**：Redis 第一阶段为共享限流 + SSE Pub/Sub；当前只实现限流，Redis SSE Pub/Sub 尚未实现，既有跨实例 SSE 仍沿用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
-- **解冻条件**：先完成文档基线评审，再按 M18 → M19 → M20 → M24 单项验收推进；每个里程碑的接口、Web、测试、部署与文档必须同时满足验收清单。
+- **M18 范围收敛**：只做 Redis 共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
+- **解冻条件**：当前只推进 M18 的 M18-1 至 M18-4 小阶段（见 [PROGRESS.md](../PROGRESS.md)）；M18 验收通过后再按 M19 → M20 → M24 单项推进，每个里程碑的接口、Web、测试、部署与文档必须同时满足验收清单。
 - 完整决策、架构/API/验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)；Wiki 摘要见 [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md)。
 
 ## 2. 既有规划决策（P1-P7，v0.5）

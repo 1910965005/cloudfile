@@ -7,7 +7,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `v0.4.0` 是唯一生产支持版本。当前 `main` 含未验收的 v0.5 部分实现，**开发冻结中**：M18 Redis 共享限流/M19 边缘限速与 Compose/M20 TOTP 仅部分实现，M17 已取消，组织/OIDC RBAC/Passkey 冻结；详见[当前状态](../STATUS.md) |
+| 当前基线 | `v0.4.0` 是唯一生产支持版本。当前 `main` 含未验收的 v0.5 部分实现，**仅 M18 Redis 共享限流执行中**（小阶段见 [PROGRESS.md](../../PROGRESS.md)）；M19 边缘限速与 Compose、M20 TOTP 部分实现但冻结，M17 已取消，组织/OIDC RBAC/Passkey 冻结；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)（协作体验与安全基线，含 CLI-9 精简输出/`--detail`/`upload --to`）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
@@ -77,7 +77,7 @@
 - 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
-- **v0.5 当前冻结项**：M18 Redis 共享限流、M19 边缘限速/Compose、M20 TOTP 尚无一项通过验收；TOTP 没有可用的 Web 登录二次验证/安全中心，禁止启用。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始并冻结。M17 可观测性（OTel/Grafana/告警模板）已取消，不再列入路线。
+- **v0.5 当前执行项**：仅 M18 Redis 共享限流执行中（小阶段见 [PROGRESS.md](../../PROGRESS.md)）；M18/M19/M20 尚无一项通过验收。M19 边缘限速/Compose 与 M20 TOTP 冻结；TOTP 没有可用的 Web 登录二次验证/安全中心，禁止启用。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始并冻结。M17 可观测性（OTel/Grafana/告警模板）已取消，不再列入路线。
 - 计费/套餐/支付模块（当前无内置商业化计费）；当前生产只支持 `v0.4.0`，不要部署当前 `main`
 
 ## 5. 重要安全提示

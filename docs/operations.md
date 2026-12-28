@@ -52,7 +52,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - `429 Too Many Requests`，错误码 `rate_limited`，带 `Retry-After` 头。
 - `503 Service Unavailable`，错误码 `server_busy`（并发槽耗尽时）。
 
-`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。`v0.4.0` 的限流为单进程内存实现，多实例部署应在入口代理配置全局限流。当前 `main` 已有未验收的 M18 Redis 共享限流代码；Redis SSE Pub/Sub 尚未实现，跨实例 SSE 仍使用 PostgreSQL `LISTEN/NOTIFY`。在 M18 验收前不得依赖 Redis 限流/SSE 或对外宣称可用。
+`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。`v0.4.0` 的限流为单进程内存实现，多实例部署应在入口代理配置全局限流。当前 `main` 正在按 M18 小阶段收口 Redis 共享限流；M18 只做限流，Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 仍使用 PostgreSQL `LISTEN/NOTIFY`。在 M18 验收前不得依赖 Redis 共享限流或对外宣称可用。
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 6. 已知边界
 
-- `v0.4.0` 限流为单进程内存实现，多实例部署需要边缘/网关统一限流；当前 `main` 的 Redis 共享限流为未验收部分实现，不改变已发布版本的承诺。
+- `v0.4.0` 限流为单进程内存实现，多实例部署需要边缘/网关统一限流；当前 `main` 的 M18 Redis 共享限流仍在验收中，不改变已发布版本的承诺。Redis 只用于限流，不承载 SSE 或缓存。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。

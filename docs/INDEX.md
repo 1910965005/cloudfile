@@ -24,7 +24,7 @@
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
 | [API 契约与接口规范](api-contract.md) | 当前有效 | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook 与端点目录 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | 当前有效（CLI-1~CLI-5 首期） | CLI 独立拆分与自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与集成测试 |
-| [决策记录 v0.9](decisions.md) | 当前有效 | D/O/T/P/W/S/SH/RV/GW/AJ/R、v0.9 C1-C7 与 v0.5 V5-1~V5-12 决策（含 M17 取消、开发冻结） |
+| [决策记录 v0.9](decisions.md) | 当前有效 | D/O/T/P/W/S/SH/RV/GW/AJ/R、v0.9 C1-C7 与 v0.5 V5-1~V5-12 决策（含 M17 取消、单项解冻） |
 | [设计与工程标准 v0.9](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
 | [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现（含 7.1/7.2 M11） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关、文件请求/搜索/活动/Webhook 衔接 |
 | [文件版本架构](file-versions-architecture.md) | 首期已实现 | `file_version`、恢复语义、配额口径、策略与清理、API/Web/迁移/验收 |
@@ -35,8 +35,8 @@
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 | [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、`main` 未验收部分实现、v0.5 冻结状态、M17 取消与各里程碑缺口 |
-| [v0.5.0 规划与设计](v0.5.0-planning.md) | 开发冻结 / 文档基线 | Redis 共享限流、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；组织/OIDC RBAC/Passkey 冻结 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、当前仅 M18 执行、其他里程碑冻结、M17 取消与各阶段缺口 |
+| [v0.5.0 规划与设计](v0.5.0-planning.md) | 仅 M18 执行 / 其他冻结 | Redis 共享限流（M18 当前范围）、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
 
