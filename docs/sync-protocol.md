@@ -475,9 +475,7 @@ sync.compact_space(space_id):
 | `CLOUDFILE_SYNC_RETENTION_DAYS` | `30` | 变更日志保留天数 |
 | `CLOUDFILE_SYNC_COMPACT_ROWS` | `100000` | 单空间日志行数 compaction 阈值 |
 | `CLOUDFILE_SYNC_COMPACT_AFTER_HOURS` | `24` | 日志最老时间阈值 |
-| `CLOUDFILE_SYNC_PULL_LIMIT` | `500` | 增量拉取默认/最大批量 |
 | `CLOUDFILE_SYNC_SSE_HEARTBEAT_SECONDS` | `25` | SSE 心跳间隔 |
-| `CLOUDFILE_SYNC_FALLBACK_POLL_SECONDS` | `60` | 客户端无 SSE 时兜底轮询间隔建议 |
 
 ## 12. 实施阶段（阶段 10）与验收
 

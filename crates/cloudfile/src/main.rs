@@ -10,6 +10,7 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use cloudfile::{
+    config::{Config, ServiceRole, schema_entries},
     db, identity,
     oidc::{OidcConfig, OidcService, configure_provider},
     openapi, router,
@@ -47,6 +48,45 @@ enum Command {
     Cli(CliPassthroughArgs),
     /// Server-side administrative recovery commands (requires database access).
     Admin(AdminArgs),
+    /// Inspect and validate process configuration.
+    Config(ConfigArgs),
+}
+
+#[derive(Debug, Args)]
+struct ConfigArgs {
+    #[command(subcommand)]
+    command: ConfigCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Validate environment configuration for a service role.
+    Check(ConfigCheckArgs),
+    /// Print the environment schema as JSON.
+    Schema(ConfigSchemaArgs),
+}
+
+#[derive(Debug, Args)]
+struct ConfigCheckArgs {
+    /// Service role: api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp or all.
+    #[arg(long, default_value = "api")]
+    role: String,
+    /// Emit the report as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Treat warnings (including unknown CLOUDFILE_* variables) as errors.
+    #[arg(long)]
+    strict: bool,
+}
+
+#[derive(Debug, Args)]
+struct ConfigSchemaArgs {
+    /// Output format (currently json).
+    #[arg(long, default_value = "json")]
+    format: String,
+    /// Write output to a file instead of stdout.
+    #[arg(long, short)]
+    output: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -158,8 +198,76 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 run_reset_totp(&username, &tenant, &reason).await?;
             }
         },
+        Command::Config(args) => run_config(args)?,
     }
     Ok(())
+}
+
+fn run_config(args: ConfigArgs) -> Result<(), Box<dyn std::error::Error>> {
+    match args.command {
+        ConfigCommand::Check(args) => {
+            let role = ServiceRole::parse(&args.role)
+                .map_err(|message| -> Box<dyn std::error::Error> { message.into() })?;
+            let result = if args.strict {
+                Config::from_env_strict(role)
+            } else {
+                Config::from_env(role)
+            };
+            match result {
+                Ok(config) => {
+                    if args.json {
+                        let report = serde_json::json!({
+                            "ok": true,
+                            "role": role.as_str(),
+                            "errors": [],
+                            "warnings": config.warnings,
+                        });
+                        println!("{}", serde_json::to_string_pretty(&report)?);
+                    } else {
+                        for warning in &config.warnings {
+                            eprintln!("warning: {} {}", warning.variable, warning.message);
+                        }
+                        println!("configuration valid (role {role})");
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    if args.json {
+                        let report = serde_json::json!({
+                            "ok": false,
+                            "role": role.as_str(),
+                            "errors": error.issues(),
+                            "warnings": [],
+                        });
+                        println!("{}", serde_json::to_string_pretty(&report)?);
+                    } else {
+                        eprint!("{error}");
+                    }
+                    Err("configuration check failed".into())
+                }
+            }
+        }
+        ConfigCommand::Schema(args) => {
+            if args.format != "json" {
+                return Err(format!(
+                    "unsupported config schema format '{}'; expected json",
+                    args.format
+                )
+                .into());
+            }
+            let document = format!("{}\n", serde_json::to_string_pretty(&schema_entries())?);
+            if let Some(path) = args.output {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, document)?;
+                eprintln!("wrote config schema to {}", path.display());
+            } else {
+                print!("{document}");
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Locate the standalone `cloudfile-cli` binary:
