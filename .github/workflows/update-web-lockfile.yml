@@ -51,7 +51,7 @@ jobs:
                   ;;
               esac
             done
-            pnpm add --save "$@"
+            pnpm add "$@"
           else
             pnpm install --lockfile-only --no-frozen-lockfile
           fi
