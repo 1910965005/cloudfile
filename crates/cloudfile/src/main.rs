@@ -255,10 +255,7 @@ fn run_config(args: ConfigArgs) -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .into());
             }
-            let document = format!(
-                "{}\n",
-                serde_json::to_string_pretty(&schema_entries())?
-            );
+            let document = format!("{}\n", serde_json::to_string_pretty(&schema_entries())?);
             if let Some(path) = args.output {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;

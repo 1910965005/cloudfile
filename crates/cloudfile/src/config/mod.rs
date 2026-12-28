@@ -7,11 +7,7 @@
 
 pub mod schema;
 
-use std::{
-    collections::BTreeMap,
-    fmt,
-    net::SocketAddr,
-};
+use std::{collections::BTreeMap, fmt, net::SocketAddr};
 
 use base64::{
     Engine as _,
@@ -20,21 +16,17 @@ use base64::{
 use serde::Serialize;
 
 use crate::{
-    download::DownloadSettings,
-    preview::PreviewPackSettings,
-    rate_limit::RateLimitSettings,
-    sync::SyncMaintenanceSettings,
-    trash::TrashSettings,
-    upload::UploadSettings,
+    download::DownloadSettings, preview::PreviewPackSettings, rate_limit::RateLimitSettings,
+    sync::SyncMaintenanceSettings, trash::TrashSettings, upload::UploadSettings,
     version::VersionSettings,
 };
 
 use schema::{
-    ConfigScope, ConfigSection, EnvSpec, ROLE_ADMIN_RESET_TOTP, ROLE_API, ROLE_DB_CHECK, ROLE_DAV,
+    ConfigScope, ConfigSection, EnvSpec, ROLE_ADMIN_RESET_TOTP, ROLE_API, ROLE_DAV, ROLE_DB_CHECK,
     ROLE_MIGRATE, ROLE_PREVIEW_WORKER, ROLE_WORKER, RoleMask, ValueKind, find_spec,
 };
 
-pub use schema::{ConfigSection as Section, ConfigScope as Scope};
+pub use schema::{ConfigScope as Scope, ConfigSection as Section};
 
 /// Runtime process role used to decide which dependencies are required.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -480,7 +472,10 @@ impl Config {
         };
         if role.requires_storage() {
             r.require_value("CLOUDFILE_S3_ENDPOINT", !storage.endpoint.is_empty());
-            r.require_value("CLOUDFILE_S3_ACCESS_KEY_ID", !storage.access_key_id.is_empty());
+            r.require_value(
+                "CLOUDFILE_S3_ACCESS_KEY_ID",
+                !storage.access_key_id.is_empty(),
+            );
             r.require_value(
                 "CLOUDFILE_S3_SECRET_ACCESS_KEY",
                 !storage.secret_access_key.is_empty(),
@@ -546,9 +541,7 @@ impl Config {
         let rate_limit = RateLimitConfig {
             settings: rate_limit_settings,
             redis_url,
-            redis_prefix: r
-                .string_value("CLOUDFILE_REDIS_PREFIX")
-                .unwrap_or_default(),
+            redis_prefix: r.string_value("CLOUDFILE_REDIS_PREFIX").unwrap_or_default(),
             redis_operation_timeout_ms: r.int_value("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS") as u64,
             multi_instance,
         };
@@ -625,7 +618,9 @@ impl Config {
 
         let worker = WorkerProcessConfig {
             worker_id: r.string_value("CLOUDFILE_WORKER_ID"),
-            queues: r.string_value("CLOUDFILE_WORKER_QUEUES").unwrap_or_default(),
+            queues: r
+                .string_value("CLOUDFILE_WORKER_QUEUES")
+                .unwrap_or_default(),
             poll_ms: r.int_value("CLOUDFILE_WORKER_POLL_MS") as u64,
             sweep_ms: r.int_value("CLOUDFILE_WORKER_SWEEP_MS") as u64,
             lease_seconds: r.int_value("CLOUDFILE_WORKER_LEASE_SECONDS") as u64,
@@ -660,7 +655,10 @@ impl Config {
         warnings.extend(r.unknown_variable_warnings());
         if strict {
             for warning in &warnings {
-                r.issue(&warning.variable, format!("{} (strict mode)", warning.message));
+                r.issue(
+                    &warning.variable,
+                    format!("{} (strict mode)", warning.message),
+                );
             }
         }
         if !r.issues.is_empty() {
@@ -705,13 +703,8 @@ fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
         .map(SecretString::new);
     let redirect_uri = r.url("CLOUDFILE_OIDC_REDIRECT_URI");
     let provider_slug = r.slug_value("CLOUDFILE_OIDC_PROVIDER_SLUG");
-    let scopes_raw = r
-        .string_value("CLOUDFILE_OIDC_SCOPES")
-        .unwrap_or_default();
-    let scopes: Vec<String> = scopes_raw
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
+    let scopes_raw = r.string_value("CLOUDFILE_OIDC_SCOPES").unwrap_or_default();
+    let scopes: Vec<String> = scopes_raw.split_whitespace().map(str::to_owned).collect();
     let auto_provision = r.bool_value("CLOUDFILE_OIDC_AUTO_PROVISION");
     let session_hours = r.int_value("CLOUDFILE_OIDC_SESSION_HOURS");
     let tenant_slug = r.slug_value("CLOUDFILE_OIDC_TENANT_SLUG");
@@ -752,7 +745,10 @@ fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
     }
 
     if client_id.is_none() {
-        r.issue("CLOUDFILE_OIDC_CLIENT_ID", "is required when OIDC is enabled");
+        r.issue(
+            "CLOUDFILE_OIDC_CLIENT_ID",
+            "is required when OIDC is enabled",
+        );
     }
     if redirect_uri.is_none() {
         r.issue(
@@ -761,10 +757,7 @@ fn parse_oidc(r: &mut Reader<'_>) -> OidcSettings {
         );
     }
     if !scopes.iter().any(|scope| scope == "openid") {
-        r.issue(
-            "CLOUDFILE_OIDC_SCOPES",
-            "must include the 'openid' scope",
-        );
+        r.issue("CLOUDFILE_OIDC_SCOPES", "must include the 'openid' scope");
     }
 
     OidcSettings {
@@ -796,9 +789,7 @@ pub fn decode_totp_key(raw: &str) -> Result<[u8; 32], String> {
                 Err(base64::DecodeError::InvalidLength(raw.len()))
             }
         })
-        .map_err(|_| {
-            "must be a 32-byte key encoded as base64 or 64 hex characters".to_owned()
-        })?;
+        .map_err(|_| "must be a 32-byte key encoded as base64 or 64 hex characters".to_owned())?;
     bytes
         .try_into()
         .map_err(|_| "must decode to exactly 32 bytes".to_owned())
@@ -875,10 +866,7 @@ impl<'a> Reader<'a> {
         match self.parse_bool(raw) {
             Some(value) => value,
             None => {
-                self.issue(
-                    name,
-                    "must be a boolean (true/false/1/0/yes/no/on/off)",
-                );
+                self.issue(name, "must be a boolean (true/false/1/0/yes/no/on/off)");
                 false
             }
         }
@@ -1012,10 +1000,7 @@ impl<'a> Reader<'a> {
             "CRC32C" => "CRC32C".to_owned(),
             "SHA256" | "SHA-256" => "SHA-256".to_owned(),
             _ => {
-                self.issue(
-                    name,
-                    "must be one of CRC64NVME, CRC32C or SHA-256",
-                );
+                self.issue(name, "must be one of CRC64NVME, CRC32C or SHA-256");
                 "CRC64NVME".to_owned()
             }
         }
@@ -1057,8 +1042,7 @@ fn parse_http_url(raw: &str) -> Result<(), String> {
 }
 
 fn parse_database_url(raw: &str) -> Result<(), String> {
-    let parsed =
-        url::Url::parse(raw).map_err(|_| "must be a PostgreSQL URL".to_owned())?;
+    let parsed = url::Url::parse(raw).map_err(|_| "must be a PostgreSQL URL".to_owned())?;
     if !matches!(parsed.scheme(), "postgres" | "postgresql") || parsed.host_str().is_none() {
         return Err("must be a PostgreSQL URL (postgres:// or postgresql://)".to_owned());
     }
@@ -1172,8 +1156,7 @@ mod tests {
 
     #[test]
     fn invalid_url_is_reported() {
-        let source =
-            base_api().set("CLOUDFILE_WEB_BASE_URL", "ftp://example.com");
+        let source = base_api().set("CLOUDFILE_WEB_BASE_URL", "ftp://example.com");
         let error = Config::from_source(ServiceRole::Api, &source).expect_err("invalid url");
         assert!(
             error
@@ -1214,10 +1197,13 @@ mod tests {
 
     #[test]
     fn oidc_requires_complete_group() {
-        let source = base_api()
-            .set("CLOUDFILE_OIDC_ISSUER", "https://idp.example.com");
+        let source = base_api().set("CLOUDFILE_OIDC_ISSUER", "https://idp.example.com");
         let error = Config::from_source(ServiceRole::Api, &source).expect_err("partial oidc");
-        let vars: Vec<_> = error.issues.iter().map(|issue| issue.variable.as_str()).collect();
+        let vars: Vec<_> = error
+            .issues
+            .iter()
+            .map(|issue| issue.variable.as_str())
+            .collect();
         assert!(vars.contains(&"CLOUDFILE_OIDC_CLIENT_ID"));
         assert!(vars.contains(&"CLOUDFILE_OIDC_REDIRECT_URI"));
 
@@ -1262,12 +1248,10 @@ mod tests {
             .unset("CLOUDFILE_TOTP_ENCRYPTION_KEY");
         Config::from_source(ServiceRole::Worker, &source).expect("worker does not need key");
 
-        let source = base_api()
-            .set("CLOUDFILE_TOTP_ENABLED", "true")
-            .set(
-                "CLOUDFILE_TOTP_ENCRYPTION_KEY",
-                "Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=",
-            );
+        let source = base_api().set("CLOUDFILE_TOTP_ENABLED", "true").set(
+            "CLOUDFILE_TOTP_ENCRYPTION_KEY",
+            "Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=",
+        );
         let config = Config::from_source(ServiceRole::Api, &source).expect("valid key");
         assert!(config.auth.totp.enabled);
     }

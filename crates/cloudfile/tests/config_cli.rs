@@ -8,7 +8,10 @@ fn base_command() -> Command {
     let mut command = Command::new(cloudfile_bin());
     command
         .env_clear()
-        .env("CLOUDFILE_DATABASE_URL", "postgres://u:p@127.0.0.1:5432/cloudfile")
+        .env(
+            "CLOUDFILE_DATABASE_URL",
+            "postgres://u:p@127.0.0.1:5432/cloudfile",
+        )
         .env("CLOUDFILE_LOG_FORMAT", "text");
     command
 }
