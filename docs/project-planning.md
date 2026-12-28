@@ -147,7 +147,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | Web | 批量选择/批量移入回收站/同空间批量移动已在 v0.4 首批实现；TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计高级检索 UI、IndexedDB 续传持久化仍未实现 |
 | WebDAV/CLI | `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；CLI 直传快捷流程与容器自动化集成测试待补 |
 | 搜索/同步 | 搜索已启用 `pg_trgm` GIN 名称索引（v0.4 首批迁移 0015），全文/标签/收藏未实现；同步同节点折叠/分区按指标推进 |
-| 生态 / 运维 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4.0 实现；OpenAPI SDK 发布、Tauri 桌面端、`cargo nextest`/`cargo deny`、镜像扫描未完成；M17 可观测性 A（OTel/Grafana/告警模板）已取消；M18 Redis 共享限流与 M20 TOTP 仅部分实现，见 [STATUS.md](STATUS.md)；Playwright E2E 暂缓 |
+| 生态 / 运维 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4.0 实现；OpenAPI SDK 发布、Tauri 桌面端、`cargo nextest`/`cargo deny`、镜像扫描未完成；M17 可观测性 A（OTel/Grafana/告警模板）已取消；M18 Redis 共享限流已完成并通过验收，M19/M20 仍冻结且未验收，见 [STATUS.md](STATUS.md)；Playwright E2E 暂缓 |
 | 生产 | 无内置 TLS 自动签发容器、Kubernetes/Helm、云厂商 IaC；由部署方外部代理提供 TLS |
 
 ### 2.9 v0.4 首批增量（已随 v0.4.0 发布）
@@ -155,13 +155,13 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 - A：文件页批量移动/移入回收站；D1：活跃会话 API/设置页；D2：管理员审计 JSON/CSV 导出；B：`0015_search_trgm.sql` 搜索名称索引；E1：PWA manifest/图标/静态壳 Service Worker。
 - 约束：PWA Service Worker 不缓存 API/认证/指标/健康检查；会话撤销只作用 `user_session`，不影响 API Token；审计导出仅平台管理员并写 `audit.exported`。
 
-### 2.10 v0.5.0 当前范围（仅 M18 执行中，其余冻结）
+### 2.10 v0.5.0 当前范围（M18 完成，其余冻结）
 
 - 状态唯一来源：[STATUS.md](STATUS.md)。`v0.4.0` 是当前生产基线；`main` 上的 v0.5 代码不得用于生产。
 - **已取消**：M17 可观测性 A 全部内容（OTel/OTLP、Grafana、Prometheus 告警模板及其他复杂观测性）；保留既有轻量 `/metrics`、请求 ID 与结构化日志。
-- **当前执行**：M18 只做 Redis 共享限流，小阶段清单见 [PROGRESS.md](../PROGRESS.md)；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`。
+- **M18 完成**：Redis 共享限流只做限流，不含 SSE；M18-1 至 M18-4 已验收，记录见 [PROGRESS.md](../PROGRESS.md)。Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`。
 - **部分实现但冻结**：M19 Nginx 分类限速/Compose 启动验证；M20 TOTP（缺 Web、测试与部署接线，禁止启用）。
-- **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需 M18 验收后再按顺序解冻，不得并行。
+- **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需确认后再按顺序解冻，不得并行。
 - 详细设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 ## 3. 质量基线与验证方式

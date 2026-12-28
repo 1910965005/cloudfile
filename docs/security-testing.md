@@ -69,7 +69,7 @@
 ## 4. 残余风险与生产要求
 
 - **Webhook 出站**：默认禁止私网；`CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=true` 仅限本地开发/受信内网接收器，生产不得开启。投递校验与实际连接之间仍有 DNS 重绑定 TOCTOU 理论窗口，生产应配合 Worker 出站防火墙/域名允许列表；本轮未引入 IP 固定连接器。
-- **限流**：`v0.4.0` 为单 API 进程内存桶；多实例部署需在边缘代理/共享存储做全局限流。当前 `main` 的 M18 Redis 共享限流是未验收部分实现，尚无两实例/断连回退自动化安全回归；M19 边缘限速也尚未验证 429 透传与分类限速。转发头仅在受信代理对端条件下生效，部署必须保持 API 不直接暴露公网，且反向代理必须覆盖 `X-Real-IP`/规范追加 `X-Forwarded-For`。
+- **限流**：`v0.4.0` 为单 API 进程内存桶；多实例部署需在边缘代理/共享存储做全局限流。当前 `main` 的 M18 Redis 共享限流已完成两实例共享、断连回退/重连、启动守卫与转发头安全回归并通过里程碑验收，但尚未随 v0.5.0 发布；M19 边缘限速尚未验证 429 透传与分类限速。转发头仅在受信代理对端条件下生效，部署必须保持 API 不直接暴露公网，且反向代理必须覆盖 `X-Real-IP`/规范追加 `X-Forwarded-For`。
 - **登录防暴力与 MFA**：`v0.4.0` 只有按 IP 分类限流（auth 默认 60/分钟），没有按账号锁定、验证码或 MFA。当前 `main` 虽含 M20 TOTP 后端部分代码，但缺少 Web 流程、challenge 失败限流、原子防重放、pending 过期校验与自动化测试，生产部署也未注入密钥；**不得启用**，不得视为已受保护。管理员在 `v0.4.0` 应使用强密码、HTTPS、`CLOUDFILE_COOKIE_SECURE=true` 与最小化管理员数量。状态见 [STATUS.md](STATUS.md)。
 - **CSRF**：依赖 `Origin` 与 `Host`/`CLOUDFILE_WEB_BASE_URL` 比对、Cookie `SameSite=Lax` 与 HttpOnly；生产 `CLOUDFILE_WEB_BASE_URL` 必须与真实站点完全一致。跨站顶级导航未设独立 CSRF token；写接口均为 JSON/非简单请求并受 Origin 校验。
 - **公开响应与下载**：分享/文件解锁响应设置 `private, no-store`；下载使用 `attachment` 与安全 `Content-Disposition` 编码；预览仅服务端生成图片并带 `nosniff`。不要在反向代理层移除这些头或放宽缓存。
