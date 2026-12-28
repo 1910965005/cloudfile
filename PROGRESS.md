@@ -47,7 +47,7 @@
 
 ## 完成记录
 
-- 2026-12-28：F0-D2（D2）完成，PR #28；CI 对当前源码 `cloudfile` 与 `cloudfile-web` 镜像执行 Trivy HIGH/CRITICAL（仅未修复项忽略）扫描，失败阻断并上传报告 artifact。
+- 2026-12-28：F0-D2（D2）完成，PR #28；CI 对当前源码 `cloudfile` 与 `cloudfile-web` 镜像执行 Trivy HIGH/CRITICAL（仅未修复项忽略）扫描，失败阻断并上传报告 artifact；Web 镜像升级到 `nginx:1.30.9-alpine` 并在构建时应用 Alpine 安全更新。
 - 2026-12-28：F0-D1（D1）完成，PR #27；新增 `deny.toml` 供应链策略与 CI `Supply chain gates` 的 `cargo deny check` 门禁。
 - 2026-12-28：F0-C（C1–C3）完成，PR #26；新增 PostgreSQL 备份/恢复脚本（custom dump、SHA256、迁移版本 manifest、空库校验/--force）、对象存储/TOTP 密钥/外部依赖边界文档与 CI 真实备份→换卷→恢复→API 验证演练。
 - 2026-12-28：F0-B（B1–B4）完成，PR #25；新增只读 `cloudfile db check`（人类/JSON 输出与退出码）、16 项数据库不变量检查、数据不变量文档与异常注入测试，并接入当前源码/overlay 冒烟。
