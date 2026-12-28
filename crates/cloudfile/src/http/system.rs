@@ -181,6 +181,10 @@ pub struct CapabilitiesResponse {
     pub multi_instance: bool,
     /// Whether a valid Redis URL selected the shared limiter backend.
     pub redis_configured: bool,
+    /// Whether TOTP 2FA is globally enabled.
+    pub totp_enabled: bool,
+    /// Whether the TOTP encryption key is configured and valid.
+    pub totp_configured: bool,
 }
 
 fn env_bool(name: &str, default: bool) -> bool {
@@ -287,5 +291,7 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesRes
         rate_limit_backend,
         multi_instance: state.rate_limiter().multi_instance(),
         redis_configured: state.rate_limiter().redis_configured(),
+        totp_enabled: crate::totp::feature_enabled(),
+        totp_configured: crate::totp::configured(),
     })
 }

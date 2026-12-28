@@ -18,7 +18,7 @@ use ring::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -30,6 +30,7 @@ const SECRET_BYTES: usize = 20;
 const RECOVERY_CODE_COUNT: usize = 10;
 const CHALLENGE_MINUTES: i64 = 5;
 const TOTP_PERIOD_SECONDS: i64 = 30;
+const MAX_CHALLENGE_FAILURES: i32 = 5;
 const AEAD_AAD: &[u8] = b"cloudfile-totp-v1";
 
 #[derive(Debug)]
@@ -38,6 +39,8 @@ pub enum TotpError {
     Validation(String),
     InvalidCode,
     Expired,
+    RateLimited(u64),
+    SetupExpired,
     Conflict(String),
     NotFound,
     Forbidden,
@@ -68,6 +71,18 @@ pub fn feature_enabled() -> bool {
             )
         })
         .unwrap_or(true)
+}
+
+fn configured_window() -> i64 {
+    std::env::var("CLOUDFILE_TOTP_WINDOW")
+        .ok()
+        .and_then(|value| value.trim().parse::<i64>().ok())
+        .filter(|value| (0..=2).contains(value))
+        .unwrap_or(1)
+}
+
+pub fn configured() -> bool {
+    encryption_key().is_ok()
 }
 
 fn encryption_key() -> Result<[u8; 32], TotpError> {
@@ -181,13 +196,13 @@ pub async fn validate_startup(pool: &PgPool) -> Result<(), String> {
         TotpError::Config(message) => message,
         _ => "TOTP configuration error".to_owned(),
     })?;
-    let sample: Option<String> =
-        sqlx::query_scalar("SELECT secret_ciphertext FROM user_totp LIMIT 1")
-            .fetch_optional(pool)
+    let ciphertexts: Vec<String> =
+        sqlx::query_scalar("SELECT secret_ciphertext FROM user_totp")
+            .fetch_all(pool)
             .await
             .map_err(|error| format!("failed to verify TOTP storage: {error}"))?;
-    if let Some(sample) = sample {
-        decrypt_secret(&sample).map_err(|error| match error {
+    for ciphertext in ciphertexts {
+        decrypt_secret(&ciphertext).map_err(|error| match error {
             TotpError::Config(message) => message,
             _ => "TOTP key verification failed".to_owned(),
         })?;
@@ -251,14 +266,14 @@ fn hotp(secret: &str, counter: i64) -> Result<u32, TotpError> {
     Ok(binary % 1_000_000)
 }
 
-fn verify_code_at(secret: &str, code: &str, timestamp: i64) -> Option<i64> {
+fn verify_code_at(secret: &str, code: &str, timestamp: i64, window: i64) -> Option<i64> {
     let code = code.trim();
     if code.len() != 6 || !code.chars().all(|ch| ch.is_ascii_digit()) {
         return None;
     }
     let expected = code.parse::<u32>().ok()?;
     let current_step = timestamp / TOTP_PERIOD_SECONDS;
-    for delta in -1_i64..=1 {
+    for delta in -window..=window {
         let step = current_step + delta;
         if step >= 0 && hotp(secret, step).ok()? == expected {
             return Some(step);
@@ -290,11 +305,19 @@ fn normalize_recovery(code: &str) -> String {
         .to_ascii_uppercase()
 }
 
+fn format_recovery_code(raw: &str) -> String {
+    raw.as_bytes()
+        .chunks(4)
+        .map(|chunk| std::str::from_utf8(chunk).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 fn generate_recovery_codes() -> Result<Vec<String>, TotpError> {
     let mut codes = Vec::with_capacity(RECOVERY_CODE_COUNT);
     for _ in 0..RECOVERY_CODE_COUNT {
-        let raw = base32_encode(&random_bytes(5)?);
-        codes.push(format!("{}-{}", &raw[..4], &raw[4..8]));
+        let raw = base32_encode(&random_bytes(16)?);
+        codes.push(format_recovery_code(&raw));
     }
     Ok(codes)
 }
@@ -315,12 +338,20 @@ struct TotpRow {
 }
 
 #[derive(Debug, FromRow)]
+struct PendingTotpRow {
+    secret_ciphertext: String,
+    enabled: bool,
+    setup_started_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, FromRow)]
 struct ChallengeRow {
     id: Uuid,
     tenant_id: Uuid,
     user_id: Uuid,
     auth_method: String,
     expires_at: DateTime<Utc>,
+    failed_attempts: i32,
 }
 
 pub async fn status(pool: &PgPool, user_id: Uuid) -> Result<TotpStatus, TotpError> {
@@ -363,31 +394,33 @@ pub async fn setup(
     if !feature_enabled() {
         return Err(TotpError::Forbidden);
     }
+    let secret = base32_encode(&random_bytes(SECRET_BYTES)?);
+    let ciphertext = encrypt_secret(&secret)?;
+    let started_at = Utc::now();
+    let expires_at = started_at + Duration::minutes(CHALLENGE_MINUTES);
+    let mut tx = pool.begin().await?;
     let existing = sqlx::query_as::<_, TotpRow>(
         "SELECT secret_ciphertext, enabled, last_used_step \
-         FROM user_totp WHERE user_id = $1",
+         FROM user_totp WHERE user_id = $1 FOR UPDATE",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
     if existing.as_ref().is_some_and(|row| row.enabled) {
         return Err(TotpError::Conflict("TOTP is already enabled".to_owned()));
     }
-    let secret = base32_encode(&random_bytes(SECRET_BYTES)?);
-    let ciphertext = encrypt_secret(&secret)?;
-    let expires_at = Utc::now() + Duration::minutes(CHALLENGE_MINUTES);
-    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO user_totp (user_id, tenant_id, secret_ciphertext, enabled, setup_started_at, updated_at) \
-         VALUES ($1, $2, $3, FALSE, now(), now()) \
+         VALUES ($1, $2, $3, FALSE, $4, $4) \
          ON CONFLICT (user_id) DO UPDATE SET \
            tenant_id = EXCLUDED.tenant_id, secret_ciphertext = EXCLUDED.secret_ciphertext, \
            enabled = FALSE, enabled_at = NULL, last_used_step = NULL, \
-           setup_started_at = now(), updated_at = now()",
+           setup_started_at = EXCLUDED.setup_started_at, updated_at = EXCLUDED.updated_at",
     )
     .bind(user_id)
     .bind(tenant_id)
     .bind(&ciphertext)
+    .bind(started_at)
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM user_totp_recovery_code WHERE user_id = $1")
@@ -418,25 +451,30 @@ pub async fn enable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<Vec<Stri
     if !feature_enabled() {
         return Err(TotpError::Forbidden);
     }
-    let row = sqlx::query_as::<_, TotpRow>(
-        "SELECT secret_ciphertext, enabled, last_used_step \
-         FROM user_totp WHERE user_id = $1",
+    let codes = generate_recovery_codes()?;
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query_as::<_, PendingTotpRow>(
+        "SELECT secret_ciphertext, enabled, setup_started_at \
+         FROM user_totp WHERE user_id = $1 FOR UPDATE",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| TotpError::Validation("start TOTP setup first".to_owned()))?;
     if row.enabled {
         return Err(TotpError::Conflict("TOTP is already enabled".to_owned()));
     }
+    let started_at = row.setup_started_at.ok_or(TotpError::SetupExpired)?;
+    if started_at + Duration::minutes(CHALLENGE_MINUTES) <= Utc::now() {
+        return Err(TotpError::SetupExpired);
+    }
     let secret = decrypt_secret(&row.secret_ciphertext)?;
-    let step = verify_code_at(&secret, code, now_timestamp()).ok_or(TotpError::InvalidCode)?;
-    let codes = generate_recovery_codes()?;
+    let step = verify_code_at(&secret, code, now_timestamp(), configured_window())
+        .ok_or(TotpError::InvalidCode)?;
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM app_user WHERE id = $1")
         .bind(user_id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
-    let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE user_totp SET enabled = TRUE, enabled_at = now(), last_used_step = $2, updated_at = now() \
          WHERE user_id = $1",
@@ -471,72 +509,75 @@ pub async fn enable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<Vec<Stri
     Ok(codes)
 }
 
-/// Verify a TOTP or recovery code. Returns true when a recovery code was used.
-async fn verify_second_factor(
-    pool: &PgPool,
+/// Verify and consume a TOTP or recovery code inside the caller's transaction.
+async fn verify_second_factor_tx(
+    conn: &mut PgConnection,
     user_id: Uuid,
     code: &str,
-    consume: bool,
 ) -> Result<bool, TotpError> {
     let row = sqlx::query_as::<_, TotpRow>(
         "SELECT secret_ciphertext, enabled, last_used_step \
-         FROM user_totp WHERE user_id = $1",
+         FROM user_totp WHERE user_id = $1 FOR UPDATE",
     )
     .bind(user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     .filter(|row| row.enabled)
     .ok_or(TotpError::InvalidCode)?;
     let secret = decrypt_secret(&row.secret_ciphertext)?;
-    if let Some(step) = verify_code_at(&secret, code, now_timestamp()) {
+    if let Some(step) = verify_code_at(&secret, code, now_timestamp(), configured_window()) {
         if row.last_used_step.is_some_and(|last| step <= last) {
             return Err(TotpError::InvalidCode);
         }
-        if consume {
-            sqlx::query(
-                "UPDATE user_totp SET last_used_step = $2, updated_at = now() WHERE user_id = $1",
-            )
-            .bind(user_id)
-            .bind(step)
-            .execute(pool)
-            .await?;
+        let updated = sqlx::query(
+            "UPDATE user_totp SET last_used_step = $2, updated_at = now() \
+             WHERE user_id = $1 AND (last_used_step IS NULL OR last_used_step < $2)",
+        )
+        .bind(user_id)
+        .bind(step)
+        .execute(&mut *conn)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(TotpError::InvalidCode);
         }
         return Ok(false);
     }
     let normalized = normalize_recovery(code);
+    if normalized.is_empty() {
+        return Err(TotpError::InvalidCode);
+    }
     let hash = hash_code(&normalized);
     let recovery: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM user_totp_recovery_code \
-         WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL LIMIT 1",
+         WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL \
+         LIMIT 1 FOR UPDATE",
     )
     .bind(user_id)
     .bind(&hash)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?;
     let Some(recovery_id) = recovery else {
         return Err(TotpError::InvalidCode);
     };
-    if consume {
-        let updated = sqlx::query(
-            "UPDATE user_totp_recovery_code SET used_at = now() WHERE id = $1 AND used_at IS NULL",
-        )
-        .bind(recovery_id)
-        .execute(pool)
-        .await?;
-        if updated.rows_affected() == 0 {
-            return Err(TotpError::InvalidCode);
-        }
+    let updated = sqlx::query(
+        "UPDATE user_totp_recovery_code SET used_at = now() WHERE id = $1 AND used_at IS NULL",
+    )
+    .bind(recovery_id)
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(TotpError::InvalidCode);
     }
     Ok(true)
 }
 
 pub async fn disable(pool: &PgPool, user_id: Uuid, code: &str) -> Result<(), TotpError> {
-    let _ = verify_second_factor(pool, user_id, code, false).await?;
+    let mut tx = pool.begin().await?;
+    let _ = verify_second_factor_tx(&mut *tx, user_id, code).await?;
     let tenant_id: Uuid = sqlx::query_scalar("SELECT tenant_id FROM app_user WHERE id = $1")
         .bind(user_id)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
-    let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM user_totp WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *tx)
@@ -593,54 +634,73 @@ pub async fn complete_challenge(
     token: &str,
     code: &str,
 ) -> Result<(Uuid, Uuid, String), TotpError> {
+    let mut tx = pool.begin().await?;
     let row = sqlx::query_as::<_, ChallengeRow>(
-        "SELECT id, tenant_id, user_id, auth_method, expires_at \
-         FROM mfa_challenge WHERE token_hash = $1",
+        "SELECT id, tenant_id, user_id, auth_method, expires_at, failed_attempts \
+         FROM mfa_challenge WHERE token_hash = $1 FOR UPDATE",
     )
     .bind(hash_challenge_token(token))
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(TotpError::Expired)?;
     if row.expires_at <= Utc::now() {
         sqlx::query("DELETE FROM mfa_challenge WHERE id = $1")
             .bind(row.id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         return Err(TotpError::Expired);
     }
-    let recovery_used = verify_second_factor(pool, row.user_id, code, true).await?;
-    if recovery_used {
-        audit::record(
-            &mut *pool.acquire().await?,
-            &AuditEntry::new("totp.recovery_used")
-                .tenant(row.tenant_id)
-                .actor(row.user_id)
-                .target("user", row.user_id),
-        )
-        .await?;
+    let retry_after = (row.expires_at - Utc::now()).num_seconds().max(1) as u64;
+    if row.failed_attempts >= MAX_CHALLENGE_FAILURES {
+        return Err(TotpError::RateLimited(retry_after));
     }
-    sqlx::query("DELETE FROM mfa_challenge WHERE id = $1")
-        .bind(row.id)
-        .execute(pool)
-        .await?;
-    Ok((row.user_id, row.tenant_id, row.auth_method))
-}
-
-pub async fn record_challenge_failure(
-    pool: &PgPool,
-    tenant_id: Uuid,
-    user_id: Uuid,
-) -> Result<(), TotpError> {
-    let mut conn = pool.acquire().await?;
-    audit::record(
-        &mut conn,
-        &AuditEntry::new("totp.challenge_failed")
-            .tenant(tenant_id)
-            .actor(user_id)
-            .target("user", user_id),
-    )
-    .await?;
-    Ok(())
+    match verify_second_factor_tx(&mut *tx, row.user_id, code).await {
+        Ok(recovery_used) => {
+            if recovery_used {
+                audit::record(
+                    &mut tx,
+                    &AuditEntry::new("totp.recovery_used")
+                        .tenant(row.tenant_id)
+                        .actor(row.user_id)
+                        .target("user", row.user_id),
+                )
+                .await?;
+            }
+            sqlx::query("DELETE FROM mfa_challenge WHERE id = $1")
+                .bind(row.id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok((row.user_id, row.tenant_id, row.auth_method))
+        }
+        Err(TotpError::InvalidCode) => {
+            let failed_attempts: i32 = sqlx::query_scalar(
+                "UPDATE mfa_challenge \
+                 SET failed_attempts = failed_attempts + 1, last_failed_at = now() \
+                 WHERE id = $1 RETURNING failed_attempts",
+            )
+            .bind(row.id)
+            .fetch_one(&mut *tx)
+            .await?;
+            audit::record(
+                &mut tx,
+                &AuditEntry::new("totp.challenge_failed")
+                    .tenant(row.tenant_id)
+                    .actor(row.user_id)
+                    .target("user", row.user_id)
+                    .metadata(serde_json::json!({ "challengeId": row.id })),
+            )
+            .await?;
+            tx.commit().await?;
+            if failed_attempts >= MAX_CHALLENGE_FAILURES {
+                Err(TotpError::RateLimited(retry_after))
+            } else {
+                Err(TotpError::InvalidCode)
+            }
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub async fn admin_reset(
@@ -649,6 +709,25 @@ pub async fn admin_reset(
     tenant_id: Uuid,
     target_user_id: Uuid,
     reason: &str,
+) -> Result<(), TotpError> {
+    reset_totp(
+        pool,
+        Some(actor_id),
+        tenant_id,
+        target_user_id,
+        reason,
+        "admin",
+    )
+    .await
+}
+
+async fn reset_totp(
+    pool: &PgPool,
+    actor_id: Option<Uuid>,
+    tenant_id: Uuid,
+    target_user_id: Uuid,
+    reason: &str,
+    source: &str,
 ) -> Result<(), TotpError> {
     let reason = reason.trim();
     if reason.is_empty() || reason.chars().count() > 500 {
@@ -677,15 +756,14 @@ pub async fn admin_reset(
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
-    audit::record(
-        &mut tx,
-        &AuditEntry::new("user.totp_reset")
-            .tenant(tenant_id)
-            .actor(actor_id)
-            .target("user", target_user_id)
-            .metadata(serde_json::json!({ "reason": reason })),
-    )
-    .await?;
+    let mut entry = AuditEntry::new("user.totp_reset")
+        .tenant(tenant_id)
+        .target("user", target_user_id)
+        .metadata(serde_json::json!({ "reason": reason, "source": source }));
+    if let Some(actor_id) = actor_id {
+        entry = entry.actor(actor_id);
+    }
+    audit::record(&mut tx, &entry).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -701,8 +779,8 @@ pub async fn break_glass_reset(
     if reason.is_empty() {
         return Err(TotpError::Validation("reason is required".to_owned()));
     }
-    let row: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT u.id, u.tenant_id, lc.id FROM local_credential lc \
+    let row: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT u.id, u.tenant_id FROM local_credential lc \
          JOIN app_user u ON u.id = lc.user_id \
          JOIN tenant t ON t.id = u.tenant_id \
          WHERE lower(lc.username) = lower($1) AND t.slug = $2",
@@ -711,7 +789,7 @@ pub async fn break_glass_reset(
     .bind(tenant_slug)
     .fetch_optional(pool)
     .await?;
-    let (user_id, tenant_id, actor_id) = row.ok_or(TotpError::NotFound)?;
-    admin_reset(pool, actor_id, tenant_id, user_id, reason).await?;
+    let (user_id, tenant_id) = row.ok_or(TotpError::NotFound)?;
+    reset_totp(pool, None, tenant_id, user_id, reason, "break_glass").await?;
     Ok(user_id)
 }
