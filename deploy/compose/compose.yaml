@@ -115,6 +115,10 @@ services:
     command: ["cloudfile", "api", "--bind", "0.0.0.0:8080"]
     environment:
       <<: *rust-env
+      CLOUDFILE_TOTP_ENABLED: ${CLOUDFILE_TOTP_ENABLED:-true}
+      CLOUDFILE_TOTP_ENCRYPTION_KEY: ${CLOUDFILE_TOTP_ENCRYPTION_KEY:?set CLOUDFILE_TOTP_ENCRYPTION_KEY in .env}
+      CLOUDFILE_TOTP_ISSUER: ${CLOUDFILE_TOTP_ISSUER:-cloudfile}
+      CLOUDFILE_TOTP_WINDOW: ${CLOUDFILE_TOTP_WINDOW:-1}
     expose:
       - "8080"
     healthcheck:

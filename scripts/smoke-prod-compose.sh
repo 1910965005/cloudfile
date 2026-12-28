@@ -96,6 +96,10 @@ CLOUDFILE_BOOTSTRAP_ADMIN_USERNAME=admin
 CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD=smoke-admin-password-0123456789
 CLOUDFILE_BOOTSTRAP_TENANT_SLUG=default
 CLOUDFILE_BOOTSTRAP_TENANT_NAME=Default tenant
+CLOUDFILE_TOTP_ENABLED=true
+CLOUDFILE_TOTP_ENCRYPTION_KEY=Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=
+CLOUDFILE_TOTP_ISSUER=cloudfile
+CLOUDFILE_TOTP_WINDOW=1
 EOF
 
 cd "$compose_dir"
@@ -121,6 +125,10 @@ grep -q '"status":"ready"' "$body_file"
 curl "${curl_opts[@]}" "$base_url/api/v1/system/info" -o "$body_file"
 grep -q '"name":"cloudfile"' "$body_file"
 grep -q "\"version\":\"${version#v}\"" "$body_file"
+
+curl "${curl_opts[@]}" "$base_url/api/v1/system/capabilities" -o "$body_file"
+grep -q '"totpEnabled":true' "$body_file"
+grep -q '"totpConfigured":true' "$body_file"
 
 curl "${curl_opts[@]}" -c "$cookie" -H 'content-type: application/json' \
   -d '{"username":"admin","password":"smoke-admin-password-0123456789"}' \

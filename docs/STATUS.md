@@ -23,7 +23,7 @@
 | M17 可观测性 A | **已取消** | 无；`deploy/observability/` 与 OTel 环境变量模板已移除 | 不纳入 `v0.5.0`，不占用后续排期 |
 | M18 Redis 共享限流 | **已实现并通过验收** | Redis 令牌桶（使用 Redis 服务端时间）、Redis 故障回退与重连、多实例启动守卫、Redis 指标、Compose Redis overlay、`/system/capabilities` 限流字段；已移除 SSE 占位指标；CI 接入真实 Redis 服务并覆盖共享桶/跨实例 HTTP 429/回退/恢复/转发头安全测试 | 无当前阶段遗留；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`；不改变 `v0.4.0` 生产基线 |
 | M19 边缘限速与发布冒烟 | **部分实现（冻结）** | Nginx 限速配置生成、429 JSON、外部 DB/S3 overlay、发布后 HTTP/HTTPS Compose 冒烟脚本 | 未验收：Nginx 限速为全局限速而非按 API/认证/下载/DAV 分类；`error_page 429` 会改写 API 自身 429 并将 `Retry-After` 固定为 1；缺少真实容器限速/SSE/大文件回归；现有发布冒烟只验证已发布镜像，不验证当前源码 |
-| M20 TOTP 与安全中心 | **部分实现（后端/Web/管理入口已实现，部署与发布待完成）** | 后端安全内核（迁移 `0017`、事务化消费、失败限流、128-bit 恢复码、登录联合契约、break-glass 审计与测试）；Web `/mfa`、`/settings/security` 本地二维码与恢复码流程；`/admin/security` 用户搜索与 TOTP 重置入口及组件测试 | 未验收：生产 Compose 未注入 TOTP 配置；当前源码栈启动验证、全链路安全回归、版本与 v0.5.1 发布未完成；当前禁止启用 TOTP |
+| M20 TOTP 与安全中心 | **实现完成，待 v0.5.1 发布验证** | 后端安全内核（迁移 `0017`、事务化消费、失败限流、128-bit 恢复码、登录联合契约、break-glass 审计与测试）；Web `/mfa`、`/settings/security` 本地二维码与恢复码流程；`/admin/security` 用户搜索与 TOTP 重置入口及组件测试；生产 API 注入 TOTP 配置、缺失密钥启动失败测试、Release Compose 冒烟 TOTP 断言 | 待 D4/D5：版本文档与 `v0.5.1` tag、正式镜像与 Release Compose HTTP/HTTPS 冒烟；当前未发布前不得用于生产 |
 | M21 组织/多组织/组织管理员 | **未开始（冻结）** | 无 | 需先完成文档基线、M18-M20 验收，再单独评审是否进入 `v0.5.0` |
 | M22 OIDC 角色 RBAC | **未开始（冻结）** | 无 | 依赖 M21 的身份/组织模型决策 |
 | M23 Passkey | **未开始（冻结）** | 无 | 依赖 M20 完整交付与稳定 |
