@@ -1,0 +1,19 @@
+# Optional low-memory overlay for 2 CPU / 2 GiB development hosts.
+#
+# Only start non-building dependency services with this overlay:
+#   docker compose -f compose.yaml -f compose.lowmem.yaml up -d postgres rustfs dex
+#
+# Never use this overlay to run the source-building api/worker/web-dev services
+# on a low-memory host; build and test in GitHub Actions instead.
+services:
+  postgres:
+    mem_limit: 256m
+    cpus: 1.0
+
+  rustfs:
+    mem_limit: 256m
+    cpus: 1.0
+
+  dex:
+    mem_limit: 128m
+    cpus: 0.5
