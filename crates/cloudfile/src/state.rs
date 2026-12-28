@@ -178,6 +178,12 @@ impl AppState {
         self
     }
 
+    /// Replace the rate limiter (used by tests that need a configured Redis backend).
+    pub fn with_rate_limiter(mut self, rate_limiter: RateLimiter) -> Self {
+        self.rate_limiter = rate_limiter;
+        self
+    }
+
     /// Override whether webhooks may target loopback/private networks.
     pub fn with_webhook_allow_private_networks(mut self, allow: bool) -> Self {
         self.webhook_allow_private_networks = allow;

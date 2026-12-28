@@ -46,8 +46,8 @@ use crate::http::{
         SyncSnapshotEntryDto, SyncSnapshotQuery, SyncSnapshotResponse,
     },
     system::{
-        CapabilitiesResponse, HealthResponse, ReadinessResponse, SystemInfoResponse,
-        WebdavCapabilities, WebdavEndpoints,
+        CapabilitiesResponse, HealthResponse, RateLimitBackend, ReadinessResponse,
+        SystemInfoResponse, WebdavCapabilities, WebdavEndpoints,
     },
     trash::{TrashBatchDto, TrashBatchItemDto, TrashBatchRequest, TrashEntryDto, TrashEntryRef},
     upload::{
@@ -200,6 +200,7 @@ use crate::http::{
         ReadinessResponse,
         SystemInfoResponse,
         CapabilitiesResponse,
+        RateLimitBackend,
         WebdavCapabilities,
         WebdavEndpoints,
         ErrorDetail,

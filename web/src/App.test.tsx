@@ -354,6 +354,9 @@ function mockApi(options: ApiOptions = {}) {
             ...disabledWebdavCapabilities.webdav,
             enabled: Boolean(options.webdavEnabled),
           },
+          rateLimitBackend: "memory",
+          multiInstance: false,
+          redisConfigured: false,
         });
       }
       if (path === "/readyz") return jsonResponse(readiness, options.readinessStatus ?? 200);

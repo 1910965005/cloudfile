@@ -28,9 +28,6 @@ struct MetricsState {
     quota_updates: u64,
     rate_limit_fallbacks: u64,
     redis_errors: u64,
-    sse_pubsub_published: u64,
-    sse_pubsub_received: u64,
-    sse_pubsub_errors: u64,
     totp_verify_failures: u64,
     totp_recovery_codes_used: u64,
     oidc_role_sync_success: u64,
@@ -106,24 +103,6 @@ impl Metrics {
     pub fn record_redis_error(&self) {
         if let Ok(mut state) = self.inner.lock() {
             state.redis_errors = state.redis_errors.saturating_add(1);
-        }
-    }
-
-    pub fn record_sse_pubsub_published(&self) {
-        if let Ok(mut state) = self.inner.lock() {
-            state.sse_pubsub_published = state.sse_pubsub_published.saturating_add(1);
-        }
-    }
-
-    pub fn record_sse_pubsub_received(&self) {
-        if let Ok(mut state) = self.inner.lock() {
-            state.sse_pubsub_received = state.sse_pubsub_received.saturating_add(1);
-        }
-    }
-
-    pub fn record_sse_pubsub_error(&self) {
-        if let Ok(mut state) = self.inner.lock() {
-            state.sse_pubsub_errors = state.sse_pubsub_errors.saturating_add(1);
         }
     }
 
@@ -219,33 +198,6 @@ impl Metrics {
         output.push_str(&format!(
             "cloudfile_redis_errors_total {}\n",
             snapshot.redis_errors
-        ));
-        line(
-            &mut output,
-            "# HELP cloudfile_sse_pubsub_published_total SSE notices published to Redis.",
-            "# TYPE cloudfile_sse_pubsub_published_total counter",
-        );
-        output.push_str(&format!(
-            "cloudfile_sse_pubsub_published_total {}\n",
-            snapshot.sse_pubsub_published
-        ));
-        line(
-            &mut output,
-            "# HELP cloudfile_sse_pubsub_received_total SSE notices received from Redis.",
-            "# TYPE cloudfile_sse_pubsub_received_total counter",
-        );
-        output.push_str(&format!(
-            "cloudfile_sse_pubsub_received_total {}\n",
-            snapshot.sse_pubsub_received
-        ));
-        line(
-            &mut output,
-            "# HELP cloudfile_sse_pubsub_errors_total SSE Redis Pub/Sub errors.",
-            "# TYPE cloudfile_sse_pubsub_errors_total counter",
-        );
-        output.push_str(&format!(
-            "cloudfile_sse_pubsub_errors_total {}\n",
-            snapshot.sse_pubsub_errors
         ));
         line(
             &mut output,
@@ -476,5 +428,6 @@ mod tests {
         assert!(rendered.contains("cloudfile_trash_batches{status=\"succeeded\"} 1"));
         assert!(rendered.contains("cloudfile_trash_entries 4"));
         assert!(rendered.contains("cloudfile_trash_purged_bytes_total 120"));
+        assert!(!rendered.contains("cloudfile_sse_pubsub"));
     }
 }
