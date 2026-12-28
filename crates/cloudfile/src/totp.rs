@@ -339,7 +339,11 @@ pub async fn status(
     Ok(TotpStatus {
         enabled: row.as_ref().is_some_and(|(enabled, _)| *enabled),
         enabled_at: row.and_then(|(_, at)| at),
-        recovery_codes_remaining: if feature_enabled(settings) { remaining } else { 0 },
+        recovery_codes_remaining: if feature_enabled(settings) {
+            remaining
+        } else {
+            0
+        },
     })
 }
 
@@ -506,7 +510,8 @@ async fn verify_second_factor_tx(
     .filter(|row| row.enabled)
     .ok_or(TotpError::InvalidCode)?;
     let secret = decrypt_secret(&row.secret_ciphertext, settings)?;
-    if let Some(step) = verify_code_at(&secret, code, now_timestamp(), configured_window(settings)) {
+    if let Some(step) = verify_code_at(&secret, code, now_timestamp(), configured_window(settings))
+    {
         if row.last_used_step.is_some_and(|last| step <= last) {
             return Err(TotpError::InvalidCode);
         }

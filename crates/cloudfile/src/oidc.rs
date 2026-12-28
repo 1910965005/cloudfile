@@ -113,8 +113,6 @@ impl OidcConfig {
             session_ttl: Duration::hours(settings.session_hours),
         })
     }
-
-
 }
 
 fn validate_http_url(value: &str, name: &str) -> Result<(), OidcError> {

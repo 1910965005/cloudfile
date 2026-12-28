@@ -389,8 +389,7 @@ pub async fn local_admin_login(
             mfa_cookie(&challenge, cookie_max_age(expires_at), &web),
         );
     }
-    let issued =
-        identity::create_local_admin_session(db, user.id, session_ttl(&web)).await?;
+    let issued = identity::create_local_admin_session(db, user.id, session_ttl(&web)).await?;
     let context = identity::authenticate_session(db, &issued.token)
         .await?
         .ok_or_else(|| ApiError::internal("session could not be loaded"))?;
@@ -927,14 +926,14 @@ pub async fn verify_mfa(
     let totp_settings = state.config().auth.totp.clone();
     let (user_id, _tenant_id, method) =
         match totp::complete_challenge(db, &token, code, &totp_settings).await {
-        Ok(value) => value,
-        Err(error) => {
-            if matches!(error, totp::TotpError::InvalidCode) {
-                state.metrics().record_totp_verify_failure();
+            Ok(value) => value,
+            Err(error) => {
+                if matches!(error, totp::TotpError::InvalidCode) {
+                    state.metrics().record_totp_verify_failure();
+                }
+                return Err(error.into());
             }
-            return Err(error.into());
-        }
-    };
+        };
     let recovery_used = code.len() != 6 || !code.chars().all(|ch| ch.is_ascii_digit());
     if recovery_used {
         state.metrics().record_totp_recovery_used();

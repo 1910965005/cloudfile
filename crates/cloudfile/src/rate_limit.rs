@@ -85,7 +85,10 @@ pub fn classify_path(path: &str) -> &'static str {
 pub async fn validate_startup(config: &crate::config::RateLimitConfig) -> Result<(), String> {
     validate_startup_config_values(
         config.multi_instance,
-        config.redis_url.as_ref().map(crate::config::SecretString::as_str),
+        config
+            .redis_url
+            .as_ref()
+            .map(crate::config::SecretString::as_str),
         config.redis_operation_timeout_ms,
     )
     .await
@@ -266,7 +269,10 @@ impl RateLimiter {
         let mut limiter = Self::with_redis_url(
             config.settings,
             metrics,
-            config.redis_url.as_ref().map(crate::config::SecretString::as_str),
+            config
+                .redis_url
+                .as_ref()
+                .map(crate::config::SecretString::as_str),
             &config.redis_prefix,
             config.multi_instance,
         );

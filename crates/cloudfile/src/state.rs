@@ -103,7 +103,11 @@ impl AppState {
     /// Create a state backed by PostgreSQL and object storage. The instance
     /// identifier uses UUIDv7 as required by the architecture.
     pub fn with_dependencies(db: PgPool, storage: S3Storage) -> Self {
-        Self::build(Config::test_default(ServiceRole::Api), Some(db), Some(storage))
+        Self::build(
+            Config::test_default(ServiceRole::Api),
+            Some(db),
+            Some(storage),
+        )
     }
 
     /// Create a state backed only by PostgreSQL. Readiness reports object

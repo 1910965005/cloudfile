@@ -40,10 +40,7 @@ fn config_with_totp(enabled: bool, key: Option<&str>) -> Config {
             "CLOUDFILE_TOTP_ENABLED",
             if enabled { "true" } else { "false" },
         )
-        .set(
-            "CLOUDFILE_TOTP_ENCRYPTION_KEY",
-            key.unwrap_or(VALID_KEY),
-        );
+        .set("CLOUDFILE_TOTP_ENCRYPTION_KEY", key.unwrap_or(VALID_KEY));
     Config::from_source(ServiceRole::Api, &source).expect("valid config")
 }
 
@@ -89,9 +86,11 @@ async fn startup_key_validation_and_disabled_bypass(pool: PgPool) {
     totp::validate_startup(&pool, &disabled_settings)
         .await
         .expect("disabled feature skips key validation");
-    assert!(!totp::is_enabled(&pool, admin.id, &disabled_settings)
-        .await
-        .expect("status"));
+    assert!(
+        !totp::is_enabled(&pool, admin.id, &disabled_settings)
+            .await
+            .expect("status")
+    );
 
     let config = config_with_totp(false, Some(VALID_KEY));
     let app = router(AppState::from_config_parts(config, Some(pool), None));

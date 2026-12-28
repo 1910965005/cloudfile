@@ -314,8 +314,7 @@ pub async fn clear_trash(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let roots =
-        trash::list_trash(db, context.user.id, state.config().trash.retention_days).await?;
+    let roots = trash::list_trash(db, context.user.id, state.config().trash.retention_days).await?;
     let entries = roots
         .into_iter()
         .map(|entry| (entry.node_type, entry.node_id))

@@ -35,7 +35,10 @@ pub fn session_cookie_header(
     max_age_seconds: i64,
     web: &WebConfig,
 ) -> (header::HeaderName, String) {
-    (header::SET_COOKIE, session_cookie(token, max_age_seconds, web))
+    (
+        header::SET_COOKIE,
+        session_cookie(token, max_age_seconds, web),
+    )
 }
 
 pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
