@@ -560,7 +560,11 @@ mod tests {
 
     #[tokio::test]
     async fn startup_guard_validates_multi_instance_redis_requirements() {
-        assert!(validate_startup_config_values(false, None, 200).await.is_ok());
+        assert!(
+            validate_startup_config_values(false, None, 200)
+                .await
+                .is_ok()
+        );
 
         let missing = validate_startup_config_values(true, None, 200)
             .await
