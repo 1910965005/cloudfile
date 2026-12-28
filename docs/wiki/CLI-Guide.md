@@ -64,7 +64,7 @@ sudo docker compose exec -T api ./target/debug/cloudfile cli --help
 2. 环境变量：`CLOUDFILE_API_TOKEN`；
 3. 配置文件当前 profile 的 `token`。
 
-API 地址同理：`--api-url` / `CLOUDFILE_API_URL` > profile `apiUrl` > 默认 `http://127.0.0.1:8080`。
+API 地址同理：`--api-url` / `CLOUDFILE_API_URL` > profile `apiUrl` > 默认 `http://127.0.0.1:8080`；连接当前远程开发主机时使用 `--api-url http://100.99.10.20:8080`。
 
 在 Web 中登录 → 设置 → API Token 创建 Token（至少 `spaces:read`，写入需 `spaces:write`）；明文只显示一次。不要使用登录密码。
 

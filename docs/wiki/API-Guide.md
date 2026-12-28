@@ -1,6 +1,6 @@
 # API 指南
 
-OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`）；Web 类型 `web/src/api/schema.d.ts` 由契约生成；跨模块统一约定与完整端点目录见 [API 契约与接口规范](../api-contract.md)。Base URL 开发为 `http://127.0.0.1:8080`，生产为同源 `https://<domain>`。
+OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`）；Web 类型 `web/src/api/schema.d.ts` 由契约生成；跨模块统一约定与完整端点目录见 [API 契约与接口规范](../api-contract.md)。Base URL 开发为 `http://100.99.10.20:8080`（容器内/生产通过同源服务访问），生产为同源 `https://<domain>`。
 
 > **v0.5.1 状态**：`v0.5.1` 已发布，包含 M18 Redis 共享限流与 M20 TOTP（登录联合响应、`/mfa`、`/settings/security`、`/admin/security`、恢复码与 capabilities）。M19 边缘限速与组织/OIDC RBAC 等仍冻结且未实现/未验收，不应按可用接口使用。状态见 [当前状态](../STATUS.md)。
 
@@ -24,7 +24,7 @@ OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`�
 ## 2. 快速 curl：登录与 Token
 
 ```bash
-API=http://127.0.0.1:8080
+API=http://100.99.10.20:8080
 JAR=/tmp/cloudfile.cookies
 
 # 浏览器会话登录

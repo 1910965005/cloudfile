@@ -10,8 +10,8 @@
 ### Q2：Web 打不开或 API 请求失败
 ```bash
 sudo docker compose ps
-curl -fsS http://127.0.0.1:8080/healthz
-curl -fsS http://127.0.0.1:8080/readyz
+curl -fsS http://100.99.10.20:8080/healthz
+curl -fsS http://100.99.10.20:8080/readyz
 sudo docker compose logs --tail=100 api web-dev
 ```
 - 若 `/readyz` 报 database/storage 不可用，检查 `postgres`/`rustfs` 容器健康与凭据。

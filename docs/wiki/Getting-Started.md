@@ -26,9 +26,9 @@ docker stats --no-stream
 
 | 服务 | 地址 | 说明 |
 | --- | --- | --- |
-| PostgreSQL | 127.0.0.1:5432 | 开发默认 `cloudfile/cloudfile/cloudfile` |
-| RustFS | http://127.0.0.1:9000（控制台 :9001） | 对象存储开发兼容实现 |
-| Dex | http://127.0.0.1:5556/dex | 开发用 OIDC，测试账号 `admin@cloudfile.local` / `password` |
+| PostgreSQL | 127.0.0.1:5432 | 仅本机访问，开发默认 `cloudfile/cloudfile/cloudfile` |
+| RustFS | http://100.99.10.20:9000（控制台 :9001） | 对象存储开发兼容实现（CORS 同时保留 localhost/127.0.0.1 旧值） |
+| Dex | http://100.99.10.20:5556/dex | 开发用 OIDC，测试账号 `admin@cloudfile.local` / `password` |
 
 API、Worker、Preview Worker、WebDAV、Web 开发服务不在本地编译启动。需要完整应用时，使用 GitHub Actions 构建的镜像（`Build Dev Images` 工作流，标签 `sha-<short>`）并只在容器中运行；不要执行 `make api`、`make tools`、`docker compose --profile app up`、`cargo` 或 `pnpm`。
 
@@ -44,17 +44,17 @@ docker stats --no-stream
 使用 Actions 构建的完整应用镜像启动后，再执行：
 
 ```bash
-curl -fsS http://127.0.0.1:8080/healthz
-curl -fsS http://127.0.0.1:8080/readyz
-curl -fsS http://127.0.0.1:8080/metrics | head
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/files/space/demo
+curl -fsS http://100.99.10.20:8080/healthz
+curl -fsS http://100.99.10.20:8080/readyz
+curl -fsS http://100.99.10.20:8080/metrics | head
+curl -sS -o /dev/null -w '%{http_code}\n' http://100.99.10.20:5173/files/space/demo
 ```
 
 `/readyz` 返回 `status: ready` 表示 PostgreSQL 与对象存储均可用。
 
 ## 4. 首次登录
 
-1. 打开 http://127.0.0.1:5173（使用 Actions 构建的 Web 镜像启动后），会自动跳转到 `/login`。
+1. 打开 http://100.99.10.20:5173（使用 Actions 构建的 Web 镜像启动后），会自动跳转到 `/login`。OIDC 的回调地址为 `http://100.99.10.20:5173/api/v1/auth/oidc/dex/callback`，Dex 同时保留旧 `127.0.0.1`/`localhost` 回调作为兼容项。
 2. 使用本地管理员登录：
    - 用户名：`admin`
    - 密码：`cloudfile-dev-admin-password`

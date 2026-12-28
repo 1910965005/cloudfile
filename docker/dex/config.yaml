@@ -1,5 +1,5 @@
 # Development-only OIDC provider. Never use these credentials outside local dev.
-issuer: http://127.0.0.1:5556/dex
+issuer: http://100.99.10.20:5556/dex
 storage:
   type: memory
 web:
@@ -12,6 +12,7 @@ staticClients:
     name: cloudfile Web
     secret: cloudfile-web-dev-secret
     redirectURIs:
+      - http://100.99.10.20:5173/api/v1/auth/oidc/dex/callback
       - http://127.0.0.1:5173/api/v1/auth/oidc/dex/callback
       - http://localhost:5173/api/v1/auth/oidc/dex/callback
 staticPasswords:

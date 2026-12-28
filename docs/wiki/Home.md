@@ -11,8 +11,8 @@
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18 Redis 共享限流 + M20 TOTP；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
-| 本地开发入口 | `http://127.0.0.1:5173` |
-| API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
+| 本地开发入口 | `http://100.99.10.20:5173`（OIDC/Dex：`:5556`，RustFS：`:9000`/`:9001`；PostgreSQL `5432` 与 WebDAV `8081` 保持 loopback） |
+| API | `http://100.99.10.20:8080`（生产通过同源 `/api` 访问） |
 | 开发账号 | 本地管理员 `admin` / `cloudfile-dev-admin-password`；Dex OIDC `admin@cloudfile.local` / `password`（仅开发环境） |
 | 契约 | [OpenAPI](../../openapi/openapi.json)、[API 契约与接口规范](../api-contract.md) |
 

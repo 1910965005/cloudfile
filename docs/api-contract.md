@@ -12,7 +12,7 @@
 
 ## 1. 基础约定
 
-- Base URL：开发 `http://127.0.0.1:8080`，生产同源 `https://<domain>`；JSON API 前缀 `/api/v1`，公开能力 API 前缀 `/api/v1/public/...`。
+- Base URL：当前开发主机 `http://100.99.10.20:8080`（容器内服务使用 Compose 内网地址），生产同源 `https://<domain>`；JSON API 前缀 `/api/v1`，公开能力 API 前缀 `/api/v1/public/...`。
 - 运行时契约：`GET /api/v1/openapi.json`；健康检查 `/healthz`、`/readyz`；指标 `/metrics`（仅内网）。
 - JSON 使用 camelCase；时间使用 RFC 3339 UTC；ID 使用 UUIDv7。请求与响应不包含明文密码、token 或存储密钥（创建接口一次性返回的 token/secret 除外）。
 - 响应头包含 `x-request-id`，用于日志与审计定位；流式/下载响应不整对象缓冲。

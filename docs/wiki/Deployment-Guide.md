@@ -8,7 +8,7 @@
 
 | 形态 | 组成 | 入口 |
 | --- | --- | --- |
-| 本地开发 | 根 `compose.yaml` 的 `app` profile：postgres/rustfs/dex/api/worker/preview-worker/worker-copy/worker-scan/dav/web-dev | `http://127.0.0.1:5173` |
+| 本地开发 | 根 `compose.yaml` 的 `app` profile：postgres/rustfs/dex/api/worker/preview-worker/worker-copy/worker-scan/dav/web-dev | `http://100.99.10.20:5173`（PostgreSQL/WebDAV 保持 loopback） |
 | 生产基础（内部网络） | `deploy/compose/compose.yaml`：GHCR 镜像 + postgres/rustfs/api/worker*/dav/preview/web；**不发布任何宿主机端口** | 仅 Docker 容器网络内部 |
 | 生产 HTTP（默认端口 80） | `deploy/compose/compose.yaml` + `compose.http.yaml` | `http://<host>/`（`CLOUDFILE_HTTP_PORT` 默认 80） |
 | 生产 HTTPS | `deploy/compose/compose.yaml` + `compose.caddy.yaml`（Caddy 自动 TLS，默认 TLS 终结者） | `https://<CLOUDFILE_DOMAIN>/`（同时监听 80/443） |

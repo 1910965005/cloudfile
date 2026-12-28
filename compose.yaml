@@ -24,12 +24,12 @@ x-rust-service: &rust-service
     CLOUDFILE_BOOTSTRAP_ADMIN_PASSWORD: cloudfile-dev-admin-password
     CLOUDFILE_BOOTSTRAP_TENANT_SLUG: default
     CLOUDFILE_BOOTSTRAP_TENANT_NAME: Default tenant
-    CLOUDFILE_OIDC_ISSUER: http://127.0.0.1:5556/dex
+    CLOUDFILE_OIDC_ISSUER: http://100.99.10.20:5556/dex
     CLOUDFILE_OIDC_INTERNAL_BASE: http://dex:5556/dex
     CLOUDFILE_OIDC_CLIENT_ID: cloudfile-web
     CLOUDFILE_OIDC_CLIENT_SECRET: cloudfile-web-dev-secret
-    CLOUDFILE_OIDC_REDIRECT_URI: http://127.0.0.1:5173/api/v1/auth/oidc/dex/callback
-    CLOUDFILE_WEB_BASE_URL: http://127.0.0.1:5173
+    CLOUDFILE_OIDC_REDIRECT_URI: http://100.99.10.20:5173/api/v1/auth/oidc/dex/callback
+    CLOUDFILE_WEB_BASE_URL: http://100.99.10.20:5173
     CLOUDFILE_TOTP_ENABLED: ${CLOUDFILE_TOTP_ENABLED:-true}
     CLOUDFILE_TOTP_ENCRYPTION_KEY: ${CLOUDFILE_TOTP_ENCRYPTION_KEY:-Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=}
   volumes:
@@ -76,12 +76,12 @@ services:
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
       RUSTFS_CONSOLE_ENABLE: "true"
-      RUSTFS_CORS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      RUSTFS_CORS_ALLOWED_ORIGINS: "http://100.99.10.20:5173,http://localhost:5173,http://127.0.0.1:5173"
       RUSTFS_OBS_LOGGER_LEVEL: warn
       RUSTFS_OBS_LOG_DIRECTORY: /var/log/rustfs/
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "100.99.10.20:9000:9000"
+      - "100.99.10.20:9001:9001"
     volumes:
       - rustfs-data:/data
       - rustfs-logs:/var/log/rustfs/
@@ -96,7 +96,7 @@ services:
     image: ghcr.io/dexidp/dex:v2.46.1
     command: ["dex", "serve", "/etc/dex/config.yaml"]
     ports:
-      - "127.0.0.1:5556:5556"
+      - "100.99.10.20:5556:5556"
     volumes:
       - ./docker/dex/config.yaml:/etc/dex/config.yaml:ro
 
@@ -114,12 +114,12 @@ services:
     profiles: ["app"]
     environment:
       <<: *rust-env
-      CLOUDFILE_S3_PUBLIC_ENDPOINT: http://127.0.0.1:9000
+      CLOUDFILE_S3_PUBLIC_ENDPOINT: http://100.99.10.20:9000
       CLOUDFILE_DAV_ENABLED: "true"
       CLOUDFILE_DAV_INTERNAL_URL: http://dav:8081
     command: ["cargo", "run", "-p", "cloudfile", "--", "api", "--bind", "0.0.0.0:8080"]
     ports:
-      - "127.0.0.1:8080:8080"
+      - "100.99.10.20:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -201,7 +201,7 @@ services:
         "pnpm install --frozen-lockfile --store-dir /pnpm-store && pnpm dev --host 0.0.0.0",
       ]
     ports:
-      - "127.0.0.1:5173:5173"
+      - "100.99.10.20:5173:5173"
     depends_on:
       api:
         condition: service_started
