@@ -96,7 +96,7 @@ fn kind_title(kind: super::schema::ValueKind) -> &'static str {
 
 fn roles_title(spec: &EnvSpec) -> String {
     if spec.roles.is_empty() {
-        format!("{}", scope_title(spec.scope))
+        scope_title(spec.scope).to_owned()
     } else {
         let roles = spec.roles.role_names().join(", ");
         format!("{} ({roles})", scope_title(spec.scope))
