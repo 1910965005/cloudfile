@@ -75,22 +75,27 @@ docker compose -f compose.yaml -f compose.lowmem.yaml down
 3. 本地只拉取并运行已构建镜像：
 
 ```bash
+# 在当前分支上手动触发；不会随普通 push 自动构建
+gh workflow run build-dev-images.yml --ref <branch>
+gh run list --workflow build-dev-images.yml --limit 3
+gh run watch <run-id>
+
+# 拉取本次 commit 的镜像（具体标签见 workflow 的运行摘要/日志）
 docker pull ghcr.io/1910965005/cloudfile:sha-<short>
 docker pull ghcr.io/1910965005/cloudfile-web:sha-<short>
 ```
 
-镜像中的二进制由 Actions 容器环境构建，不要在宿主机提取后再裸跑；通过容器运行可保证动态库与运行时环境一致。
+镜像中的二进制由 Actions 容器环境构建，应用测试应通过容器运行以保证动态库与运行时环境一致。若包尚未设为 Public，需要先用有 `read:packages` 权限的凭据登录 GHCR。
 
 ### 3.3 使用 Actions 构建的 CLI 归档
 
-需要 CLI 二进制时使用 Actions artifacts，不在宿主机编译：
+开发镜像工作流还会从已构建镜像中打包 Linux x86_64 CLI 归档并上传 artifact，不在宿主机编译：
 
 ```bash
-gh run list --workflow ci.yml --limit 5
-gh run download <run-id> --name <artifact-name>
+gh run download <run-id> --name cloudfile-cli-dev-linux-x86_64
 ```
 
-正式版本 CLI 归档由 Release workflow 在版本 tag 上构建；开发中不要自行推 tag。
+归档内文件名形如 `cloudfile-cli-sha-<short>-linux-x86_64.tar.gz`，并附 `.sha256`。该二进制由 Debian bookworm 容器环境构建，如需运行验证应放入匹配的容器或兼容 Linux 环境；不要在 2 GiB 宿主机上用于大规模测试。正式版本 CLI 归档由 Release workflow 在版本 tag 上构建；开发中不要自行推 tag。
 
 ## 4. GitHub Actions 工作方式
 
