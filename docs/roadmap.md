@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 历史阶段交付与当前任务规划；当前状态以 [STATUS.md](STATUS.md) 为准（v0.5.2 已发布，M21-M23 冻结） |
+| 文档状态 | 历史阶段交付与当前任务规划；当前状态以 [STATUS.md](STATUS.md) 为准（v0.5.9 F0 已完成，M21-M23 冻结） |
 | 日期 | 2026-12-28 |
 | 对应架构 | [架构设计 v0.9](architecture.md) |
 | 对应决策 | [决策记录 v0.9](decisions.md) |
@@ -13,7 +13,7 @@
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 M11 共享安全与授权管理，以及后续规划与验收标准 |
 
-> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前 v0.5 完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.5.2`；M21-M23 继续冻结。
+> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前 v0.5 完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.5.9`（F0 + M18/M19/M20）；`v0.6.0` 统一节点模型尚未开始；M21-M23 继续冻结。
 
 ## 1. 历史阶段与规划总览
 
@@ -73,7 +73,7 @@
 - 跨空间移动未开放；复制跨空间已支持且目标冲突支持 `fail`/`rename`；移动仍限同空间。
 - 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OpenAPI SDK、Tauri 桌面端。
 - 自动化门禁为 Rust 测试 + OpenAPI/Web schema + Web Vitest + 容器冒烟；Playwright E2E 暂不纳入当前路线。
-- **v0.5.2 相关状态**：M18 Redis 共享限流、M19 边缘限速/Compose 启动基线与 M20 TOTP 已完成并通过验收并随 `v0.5.2` 发布（详见 [STATUS.md](STATUS.md)）；M17 已取消；组织/多组织、OIDC RBAC、Passkey 冻结。
+- **v0.5.2/v0.5.9 相关状态**：M18 Redis 共享限流、M19 边缘限速/Compose 启动基线与 M20 TOTP 已完成并通过验收并随 `v0.5.2` 发布；F0 迁移与数据安全网（迁移校验/升级测试、`db check`、备份恢复演练、`cargo deny`/镜像扫描）已随 `v0.5.9` 发布（详见 [STATUS.md](STATUS.md) 与 [F0 验收](f0-acceptance.md)）；M17 已取消；组织/多组织、OIDC RBAC、Passkey 冻结。
 
 ### 1.4 v0.4 首批方向（2026-12-27 启动）
 
@@ -89,10 +89,10 @@
 
 ### 1.5 v0.5.x M18/M19/M20 已完成，M21-M23 冻结（2026-12-28）
 
-- **当前状态**：`v0.5.2` 已发布并作为当前生产支持版本（M18 + M19 + M20；未创建 `v0.5.0` tag）。M18、M19、M20 已完成验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M21-M23 仍冻结且不在发布声明中。完整事实见 [STATUS.md](STATUS.md)。
+- **当前状态**：`v0.5.9` 已发布并作为当前生产支持版本（F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）。F0 与 M18/M19/M20 已完成验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M21-M23 仍冻结且不在发布声明中；`v0.6.0` 统一节点模型尚未开始。完整事实见 [STATUS.md](STATUS.md)。
 - **本次重整**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki；**取消 M17 可观测性 A 全部内容**（不做 OTel/Grafana/告警模板），仅保留轻量 `/metrics`、请求 ID 与结构化日志。
 - **M18 范围收敛**：只做 Redis 共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
-- **后续**：M18/M19/M20 已完成并随 `v0.5.2` 发布；M21-M23 继续冻结，等待确认下一阶段后再单独评审。
+- **后续**：F0 已完成并随 `v0.5.9` 发布；下一阶段为 `v0.6.0` 统一节点模型（尚未开始）；M21-M23 继续冻结，等待确认后再单独评审。
 - 完整决策、架构/API/验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)；Wiki 摘要见 [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md)。
 
 ## 2. 既有规划决策（P1-P7，v0.5）
@@ -223,7 +223,7 @@ Web SPA / CLI / 后续客户端
 ### 阶段 8：生产加固与可观测性（首期已完成）
 
 - **首期已交付**：Prometheus `/metrics`（HTTP/限流/配额计数与任务、上传、预览、pack、同步、配额数据库 gauge）；`x-request-id` 请求 ID 与结构化日志/任务 ID 关联；按客户端与类别的令牌桶限流（429 + `Retry-After`）与同时请求并发保护（503）；管理员空间配额读写 API 与 `quota.updated` 审计；运维/备份/告警手册 [operations.md](operations.md)；CI 已覆盖 fmt/clippy/测试/RustFS 兼容/契约/Web 构建测试。
-- **后续项**：多实例共享限流（当前 main 仅部分实现、未验收）、`cargo nextest`/`cargo deny`、镜像扫描与 Playwright 基础 E2E（暂缓）；M17 观测性导出与告警模板自动化已取消。
+- **后续项**：多实例共享限流/边缘限速已完成并发布；`cargo deny` 与镜像扫描已在 F0/v0.5.9 进入 CI；仍待后续：`cargo nextest`、SBOM/cosign 与 Playwright 基础 E2E（暂缓）；M17 观测性导出与告警模板自动化已取消。
 - 验收：核心指标可抓取告警；死信与失败任务可定位；配额可审计调整；关键路径具备 CI 回归（E2E 后续补充）。
 
 ### 阶段 9：Web 界面全面优化与 upload-core 包化
@@ -326,7 +326,7 @@ Web SPA / CLI / 后续客户端
 | 2 | 请求/任务追踪 ID（首期完成，最终基线） | `tracing` span、`x-request-id`、任务 payload 关联；不引入 OTel | 日志可按 request/task 检索 |
 | 3 | 限流与并发保护（已完成） | API 中间件、上传/下载/预览分类限流配置 | 超限返回稳定 429/503 并记录指标 |
 | 4 | 管理员配额管理 API（已完成） | 空间配额读写、审计 | 管理员可调整 quota 并记录审计 |
-| 5 | 工程门禁与 E2E（CI 已有；Playwright E2E 按用户决定暂缓，nextest/deny 后续） | nextest/cargo-deny | 流水线门禁通过（E2E 另行排期） |
+| 5 | 工程门禁与 E2E（CI 已有；`cargo deny`/镜像扫描已在 F0 完成；Playwright E2E 暂缓，nextest/SBOM 后续） | nextest/SBOM | 流水线门禁通过（E2E 另行排期） |
 
 ## 6. 质量门禁与协作约束
 

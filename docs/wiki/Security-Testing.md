@@ -2,7 +2,7 @@
 
 本页面向管理员、运维与开发者，概述 cloudfile 的安全测试范围、已修复问题和生产安全要求。完整矩阵与命令见 [全方位安全测试与加固](../security-testing.md)。
 
-> 当前生产安全基线是 `v0.5.2`，包含 M18 Redis 共享限流、M19 边缘分类限速/真实 IP/429 透传/SSE/WebDAV/公开分享回归与 M20 TOTP 安全中心（事务防重放、失败限流、128-bit 恢复码、越权与部署启动回归）。详见 [当前状态](../STATUS.md)。
+> 当前生产安全基线是 `v0.5.9`，包含 F0 迁移安全网/只读 `db check`/备份恢复演练/`cargo deny` 与当前源码镜像扫描，以及 M18 Redis 共享限流、M19 边缘分类限速/真实 IP/429 透传/SSE/WebDAV/公开分享回归与 M20 TOTP 安全中心（事务防重放、失败限流、128-bit 恢复码、越权与部署启动回归）。详见 [当前状态](../STATUS.md) 与 [F0 验收](../f0-acceptance.md)。
 
 ## 1. 自动化安全回归
 
@@ -12,6 +12,8 @@
 - **公开分享与归档**（`security_api::share_archive_traversal_names_and_password_rate_limits`）：未解锁/错误密码 401、解锁 Cookie 属性、暴力解锁 429 + `Retry-After`、路径穿越/编码穿越/绝对路径/越界 `entry` 拒绝、ZIP 归档条目反斜杠清洗、撤销后 404。
 - **Webhook SSRF**（`security_api::webhook_ssrf_guard_blocks_private_targets`）：回环/私网/CGNAT/链路本地/云元数据/IPv6 回环/内网主机名/URL 凭据/非 http(s) 一律拒绝；历史记录投递时再次阻断并标记 `dead`。
 - **审计导出**（`security_api::audit_csv_export_neutralizes_formula_injection`）：CSV 公式注入中和；过滤条件按字面值处理；非管理员不可用。
+- **迁移与数据安全（F0）**：`scripts/check-migrations.sh` 校验已发布迁移不可变；`tests/migration_safety.rs` 覆盖 v0.5.2 旧库升级/数据保留/新旧 schema 一致/幂等/并发迁移锁；`tests/integrity_check.rs` 注入异常验证 `cloudfile db check`；`scripts/test-backup-restore.sh` 验证备份（SHA256+manifest）、清空卷、恢复与文件/分享/`db check`。
+- **供应链与镜像（F0）**：CI `Supply chain gates` 执行 `cargo deny check`（[deny.toml](../../deny.toml)）；CI 构建当前源码 `cloudfile`/`cloudfile-web` 镜像并执行 Trivy HIGH/CRITICAL（仅忽略未修复项）扫描，失败阻断并上传 `trivy-image-reports` artifact；策略见 [供应链门禁](../supply-chain.md)。
 - **配套既有测试**：OIDC PKCE/state/nonce（`tests/oidc.rs`）、设备授权（`tests/device_auth_api.rs`）、共享密码/次数/固定版本（`tests/m11_sharing.rs`、`share_links.rs`）、WebDAV 认证/权限/锁/限流与编码路径穿越（`crates/cloudfile-dav`）、上传/预览边界（`tests/upload.rs`、`preview.rs`）、PWA 缓存边界（`web/src/pwa.test.ts`）。
 
 ## 2. 本轮安全加固
@@ -31,6 +33,7 @@
 - API 不直接暴露公网；反向代理覆盖 `X-Real-IP` 并按规范追加 `X-Forwarded-For`。
 - 生产保持 `CLOUDFILE_WEBHOOK_ALLOW_PRIVATE_NETWORKS=false`（默认）；Worker 出站建议配合防火墙/允许列表。
 - `v0.5.2` 已发布 M18 Redis 共享限流与 M19 边缘限速（默认关闭）；开启时只信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（默认空，Caddy overlay 默认仅独立子网），边缘 429 统一 JSON + `Retry-After`，API 自身 429 原样透传；SSE 保持无响应缓冲，下载/分享与 DAV 使用有界内存缓冲。
+- `v0.5.9` 起升级前运行迁移校验并备份，升级后运行 `cloudfile db check`；备份仅覆盖数据库，对象存储与 TOTP 密钥需独立备份（见 [备份恢复](../backup-restore.md)）。供应链门禁已进入 CI；SBOM/cosign 后置。
 - 不修改 Nginx 安全响应头/`/metrics` 隐藏/反代缓冲关闭；PWA 缓存路径变更必须更新 `web/src/pwa.test.ts`。
 - 管理员使用强密码并最小化账号数量；`v0.5.1` 起 TOTP 已完整发布，仍建议管理员启用 TOTP 并使用 HTTPS/`CLOUDFILE_COOKIE_SECURE=true`；Passkey 未实现。
 

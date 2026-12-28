@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前生产支持发布：[`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18 + M19 + M20；未创建 `v0.5.0` tag）；`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前生产支持发布：[`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9)（F0 迁移与数据安全网，包含 M18 + M19 + M20；未创建 `v0.5.0` tag）；`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -184,9 +184,10 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 - **备份 PostgreSQL**：
   ```bash
   cd deploy/compose
-  docker compose -f compose.yaml --env-file .env exec -T postgres \
-    pg_dump -U "${POSTGRES_USER:-cloudfile}" -d "${POSTGRES_DB:-cloudfile}" -Fc > backups/cloudfile-$(date +%F).dump
+  ../../scripts/backup-prod.sh
+  # 生成云备份副本前请按组织策略加密/异地保存；backups/ 默认权限 0600
   ```
+  脚本生成 custom dump、SHA256 与迁移版本 manifest；恢复与 `--force` 行为见 [备份、恢复与恢复演练](backup-restore.md)。外部 PostgreSQL 使用服务商原生备份工具。
 - **对象存储**：复制 `rustfs-data` 卷或使用兼容 S3 快照/复制工具；数据库与对象存储备份尽量同一时间窗口；恢复后启动栈并检查 `/readyz`、任务队列与配额对账。
 - **WebDAV/SSE/大文件**：Caddy overlay 已关闭响应缓冲；外部 Nginx/代理需关闭 `proxy_buffering`/`proxy_request_buffering`、放大 body/timeout，并将 `/dav/` 反代到 `dav:8081`（使用内置 Web 镜像时已内建）。
 - **健康检查**：`docker compose ... ps` 应全部 healthy；`/healthz`、`/readyz` 正常；`/metrics` 公网 404。
@@ -203,16 +204,17 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
 
-## 8. v0.5.2 当前状态与部署边界
+## 8. v0.5.9 当前状态与部署边界
 
 状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **生产支持版本**：`v0.5.2`（M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心）。`v0.5.1` 与 `v0.4.0` 为历史版本；未创建 `v0.5.0` tag。
+- **生产支持版本**：`v0.5.9`（F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心）。`v0.5.2`、`v0.5.1` 与 `v0.4.0` 为历史版本；未创建 `v0.5.0` tag。
 - **Compose-only 扩展**：`compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并通过 profile 禁用本地对应服务）；不做 Helm/K8s。M19 批次 D 增加独立外部 PostgreSQL/RustFS 与组合 overlay 真实启动冒烟；`scripts/smoke-current-compose.sh` 在 CI 中使用当前源码镜像验证源码栈、开启边缘限速的源码栈以及外部 DB/S3/Redis overlay，不再只做模板解析。
 - **Redis/多实例（M18，v0.5.1 起发布）**：`CLOUDFILE_REDIS_URL` 未配置时单实例使用内存限流；`CLOUDFILE_MULTI_INSTANCE=true` 且未配置或无法连接 Redis 时 API 拒绝启动；运行时 Redis 不可用回退进程内限流，不阻断主服务并支持重连。M18 只做共享限流；Redis SSE Pub/Sub 移出范围，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`；Redis 不用于会话/权限/元数据缓存。支持外部 Redis（含 `rediss://`），URL 中的密码不得写入日志或错误。
 - **TOTP（M20，v0.5.1 起发布）**：`deploy/compose/compose.yaml` 仅向 API 服务注入 `CLOUDFILE_TOTP_ENABLED`、`CLOUDFILE_TOTP_ENCRYPTION_KEY`、`CLOUDFILE_TOTP_ISSUER` 与 `CLOUDFILE_TOTP_WINDOW`；`scripts/init-prod-env.sh` 生成 32 字节密钥。密钥缺失/格式错误/无法解密已有密文时 API 启动失败并提示临时禁用或修正密钥/重置用户；CLI smoke 与发布 Compose 冒烟包含有效 TOTP 密钥和 capabilities 校验。密钥需与数据库备份分开保管。
 - **Nginx 边缘限速（M19，v0.5.2 起发布，默认关闭）**：按分类使用 `CLOUDFILE_EDGE_{API,AUTH,DOWNLOAD,DAV}_RATE_LIMIT_ENABLED|PER_SECOND|BURST`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_CONN_LIMIT_ENABLED|PER_IP`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_BANDWIDTH_LIMIT_ENABLED`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_BANDWIDTH_KBPS`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_BANDWIDTH_AFTER_KB`，真实 IP 仅信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（逗号分隔 IPv4 地址/CIDR，默认空；Caddy overlay 默认只信任独立 Compose 子网 `172.30.0.0/24`，可用 `CLOUDFILE_NETWORK_SUBNET` 一并调整）。全部默认关闭；边缘生成 429 JSON + `Retry-After`，上游 API 429 原样透传；下载/分享与 DAV 响应使用有界内存缓冲且不落临时文件，SSE 关闭响应缓冲，上传请求缓冲保持关闭。
-- **组织与 OIDC RBAC（冻结）**：未实现，不纳入 v0.5.2 验收；不得在部署文档中要求配置 `CLOUDFILE_OIDC_ROLES_CLAIM`、`CLOUDFILE_OIDC_ROLE_MAPPINGS` 或 `/admin/oidc-mappings`。
+- **组织与 OIDC RBAC（冻结）**：未实现，不纳入 v0.5.9 发布声明；不得在部署文档中要求配置 `CLOUDFILE_OIDC_ROLES_CLAIM`、`CLOUDFILE_OIDC_ROLE_MAPPINGS` 或 `/admin/oidc-mappings`。
 - **发布后自动 Compose 冒烟**：`scripts/smoke-prod-compose.sh` 对发布镜像验证单实例 HTTP 与 HTTPS（Caddy 内部 CA）临时栈，覆盖 `/readyz`、系统信息、capabilities/TOTP、登录、Web 静态资源、安全头与 `/metrics` 404；`scripts/smoke-current-compose.sh` 额外验证当前源码栈、开启边缘限速的源码栈与外部 DB/S3/Redis overlay（含上传/下载、公开分享、WebDAV、SSE）。多实例发布冒烟暂不纳入。
 - **可观测性（M17 已取消）**：不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性；不再需要任何 OTel 环境变量配置。继续使用 `/readyz`、`/metrics`（内网）、请求 ID 与 JSON 日志。
-- **供应链**：`cargo deny` 与镜像扫描尚未进入 CI；SBOM/cosign 后置，作为已知后续项。
+- **F0 数据安全网（v0.5.9 起）**：升级前运行 `scripts/check-migrations.sh` 并备份；升级后运行 `cloudfile db check`；迁移规范/升级测试见 [数据库迁移与升级规范](database-migrations.md)，备份/恢复与演练见 [备份、恢复与恢复演练](backup-restore.md)，F0 验收清单见 [F0 验收](f0-acceptance.md)。
+- **供应链**：CI 已执行 `cargo deny check` 与当前源码 `cloudfile`/`cloudfile-web` 镜像 Trivy HIGH/CRITICAL 扫描（仅忽略未修复项），策略与豁免见 [供应链与镜像安全门禁](supply-chain.md)；SBOM/cosign 后置。

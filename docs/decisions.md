@@ -984,7 +984,7 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 - **V5-8 OIDC RBAC**：角色精确映射、claim 可配置、DB 存储、登录同步覆盖本地手工授予、自动平台管理员需显式配置并审计；**冻结，未进入当前实现排期**。
 - **V5-9 组织**：新增组织实体、多组织切换与组织管理员；**冻结，需单独身份模型评审**。
 - **V5-10 Passkey**：在 TOTP 完整验收并稳定后实施；**当前冻结**。
-- **V5-11 供应链**：`cargo deny` 与镜像扫描优先进入 CI，SBOM/cosign 后置；当前尚未进入 CI。
+- **V5-11 供应链**：`cargo deny` 与镜像扫描优先进入 CI，SBOM/cosign 后置；已在 F0/v0.5.9 完成：CI `Supply chain gates` 执行 `cargo deny check`，`Current-source Compose + overlays` 扫描当前源码 `cloudfile`/`cloudfile-web` 镜像，策略见 [供应链门禁](supply-chain.md)。
 - **V5-12 单项解冻与文档优先**：按里程碑单项解冻；M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 均已完成并通过验收并随 `v0.5.2` 发布（记录见 [PROGRESS.md](../PROGRESS.md)）；M21-M23 继续冻结。文档、API 契约、部署与实际代码必须先对齐；未验收的部分实现不得默认启用、不得进入发布说明。
 
 当前状态只在 [STATUS.md](STATUS.md) 维护；完整设计与验收见 [v0.5.0 规划](v0.5.0-planning.md)。

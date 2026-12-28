@@ -118,14 +118,14 @@ Rust fmt/clippy/全量测试、RustFS 兼容测试、OpenAPI/TS schema 漂移、
 ## 8. 测试与质量门禁
 
 - **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上构建 CLI 三平台产物与 GHCR 镜像（linux/amd64）并创建 GitHub Release。均在 Actions 执行，不在本机执行。
-- **GitHub Actions CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 pull request、push 到 `main` 和手动触发时执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）、`OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build/Compose 配置检查）、`Edge limits config + container regression`（Nginx 配置矩阵与真实容器边缘行为）与 `Current-source Compose + overlays`（当前源码栈、边缘开启栈与外部 DB/S3/Redis overlay 真实启动）。当前状态与验证结论统一见 [STATUS.md](../STATUS.md)，本页不记录“最近一次提交”。
+- **GitHub Actions CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 pull request、push 到 `main` 和手动触发时执行：`Rust workspace + integration`（迁移校验/升级安全测试、fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）、`OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build/Compose 配置检查）、`Edge limits config + container regression`（Nginx 配置矩阵与真实容器边缘行为）、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（当前源码镜像 Trivy 扫描、当前源码栈/边缘开启栈/外部 DB/S3/Redis overlay 真实启动、`cloudfile db check` 与备份恢复演练）。当前状态与验证结论统一见 [STATUS.md](../STATUS.md)，本页不记录“最近一次提交”。
 - **提交前验证以 PR 为准**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build 全部由 PR 的 GitHub Actions 执行；本地只做 Markdown 链接、`git diff --check`、Compose `config -q` 等轻量检查。
 - **阶段合并前**：完整测试、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）也必须在 Actions 通过；失败时在同一个 PR 修复，不夹带范围外改动。
 - 主机只有 2 核 2 GiB + 2 GiB Swap：不要在本机等待或后台运行 Cargo/pnpm 任务；资源保护规则见 [低内存开发环境与 Actions 构建流程](../development-environment.md)。
 
 ## 9. 扩展方向指引
 
-> 当前路线：`v0.5.2` 是生产支持基线，包含 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP（记录见 [PROGRESS.md](../../PROGRESS.md)）；M17 可观测性 A 已取消，M21-M23 继续冻结且不在发布声明中；下一阶段需确认后再单项解冻。未创建 `v0.5.0` tag。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
+> 当前路线：`v0.5.9` 是生产支持基线，包含 F0 迁移与数据安全网（记录见 [PROGRESS.md](../../PROGRESS.md) 与 [F0 验收](../f0-acceptance.md)）以及 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP；下一阶段为 `v0.6.0` 统一节点模型（尚未开始）；M17 可观测性 A 已取消，M21-M23 继续冻结且不在发布声明中。未创建 `v0.5.0` tag。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
 
 
 - 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。

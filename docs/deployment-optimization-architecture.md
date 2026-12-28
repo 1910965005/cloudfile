@@ -32,7 +32,7 @@ cloudfile 采用 API-first 的模块化单体 + 独立后台 Worker 架构，当
 3. **协作与生命周期能力缺失**：删除为立即释放配额并清理，尚未支持回收站/延迟清理、文件版本、复制、公开分享链接与完整共享 UI。
 4. **高级内容能力缺失**：预览仅支持静态图片；无视频首帧、PDF 首页、Office 预览、内容扫描/去重、未知大小流式上传。
 5. **客户端生态缺失**：没有 Rust CLI、发布策略、Tauri 桌面端；`upload-core` 仍位于 `web/src/upload-core`，续传元数据使用 `localStorage`。
-6. **运维与工程门禁现状**：M17 复杂观测性（OTel/Grafana/告警模板）已取消；保留轻量 `/metrics`、请求 ID 与日志。多实例共享限流仍为未验收部分实现；`cargo nextest`/`cargo deny`、镜像扫描与 Playwright E2E 尚未纳入 CI。
+6. **运维与工程门禁现状**：M17 复杂观测性（OTel/Grafana/告警模板）已取消；保留轻量 `/metrics`、请求 ID 与日志。多实例共享限流/边缘限速已完成，`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI；`cargo nextest`、SBOM/cosign 与 Playwright E2E 仍待后续（见 [STATUS.md](STATUS.md)）。
 7. **验证注意项**：本机资源受限，Rust 全量构建耗时较长；C/B 后已运行定向测试与全 workspace clippy，下一大阶段开始前应补一次完整 `cargo test --workspace --all-targets` 基线。
 
 ### 1.3 设计原则与约束
@@ -317,7 +317,7 @@ server {
 - CI 在现有 backend + contract-and-web 基础上增加：
   - 生产 Web 镜像构建与 SPA fallback 冒烟；
   - Playwright E2E 任务（可先手动触发/独立 job，避免拉长每次 PR 时间）；
-  - 后续补 `cargo nextest`、`cargo deny` 配置；Dependabot/依赖审计按仓库策略接入。
+  - 后续补 `cargo nextest`、SBOM/cosign；`cargo deny` 与镜像扫描已在 F0/v0.5.9 接入。
 - `web/package.json` 增加契约与前端质量脚本（如 `validate:api` 生成类型漂移检查），与 CI 对齐。
 
 ### 4.6 验收

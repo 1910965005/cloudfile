@@ -1,6 +1,18 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.5.2`（包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.5.9`（F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中；`v0.6.0` 统一节点模型尚未开始。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.14 v0.5.9 发布：F0 迁移与数据安全网（2026-12-29）
+
+- **版本策略**：F0 批次版本规划为 `v0.5.4`–`v0.5.10`，最终统一发布 `v0.5.9`；`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag。F0 不新增业务功能、数据库迁移（仍为 `0001`–`0017`）或 Web/API 行为变更。
+- **F0-A 迁移安全网**：新增 [数据库迁移与升级规范](../database-migrations.md)、`scripts/check-migrations.sh`、`scripts/released-migrations.sha256`；`crates/cloudfile/tests/migration_safety.rs` 覆盖 v0.5.2 种子升级、数据保留、新旧 schema 一致、迁移幂等与并发迁移锁；CI Rust job 执行迁移文件校验。
+- **F0-B 数据不变量**：新增只读 `cloudfile db check [--json]`（`crates/cloudfile/src/integrity.rs`），覆盖 16 项孤儿引用、版本/blob、配额漂移、过期上传、任务 lease、同步 seq、分享固定版本、Webhook 状态与过期 MFA challenge 检查；error 退出非 0、warning 不阻断；[数据不变量文档](../data-invariants.md) 与异常注入测试；源码栈/备份恢复演练末尾执行 `db check --json`。
+- **F0-C 备份恢复**：新增 `scripts/backup-prod.sh`（生产 Compose PostgreSQL custom dump + SHA256 + 迁移/cloudfile 版本 manifest，0600）、`scripts/restore-prod.sh`（校验 checksum、默认拒绝覆盖非空库、`--force` 覆盖）与 `scripts/test-backup-restore.sh`；CI 真实执行建数据→备份→删除 PostgreSQL 卷→恢复→重启 API→验证登录/Token/文件内容/公开分享→`db check`；对象存储、TOTP 密钥与外部 DB/S3 边界见 [备份恢复文档](../backup-restore.md)。
+- **F0-D 供应链与镜像门禁**：新增 `deny.toml` 与 CI `Supply chain gates`（`cargo deny check`，当前仅按注释临时豁免 `RUSTSEC-2026-0543` chrono）；CI `Current-source Compose + overlays` 构建当前源码 `cloudfile`/`cloudfile-web` 镜像并执行 Trivy HIGH/CRITICAL（仅忽略未修复项）扫描，失败阻断并上传 `trivy-image-reports` artifact；Web runtime 升级到 `nginx:1.30.9-alpine` 并在构建时应用 Alpine 安全更新，边缘回归镜像同步；策略见 [供应链门禁](../supply-chain.md)。
+- **F0-D3 文档与验收**：统一版本 `0.5.9`（crates/Cargo.lock/Web/OpenAPI/`.env.example`），新增 [F0 验收](../f0-acceptance.md)，同步 STATUS/部署/运维/安全/Wiki/项目规划文档并移除“供应链门禁未进入 CI”的过期描述。
+- **验证**：PR #24–#29；`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates` 与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、`db check` 与备份恢复演练）全量通过；Release workflow 发布验证在创建 `v0.5.9` tag 后回填。
+- **已知不包含**：`v0.6.0` 统一节点模型；M21 组织/多组织、M22 OIDC RBAC、M23 Passkey；SBOM/cosign、Dependency Review、外部 DAST、ClamAV 内容扫描与端到端加密；镜像扫描仅覆盖 CI 构建的当前源码镜像。
+- **升级注意**：从 `v0.5.2` 升级无新增迁移；升级前可执行 `bash scripts/check-migrations.sh` 并按 [备份恢复](../backup-restore.md) 备份，升级后执行 `cloudfile db check`；对象存储与 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 需独立备份。
 
 ## 0.13 v0.5.2 发布：M19 边缘限速与 Compose 启动基线（2026-12-28）
 
@@ -283,7 +295,7 @@
 3. 搜索全文/标签/收藏（`pg_trgm` 名称索引已在 v0.4.0 交付）；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收
 4. Web TanStack Virtual、IndexedDB 续传持久化、管理员任务重放/审计检索 UI（批量选择/操作已在 v0.4.0 交付）
 5. OpenAPI SDK、Tauri 2 桌面端（PWA 已在 v0.4.0 交付；Rust CLI 首期已实现，直传/自动化集成测试待补）
-6. `cargo nextest`/`cargo deny`、镜像扫描；v0.5 冻结项与未验收实现见 [STATUS.md](../STATUS.md)。M17 可观测性 A（OTel/Grafana/告警模板）已取消；Playwright E2E 暂缓
+6. `cargo nextest`、SBOM/cosign、运行时扫描与自动化告警；`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI。v0.5 冻结项与未验收实现见 [STATUS.md](../STATUS.md)。M17 可观测性 A（OTel/Grafana/告警模板）已取消；Playwright E2E 暂缓
 
 详细任务拆分见 [项目详细规划](../project-planning.md)。
 
