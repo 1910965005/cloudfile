@@ -2,7 +2,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.5.2`（M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，M18/M19/M20 记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.5.9`（F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，F0 验收见 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 
@@ -12,7 +12,7 @@
 - [ ] 任务：`cloudfile_tasks{status="dead"}` 为 0 或已知已处置；预览失败无异常增长。
 - [ ] 上传：活跃/过期上传会话无异常堆积；配额漂移告警无新增。
 - [ ] 磁盘：数据库/对象存储/日志卷容量与 inode 充足。
-- [ ] 备份：PostgreSQL 备份任务成功；对象存储副本/快照成功（按策略）。
+- [ ] 备份：`scripts/backup-prod.sh` 生成带 SHA256/manifest 的 PostgreSQL 备份成功；对象存储副本/快照成功（按策略）；`cloudfile db check` 无 error（warning 关注）。
 
 ### 每周/每月
 - [ ] 检查审计日志异常（配额调整、应急模式、分享链接、永久删除）。
@@ -178,13 +178,14 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 
 ## 9. 备份与恢复演练
 
-1. **备份**：见 [部署指南](Deployment-Guide.md#8-备份与恢复)；PostgreSQL 每日 `pg_dump -Fc`，对象存储卷/桶按策略复制；备份文件加密并异机保存。
-2. **恢复演练（建议每季度）**：
-   - 在隔离环境恢复 PostgreSQL 与对象存储快照；
-   - 启动 API/Worker/Preview Worker，检查 `/readyz`、迁移状态、`/metrics`、死信；
+1. **备份**：使用 `scripts/backup-prod.sh` 生成 `pg_dump --format=custom`、SHA256 与迁移版本/cloudfile 版本 manifest（默认权限 0600）；对象存储卷/桶按策略复制，`CLOUDFILE_TOTP_ENCRYPTION_KEY` 与数据库凭据独立备份；备份文件加密并异机保存。完整边界见 [备份、恢复与恢复演练](../backup-restore.md)。
+2. **恢复**：使用 `scripts/restore-prod.sh <dump> [--force]`；脚本先校验 checksum，默认拒绝覆盖非空库；恢复后重启 API 执行迁移，运行 `cloudfile db check` 并抽样验证登录/文件/分享。
+3. **恢复演练（建议每季度）**：
+   - 在隔离环境恢复 PostgreSQL 与对象存储快照（CI 演练脚本为 `scripts/test-backup-restore.sh`，覆盖备份→清空 PG 卷→恢复→API 验证）；
+   - 启动 API/Worker/Preview Worker，检查 `/readyz`、迁移状态、`/metrics`、死信与 `cloudfile db check`；
    - 抽样验证登录、目录列表、下载、预览；执行配额对账；
    - 记录 RPO/RTO 与问题。
-3. 注意：数据库与对象存储恢复时间点不一致时，可能出现元数据指向缺失对象或孤儿对象；用预览 cleanup/配额对账/对象清理流程修复并记录。
+4. 注意：数据库与对象存储恢复时间点不一致时，可能出现元数据指向缺失对象或孤儿对象；用预览 cleanup/配额对账/对象清理流程修复并记录。
 
 ## 10. 常见故障速查
 

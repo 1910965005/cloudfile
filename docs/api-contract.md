@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范；`v0.5.2` 已对齐；M18/M19/M20 增量见第 12 节 |
+| 文档状态 | 当前有效接口契约规范；`v0.5.9` 已对齐（F0 无新增业务 API，新增运维命令 `cloudfile db check`）；M18/M19/M20 增量见第 12 节 |
 | 日期 | 2026-12-28 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
@@ -196,9 +196,9 @@
 - CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
 - 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。
 
-## 12. v0.5.x API 增量（M18、M19、M20 已随 v0.5.2 发布）
+## 12. v0.5.x API 增量（M18、M19、M20 已随 v0.5.2 发布；F0 随 v0.5.9 发布，无业务 API 变更）
 
-状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。M18 Redis 共享限流与 M20 TOTP（含登录联合响应、`/mfa`、`/settings/security`、`/admin/security` 与部署接线）已通过验收并随 `v0.5.1` 发布；M19 Nginx 边缘限速与部署冒烟已通过验收并随 `v0.5.2` 发布。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md) 与 [F0 验收](f0-acceptance.md)。M18 Redis 共享限流与 M20 TOTP（含登录联合响应、`/mfa`、`/settings/security`、`/admin/security` 与部署接线）已通过验收并随 `v0.5.1` 发布；M19 Nginx 边缘限速与部署冒烟已通过验收并随 `v0.5.2` 发布；F0 数据安全网随 `v0.5.9` 发布，不新增业务 API，仅新增本地运维命令 `cloudfile db check [--json]`（运维文档见 [数据不变量](data-invariants.md)）。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
 
 ### 12.1 系统能力与指标
 

@@ -38,7 +38,9 @@
 | [数据库迁移与升级规范](database-migrations.md) | 当前有效（F0） | 已发布迁移不可变、append-only、expand/contract、v0.5.2 升级测试、并发迁移与 CI 校验 |
 | [数据库数据不变量与 db check](data-invariants.md) | 当前有效（F0） | 只读完整性检查、错误/警告分级、异常注入测试与修复边界 |
 | [备份、恢复与恢复演练](backup-restore.md) | 当前有效（F0） | PostgreSQL 备份/恢复脚本、校验与 manifest、对象存储/TOTP 密钥边界、CI 恢复演练 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.5.2` 生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
+| [供应链与镜像安全门禁](supply-chain.md) | 当前有效（F0） | `cargo deny` 依赖策略、当前源码镜像 Trivy 阈值、报告 artifact 与豁免复核规则 |
+| [F0 迁移与数据安全网验收](f0-acceptance.md) | 当前有效（F0，v0.5.9） | F0-A–F0-D 验收矩阵、最终清单、边界与 v0.6 进入条件 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.5.9`（F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
@@ -56,8 +58,8 @@
 
 ## 4. 测试与验证状态
 
-- GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression` 与 `Current-source Compose + overlays`。
-- `v0.5.2` 已发布并验证当前源码栈、边缘回归与 Release 流程；`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试）、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、`db check` 与备份恢复演练）。
+- 当前生产基线为 `v0.5.9`（F0 数据安全网，包含 M18/M19/M20）；`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - 当前环境未接入自动化 Playwright E2E（按决定暂缓）；现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担。已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求

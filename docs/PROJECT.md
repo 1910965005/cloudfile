@@ -2,15 +2,15 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前生产支持版本**：`v0.5.2`（包含 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.5.1`、`v0.4.0` 为历史版本）
-- **当前代码基线**：`main`（v0.5.2 已发布；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：v0.5.2 已发布（M18/M19/M20 完成）；M21-M23 继续冻结；M17 可观测性 A 已取消
+- **当前生产支持版本**：`v0.5.9`（F0 迁移与数据安全网，包含 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本）
+- **当前代码基线**：`main`（v0.5.9 F0 数据安全网完成；下一阶段 v0.6.0 统一节点模型未开始；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：v0.5.9 已发布（F0 + M18/M19/M20 完成）；v0.6.0 统一节点模型未开始；M21-M23 继续冻结；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
 ## 当前已实现能力（v0.4.0 基线 + v0.5.x 增量）
 
-> v0.5.1 新增：M18 Redis 共享限流（多实例/回退/重连/能力字段）与 M20 TOTP 2FA（后端安全内核、`/mfa`、`/settings/security` 本地二维码/128-bit 恢复码、`/admin/security` 管理员重置、生产 Compose 接线）。v0.5.2 新增：M19 Nginx 分类边缘限速、显式受信代理、边缘/API 429 契约、当前源码栈与外部 DB/S3/Redis overlay 真实启动冒烟。
+> v0.5.1 新增：M18 Redis 共享限流（多实例/回退/重连/能力字段）与 M20 TOTP 2FA（后端安全内核、`/mfa`、`/settings/security` 本地二维码/128-bit 恢复码、`/admin/security` 管理员重置、生产 Compose 接线）。v0.5.2 新增：M19 Nginx 分类边缘限速、显式受信代理、边缘/API 429 契约、当前源码栈与外部 DB/S3/Redis overlay 真实启动冒烟。v0.5.9 新增（F0）：迁移不可变校验与旧库升级/一致性/并发测试、只读 `cloudfile db check`、生产备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像扫描门禁。
 
 | 领域 | 已实现能力 |
 | --- | --- |
@@ -22,8 +22,8 @@
 | 发现与集成 | 文件请求 `/r/{token}`（公开单文件受限提交）、搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity`、Webhook（HMAC-SHA256、重试/死信、`scan` 队列） |
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、M18 Redis 共享限流、M19 Nginx 边缘限速（默认关闭、显式受信代理、统一 429/透传）、M20 TOTP 安全中心、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像、当前源码/外部 overlay 冒烟 |
-| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web Vitest 与生产构建、Nginx 边缘配置/容器回归、当前源码栈与外部 overlay 真实启动、生产 Compose 组模板校验；供应链 `cargo deny`/镜像扫描仍待后续（见 [STATUS.md](STATUS.md)） |
-| 发布与部署 | 当前生产发布 [`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18/M19/M20）；历史 [`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18/M20）与 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、迁移校验与升级安全测试、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web Vitest 与生产构建、Nginx 边缘配置/容器回归、当前源码栈与外部 overlay 真实启动、生产 Compose 组模板校验、`cargo deny`、当前源码镜像 Trivy 扫描、`db check` 与备份恢复演练（见 [F0 验收](f0-acceptance.md)） |
+| 发布与部署 | 当前生产发布 [`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9)（F0 + M18/M19/M20）；历史 [`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18/M19/M20）、[`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18/M20）与 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
@@ -113,8 +113,9 @@ gh pr checks --watch
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
 - **v0.5.2 已发布范围**：M18 Redis 共享限流、M19 Nginx 边缘限速与 Compose 启动基线、M20 TOTP 安全中心均已完成验收并发布（记录见 [PROGRESS.md](../PROGRESS.md)）；Redis SSE Pub/Sub 仍移出，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。
-- **冻结/不纳入 v0.5.2**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
+- **v0.5.9 已发布范围（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `db check`、备份恢复脚本与 CI 演练、`cargo deny` 与当前源码镜像扫描门禁；详见 [F0 验收](f0-acceptance.md)。无新增数据库迁移。
+- **冻结/不纳入 v0.5.9**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始，保持冻结，不在发布声明中；`v0.6.0` 统一节点模型尚未开始。详见 [STATUS.md](STATUS.md)。
 - **已取消**：M17 可观测性 A（OTel、Grafana、Prometheus 告警模板及其他复杂观测性）；仅保留既有轻量 `/metrics`、请求 ID 与结构化日志。
-- **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`/`cargo deny`、镜像扫描与自动化告警未进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
+- **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`、SBOM/cosign 与自动化告警未进入 CI；`cargo deny` 与当前源码镜像扫描已在 v0.5.9 进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
 
 后续大进程将在文档整理与全量测试完成后另行讨论。

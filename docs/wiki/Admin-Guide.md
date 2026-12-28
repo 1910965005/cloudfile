@@ -2,7 +2,7 @@
 
 本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
 
-> 当前生产基线为 `v0.5.2`。M20 TOTP（含 `/admin/security` 重置入口）、M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线均已发布；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)。
+> 当前生产基线为 `v0.5.9`。F0 数据安全网（迁移校验/升级测试、`cloudfile db check`、备份恢复脚本与 CI 演练、供应链/镜像扫描门禁）以及 M20 TOTP（含 `/admin/security` 重置入口）、M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线均已发布；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md) 与 [F0 验收](../f0-acceptance.md)。
 
 ## 1. 访问条件与入口
 
@@ -141,6 +141,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - [ ] 回收站保留期（`CLOUDFILE_TRASH_RETENTION_DAYS`）符合数据保留政策
 - [ ] 应急模式使用有记录、时长最小化、事后解除并复核审计
 - [ ] 定期检查 `/metrics` 告警与备份恢复演练结果
+- [ ] 升级前运行 `scripts/check-migrations.sh` 并备份，升级后运行 `cloudfile db check`；确认备份包含可恢复校验（SHA256/manifest），对象存储与 TOTP 密钥独立备份
 
 
 ### WebDAV、Webhook、共享安全与异步任务管理（首期）

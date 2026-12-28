@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 日期 | 2026-12-28 |
-| 适用范围 | 生产支持基线 `v0.5.2`（M18/M19/M20）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份与排障；M21-M23 仍冻结 |
+| 日期 | 2026-12-29 |
+| 适用范围 | 生产支持基线 `v0.5.9`（含 `v0.5.2` 的 M18/M19/M20 与 F0 数据安全网）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份恢复、完整性检查与供应链门禁；M21-M23 仍冻结 |
 | 相关文档 | [当前状态](STATUS.md)、[架构设计](architecture.md)、[v0.5 规划](v0.5.0-planning.md)、[同步协议](sync-protocol.md) |
 
 > **范围**：M17 可观测性 A 已取消，不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性。本页只描述保留的轻量 `/metrics`、请求 ID、结构化日志与现行运维边界。
@@ -97,7 +97,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 5. 备份、恢复与日常运维
 
-- **PostgreSQL**：使用 `pg_dump --format=custom` 定期逻辑备份，保留 `preview_pack`/`preview_asset` 索引表与任务表；恢复前停止 API/Worker 写入，恢复后运行 `cloudfile migrate`。
+- **PostgreSQL**：优先使用 `scripts/backup-prod.sh` 生成带 SHA256 与迁移版本 manifest 的 `pg_dump --format=custom` 备份；恢复前停止 API/Worker 写入，使用 `scripts/restore-prod.sh` 并在恢复后启动 API 执行迁移、运行 `cloudfile db check`（见 5.2）。
 - **对象存储**：定期复制 bucket 全量对象；由于对象 key 不可变且索引在 PostgreSQL，数据库与对象存储备份应尽量取同一时间窗口；恢复后可用 Worker 对账/重新生成缺失预览。
 - **Worker**：生命周期 Worker 负责过期上传清理、配额对账、同步日志维护；预览 Worker 负责预览生成/清理/pack 封口。两者均幂等且可水平扩展（任务租约 `FOR UPDATE SKIP LOCKED`）。
 - **故障排查顺序**：
@@ -119,7 +119,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - `cloudfile db check` 执行只读数据不变量检查；`--json` 输出机器可读报告。存在 error finding 时退出非 0，warning 不阻断。
 - 覆盖活跃分享/节点授权/DAV 锁孤儿引用、文件当前版本与 blob、配额漂移、过期上传、任务 lease、同步 seq、固定版本分享、Webhook 投递状态与过期 MFA challenge。
 - 检查项和修复边界见 [数据库数据不变量与 db check](data-invariants.md)；修复应通过 Worker/领域逻辑并写审计，不直接手工改行。
-- 迁移规范与 v0.5.2 升级测试见 [数据库迁移与升级规范](database-migrations.md)。
+- 迁移规范与 `v0.5.2` 基线旧库升级测试见 [数据库迁移与升级规范](database-migrations.md)。
 
 ## 5.2 备份、恢复与演练（F0）
 
@@ -136,6 +136,12 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - 调整阈值或配置后需重启 web 容器并检查 `nginx -t`/容器启动日志；排查时先确认生成配置 `/etc/nginx/edge/{http,api,auth,download,dav,bandwidth-*}.inc` 与受信代理列表。
 - 回归：`docker/prod/test-edge-config.sh`、`docker/prod/test-edge-runtime.sh` 与 `scripts/smoke-current-compose.sh source-edge` 均由 CI 执行。
 
+## 5.5 供应链与镜像门禁（F0-D）
+
+- CI `Supply chain gates` 执行 `cargo deny check`；策略在 `deny.toml`，当前 advisory 豁免与依赖升级复核要求见 [供应链与镜像安全门禁](supply-chain.md)。
+- CI `Current-source Compose + overlays` 构建当前源码 `cloudfile` 与 `cloudfile-web` 镜像后执行 Trivy `HIGH,CRITICAL` 扫描（仅忽略未修复项），失败阻断并上传 `trivy-image-reports` artifact。
+- 修复漏洞优先升级固定基础镜像/系统包，不通过放宽阈值绕过；SBOM/cosign 后置。
+
 ## 5.4 TOTP 运维要点（M20，随 v0.5.1 发布）
 
 - `CLOUDFILE_TOTP_ENABLED=false` 可临时停用二次验证并保留用户原有配置，用于密钥事故应急；恢复后原配置继续生效。
@@ -145,7 +151,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 6. 已知边界
 
-- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭。Redis 只用于限流，不承载 SSE 或缓存。
+- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭；`v0.5.9` 起 F0 迁移/不变量/备份恢复/供应链门禁生效。Redis 只用于限流，不承载 SSE 或缓存。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。

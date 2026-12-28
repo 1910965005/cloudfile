@@ -3,14 +3,14 @@
 | 项目 | 内容 |
 | --- | --- |
 | 状态 | 当前有效（F0 迁移安全网） |
-| 当前已发布基线 | `v0.5.2` / `0001`–`0017` |
+| 当前已发布基线 | `v0.5.9` / `0001`–`0017`（F0 未新增迁移） |
 | 迁移目录 | `crates/cloudfile/migrations/` |
 | 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
 | 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
 
 ## 1. 基本原则
 
-1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布；修改或删除会导致已有数据库的 SQLx checksum 校验失败。
+1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9` 保持；修改或删除会导致已有数据库的 SQLx checksum 校验失败。F0/v0.5.9 未新增迁移。
 2. **只追加新迁移**：所有变更写入下一个连续编号的 `NNNN_description.sql`，不重排、不复用编号。
 3. **破坏性变更使用 expand / contract**：
    - 先新增兼容结构（表/列/索引/双写）；
