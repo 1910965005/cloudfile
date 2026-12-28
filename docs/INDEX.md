@@ -12,7 +12,7 @@
 | 管理员 | [管理员手册](wiki/Admin-Guide.md) → [运维 Runbook](wiki/Operations-Runbook.md) → [生产部署指南](deployment.md) |
 | 运维/部署 | [部署指南](deployment.md) → [Wiki 部署指南](wiki/Deployment-Guide.md) → [运维手册](operations.md) → [安全测试与基线](wiki/Security-Testing.md) → [故障排查 FAQ](wiki/Troubleshooting-FAQ.md) |
 | 集成开发者 | [API 契约与接口规范](api-contract.md) → [API 指南](wiki/API-Guide.md) → [OpenAPI 契约](../openapi/openapi.json) → [cloudfile-cli 架构](cli-architecture.md) → [CLI 指南](wiki/CLI-Guide.md) |
-| 开发者 | [当前状态](STATUS.md) → [设计与工程标准](design-standards.md) → [架构设计 v0.9.1](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
+| 开发者 | [当前状态](STATUS.md) → [低内存开发环境](development-environment.md) → [设计与工程标准](design-standards.md) → [架构设计 v0.9.1](architecture.md) → [架构总览](wiki/Architecture-Overview.md) → [决策记录 v0.9](decisions.md) → [开发指南](wiki/Development-Guide.md) → [API 指南](wiki/API-Guide.md) |
 | 架构/评审 | [设计与工程标准](design-standards.md) → [架构设计 v0.9](architecture.md) → [决策记录 v0.9](decisions.md) → 专项架构设计文档 |
 | 项目/预算 | [项目详细规划](project-planning.md) → [当前状态与任务规划 v0.9](roadmap.md) → [成本与价格文档](pricing-and-cost.md) |
 
@@ -34,6 +34,7 @@
 | [Web 界面需求与开发指南](web-ui-guide.md) | 当前有效 | 路由、应用壳、文件页、管理后台、主题、v0.9 交互收敛与新界面要求 |
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
+| [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
 | [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、`main` 未验收部分实现、v0.5 冻结状态、M17 取消与各里程碑缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | 开发冻结 / 文档基线 | Redis 共享限流、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；组织/OIDC RBAC/Passkey 冻结 |
 

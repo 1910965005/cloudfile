@@ -2,9 +2,9 @@
 
 ## 1. 环境与原则
 
-- 所有开发/构建/测试在 Docker/Compose 容器内执行；不要求宿主机安装 Rust/Node/PostgreSQL/RustFS。
+- **所有编译、测试、类型检查、镜像构建都在 GitHub Actions 执行**；本地宿主机只保留 Git、`gh`、Docker 和编辑器，不安装 Rust/Node/pnpm/PostgreSQL 客户端。
+- 本地最多按需启动不编译的依赖容器（PostgreSQL、RustFS、Dex）；使用 [低内存开发环境与 Actions 构建流程](../development-environment.md) 与 `compose.lowmem.yaml`。禁止在本地执行 `make api`、`make tools`、`cargo build/test`、`pnpm build/test`、`docker compose build`。
 - 设计与实现遵循 [设计与工程标准](../design-standards.md) 与专项架构设计（共享/WebDAV、文件版本、异步复制清理）；新功能先更新设计/决策/契约再实现。
-- 当前机器资源有限（约 2 核），避免并行运行多个 Cargo 编译/测试任务；大改动用定向测试预热，阶段末跑全量测试。
 - 代码保持模块化单体结构；API 优先，先改 Rust 领域/DTO/OpenAPI，再生成前端类型。
 
 ## 2. 仓库结构
@@ -48,45 +48,33 @@ docker/dex/              开发 Dex 配置
 docs/、docs/wiki/        设计与操作文档
 ```
 
-## 3. 常用容器命令
+## 3. 本地依赖与 Actions 命令
+
+> 2 核 2 GiB 主机禁止本地编译。完整规则见 [低内存开发环境与 Actions 构建流程](../development-environment.md)；以下命令只用于不编译的依赖和 CI 验证。
 
 ```bash
-# 依赖与开发栈
-make up
-make api          # app profile: api, worker, preview-worker, web-dev
-make down
-make clean        # 删除数据卷（慎用）
+# 只检查低内存依赖配置，不启动容器
+docker compose -f compose.yaml -f compose.lowmem.yaml config -q
 
-# Rust
-sudo docker compose exec -T api cargo fmt --all -- --check
-sudo docker compose exec -T -e CARGO_NET_OFFLINE=true api cargo test -p cloudfile-cli
-sudo docker compose exec -T api cargo build -p cloudfile-cli --release
-# 注：cloudfile-cli 的 tests/cli_api.rs 通过 #[sqlx::test] 使用 PostgreSQL 与 S3 环境；
-# 低资源环境运行 CLI 集成测试时需覆盖公开 endpoint（与全量测试相同）：
-sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api cargo test -p cloudfile-cli
-sudo docker compose exec -T api cargo clippy --workspace --all-targets -- -D warnings
-# 在 api 容器内跑全量测试时覆盖公开 endpoint，避免预签名下载测试访问容器 loopback：
-sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api \
-  cargo test --workspace --all-targets
-# 或使用 tools 服务（默认 endpoint 为 http://rustfs:9000）：
-make rust-test
-# 定向测试示例
-sudo docker compose exec -T api cargo test -p cloudfile --test trash
-sudo docker compose exec -T api cargo test -p cloudfile-preview --test preview_worker
-sudo docker compose exec -T api cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture
+# 按需启动依赖（PostgreSQL、RustFS、Dex），带内存上限
+docker compose -f compose.yaml -f compose.lowmem.yaml up -d postgres rustfs dex
+docker stats --no-stream
+docker compose -f compose.yaml -f compose.lowmem.yaml down
 
-# Web（web-dev 容器；镜像拉取受限时用 exec）
-sudo docker compose exec -T web-dev sh -c 'pnpm typecheck && pnpm test && pnpm build'
-sudo docker compose exec -T web-dev sh -c 'pnpm generate:api'
+# 查看 PR 的 Actions 质量门禁
+gh pr checks --watch
+gh run view <run-id> --log-failed
 
-# OpenAPI 契约
-sudo docker compose exec -T api cargo run -q -p cloudfile -- openapi --output openapi/openapi.json
-sudo docker compose exec -T web-dev sh -c 'pnpm generate:api'
-git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
+# 按需构建开发镜像（手动触发，不自动随每次 push 构建）
+gh workflow run build-dev-images.yml --ref <branch>
+gh run watch
 
-# 生产 Compose 配置检查
-(cd deploy/compose && sudo docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q)
+# 仅配置检查；不要在本机执行 compose build 或启动源码编译服务
+docker compose -f compose.yaml -f compose.lowmem.yaml config -q
+(cd deploy/compose && docker compose -f compose.yaml -f compose.http.yaml --env-file .env.example config -q)
 ```
+
+Rust fmt/clippy/全量测试、RustFS 兼容测试、OpenAPI/TS schema 漂移、Web 测试与生产构建全部由 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) 在 GitHub Actions 执行。开发镜像和 CLI artifacts 也在 Actions 构建后获取；不要在本机运行 `cargo`、`pnpm` 或 `make rust-*`/`web-*`。
 
 ## 4. 数据库与迁移
 
@@ -95,8 +83,8 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
 - 新增/修改表结构：
   1. 新建下一个序号迁移文件；
   2. 更新领域模块 SQL 与测试；
-  3. 运行 `cargo test -p cloudfile --test <相关测试>`；
-  4. 确认 dev 栈重启 API 时迁移成功；
+  3. 推送分支并通过 PR 让 GitHub Actions 运行 SQLx 集成测试；不在本地编译测试；
+  4. 在 Actions 构建的镜像/测试容器中确认迁移成功；
   5. 生产遵循 expand/contract，不修改已提交的历史迁移。
 - 当前迁移：0001 任务队列、0002 身份/空间/元数据/授权/审计、0003 OIDC、0004 上传/配额、0005 预览、0006 同步、0007 回收站、0008 分享链接、0009 文件版本、0010 WebDAV 锁、0011 异步复制/回收站批量、0012 文件请求/搜索/活动/Webhook、0013 分享安全与授权管理（M11）、0014 设备授权、0015 搜索 trigram、0016 TOTP（未验收 v0.5 M20）。
 - SQLx 0.9 要求 `query_as` 使用静态 SQL 字符串（动态 SQL 会编译报错）；避免用 `format!` 拼接查询。
@@ -107,7 +95,7 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
 2. 在 `http/` 增加 DTO 与 `#[utoipa::path]` handler，并在 `http/mod.rs` 注册路由、`openapi.rs` 注册 path/schema；错误类型实现 `From<XError> for ApiError` 映射稳定错误码/状态。
 3. 为 AppState/Worker 增加必要依赖或配置（环境变量写入 `.env.example`）。
 4. 增加 SQLx/单元测试（成功、权限拒绝、冲突、清理/幂等、审计）。
-5. 生成 OpenAPI + Web schema；运行 clippy/fmt/定向测试/契约检查。
+5. 生成 OpenAPI + Web schema；通过 PR 让 Actions 运行 clippy/fmt/定向测试/契约检查，不在本地编译。
 
 ## 6. 新增/修改 Web 功能的流程
 
@@ -118,7 +106,7 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
    - 使用 Radix Dialog/Dropdown、语义 CSS Token；不硬编码颜色/圆角（新增 Token 放 `theme/tokens.css`）；
    - 新页面/路由在 `app/router.tsx` 注册并考虑登录/管理员守卫。
 3. 添加/更新 `web/src/App.test.tsx` 的 fetch mock 与 Vitest 用例（成功/失败/权限/弹窗确认/Toast）。
-4. 运行 `pnpm typecheck && pnpm test && pnpm build`；如改了 OpenAPI 先 `pnpm generate:api`。
+4. 通过 PR 让 Actions 运行 `pnpm typecheck && pnpm test && pnpm build`；如改了 OpenAPI，由 Actions 执行 `pnpm generate:api` 并检查 schema 漂移。
 
 ## 7. 同步/任务/预览约定
 
@@ -129,11 +117,11 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
 
 ## 8. 测试与质量门禁
 
-- **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上构建 CLI 三平台产物与 GHCR 镜像（linux/amd64）并创建 GitHub Release。
-- **GitHub Actions CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）。当前状态与验证结论统一见 [STATUS.md](../STATUS.md)，本页不记录“最近一次提交”。
-- 提交前至少：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build。
-- 阶段合并前：完整 `cargo test --workspace --all-targets`、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）。
-- 资源不足时可把全量测试放后台执行，期间只做文档/非 Cargo 工作，避免同时启动多个 Cargo 任务。
+- **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上构建 CLI 三平台产物与 GHCR 镜像（linux/amd64）并创建 GitHub Release。均在 Actions 执行，不在本机执行。
+- **GitHub Actions CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 pull request、push 到 `main` 和手动触发时执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build/Compose 配置检查）。当前状态与验证结论统一见 [STATUS.md](../STATUS.md)，本页不记录“最近一次提交”。
+- **提交前验证以 PR 为准**：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build 全部由 PR 的 GitHub Actions 执行；本地只做 Markdown 链接、`git diff --check`、Compose `config -q` 等轻量检查。
+- **阶段合并前**：完整测试、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）也必须在 Actions 通过；失败时在同一个 PR 修复，不夹带范围外改动。
+- 主机只有 2 核 2 GiB + 2 GiB Swap：不要在本机等待或后台运行 Cargo/pnpm 任务；资源保护规则见 [低内存开发环境与 Actions 构建流程](../development-environment.md)。
 
 ## 9. 扩展方向指引
 

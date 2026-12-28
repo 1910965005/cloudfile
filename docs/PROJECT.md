@@ -64,21 +64,21 @@ api（Rust/Axum：认证/空间/元数据/上传/下载/配额/版本/分享/搜
 | `docs/`、`docs/wiki/` | 架构、API 契约、决策、规划、运维、部署与 Wiki 操作手册 |
 | `.github/workflows/ci.yml` | GitHub-hosted 全量 CI（fmt/clippy/全量后端测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 测试与构建） |
 
-## 快速开始（容器内开发）
+## 快速开始（低内存开发环境）
+
+当前主机为 2 核 2 GiB + 2 GiB Swap：**本地禁止编译，所有 Rust/Web 编译、测试和镜像构建都交给 GitHub Actions；本地只编辑源码并按需启动不编译的依赖容器**。完整规则与 Actions 产物获取方式见 [低内存开发环境](development-environment.md)。
 
 ```bash
-# 启动依赖（PostgreSQL/RustFS/Dex）与完整开发栈
-make up
-make api          # api/worker/preview-worker/web-dev；Web http://127.0.0.1:5173，API http://127.0.0.1:8080
+# 只启动轻量依赖容器（PostgreSQL/RustFS/Dex），带内存上限；不构建源码
+docker compose -f compose.yaml -f compose.lowmem.yaml up -d postgres rustfs dex
+docker stats --no-stream
+docker compose -f compose.yaml -f compose.lowmem.yaml down
 
-# 质量门禁（本地定向；全量由 CI 或 make rust-test 执行）
-sudo docker compose exec -T api cargo fmt --all -- --check
-sudo docker compose exec -T api cargo clippy --workspace --all-targets -- -D warnings
-sudo docker compose exec -T -e CLOUDFILE_S3_PUBLIC_ENDPOINT=http://rustfs:9000 api cargo test --workspace --all-targets
-sudo docker compose exec -T web-dev sh -c 'pnpm typecheck && pnpm test && pnpm build'
+# 质量门禁由 PR 的 GitHub Actions 执行（Rust/Web/契约/Compose）
+gh pr checks --watch
 ```
 
-开发管理员：`admin` / `cloudfile-dev-admin-password`；Dex 测试账号：`admin@cloudfile.local` / `password`（仅开发环境）。所有开发/测试在 Docker/Compose 容器内执行；低资源主机避免并行运行多个 Cargo 任务。
+禁止在本地执行 `make api`、`make tools`、`cargo build/test`、`pnpm build/test`、`docker compose build` 或完整 app profile。开发管理员：`admin` / `cloudfile-dev-admin-password`；Dex 测试账号：`admin@cloudfile.local` / `password`（仅开发环境，需依赖容器运行）。
 
 ## 文档地图
 

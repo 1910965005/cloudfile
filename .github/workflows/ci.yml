@@ -130,6 +130,10 @@ jobs:
       - name: Web build
         working-directory: web
         run: pnpm build
+      - name: Validate low-memory development compose overlay
+        run: |
+          docker compose -f compose.yaml -f compose.lowmem.yaml config -q
+
       - name: Validate production compose templates
         working-directory: deploy/compose
         run: |
