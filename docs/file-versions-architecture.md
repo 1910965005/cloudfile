@@ -101,7 +101,6 @@ CREATE INDEX file_version_created_idx ON file_version (tenant_id, created_at);
 | `CLOUDFILE_VERSIONING_ENABLED` | `true` | 关闭时上传覆盖仍可允许但仅保留当前/不生成历史或拒绝新版本（按实现明确；建议开启） |
 | `CLOUDFILE_VERSION_MAX_PER_FILE` | `10` | 每个文件最多保留版本数（含当前版本；0 表示不限制，默认不建议） |
 | `CLOUDFILE_VERSION_RETENTION_DAYS` | `90` | 历史版本最长保留天数（当前版本永不按时间清理） |
-| `CLOUDFILE_VERSION_MAX_TOTAL_BYTES_PER_FILE`（可选） | 0（关闭） | 单文件历史版本总字节上限保护（可选） |
 
 ### 4.2 清理判定
 

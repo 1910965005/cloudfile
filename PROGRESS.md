@@ -1,12 +1,50 @@
 # PROGRESS
 
-> 当前大阶段：F0 迁移与数据安全网
+> 当前大阶段：F1 统一配置 schema
 > 基线版本：v0.5.9（已发布）
-> F0 版本规划：v0.5.4–v0.5.10（按批次使用；未使用版本保留；必要时可追加）
-> 大阶段出口：批次 F0-A–F0-D 全部通过并完成 F0 验收
+> F1 版本规划：v0.5.10–v0.5.14（按批次使用；最终统一发布 v0.5.13；未使用版本保留）
+> 大阶段出口：批次 F1-A–F1-D 全部通过并完成 F1 验收；v0.6.0 留给统一节点模型
 > 最后更新：2026-12-29
 
-## 版本与 PR 规划
+## F1 版本与 PR 规划
+
+| 批次 | PR 内容 | 预留版本 |
+| --- | --- | --- |
+| F1-A | 配置 schema、纯解析/严格校验、`config check/schema` CLI | v0.5.10 |
+| F1-B | API/Worker/DAV/Preview 运行时接入与 capabilities 同源 | v0.5.11 |
+| F1-C | 配置文档/.env.example 生成与漂移检查、环境差异矩阵 | v0.5.12 |
+| F1-D | F1 文档、状态、版本与最终验收 | v0.5.13 |
+| 备用 | 修复/追加 PR | v0.5.14 |
+
+## 批次 F1-A：统一配置 schema 与严格解析
+
+- [ ] A1 统一环境变量 schema 声明、类型解析与聚合错误
+- [ ] A2 服务角色必填/可选矩阵与跨字段校验
+- [ ] A3 `cloudfile config check/schema` 命令与单测
+- [ ] A4 secret 脱敏与未知变量 warning/strict 策略
+- [ ] A5 清理未实现变量并接入 CI 校验
+
+## 批次 F1-B：运行时接入与 capabilities 同源
+
+- [ ] B1 API/Worker/DAV/Preview/Migrate/DB check/Admin 启动统一解析配置
+- [ ] B2 AppState/Worker/DAV/Preview 配置注入，移除请求/Worker 路径直接读环境变量
+- [ ] B3 capabilities 从同一配置派生并保留 WebDAV readiness probe
+- [ ] B4 启动失败/capabilities/兼容性测试与现有测试迁移
+
+## 批次 F1-C：配置文档/模板生成与漂移检查
+
+- [ ] C1 由 schema 生成 `docs/configuration.md` 与生产/开发/测试差异矩阵
+- [ ] C2 生成根 `.env.example`、`deploy/compose/.env.example`
+- [ ] C3 CI 生成文件 diff 与变量漂移检查
+- [ ] C4 edge 配置变量 schema/默认值/回归对齐
+
+## 批次 F1-D：文档、状态、版本与最终验收
+
+- [ ] D1 更新部署/运维/开发/安全/Wiki 文档与 F1 验收文档
+- [ ] D2 版本统一 0.5.13 与兼容性说明
+- [ ] D3 全量 CI、Release tag 验证与 PROGRESS/STATUS/Release Notes 回填
+
+## F0 历史版本与 PR 规划（已完成）
 
 | 批次 | PR 内容 | 预留版本 |
 | --- | --- | --- |
