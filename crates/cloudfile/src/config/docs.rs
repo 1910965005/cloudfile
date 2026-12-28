@@ -387,7 +387,9 @@ pub fn render_markdown() -> String {
     out.push_str("- 所有已声明的 `CLOUDFILE_*`、兼容别名与 Compose/edge/脚本变量集中在 `crates/cloudfile/src/config/schema.rs`。\n");
     out.push_str("- API、Worker、DAV、Preview Worker、Migrate、DB check、Admin reset 启动时通过同一 `Config::from_env(role)` 解析并校验；业务代码不再直接读取服务端环境变量。\n");
     out.push_str("- 空字符串按未设置处理；缺失可选项使用 schema 默认值；已声明变量非法（类型/范围/URL/跨字段）聚合报错并在启动前非 0 退出。\n");
-    out.push_str("- 未知 `CLOUDFILE_*` 默认输出 warning；`cloudfile config check --strict` 将其视为错误。\n");
+    out.push_str(
+        "- 未知 `CLOUDFILE_*` 默认输出 warning；`cloudfile config check --strict` 将其视为错误。\n",
+    );
     out.push_str("- `CLOUDFILE_DATABASE_URL` 优先于兼容别名 `DATABASE_URL`；同时设置且不同会输出 warning。\n");
     out.push_str("- 密钥/密码/Token 在 Debug、错误与 JSON 报告中脱敏，不打印原值。\n");
     out.push_str("- 配置角色：`api`、`worker`、`dav`、`preview-worker`、`migrate`、`db-check`、`admin-reset-totp`、`all`。\n\n");
@@ -462,7 +464,9 @@ mod tests {
         let test = render_example(ExampleProfile::Test);
         assert!(dev.contains("CLOUDFILE_BIND_ADDR=0.0.0.0:8080"));
         assert!(prod.contains("POSTGRES_PASSWORD=CHANGE_ME_STRONG_DB_PASSWORD"));
-        assert!(prod.contains("CLOUDFILE_TOTP_ENCRYPTION_KEY=CHANGE_ME_TOTP_ENCRYPTION_KEY_BASE64"));
+        assert!(
+            prod.contains("CLOUDFILE_TOTP_ENCRYPTION_KEY=CHANGE_ME_TOTP_ENCRYPTION_KEY_BASE64")
+        );
         assert!(prod.contains("# CLOUDFILE_DATABASE_URL="));
         assert!(test.contains("CLOUDFILE_DATABASE_URL=postgres://cloudfile:cloudfile@127.0.0.1:5432/cloudfile?sslmode=disable"));
         assert_eq!(dev, render_example(ExampleProfile::Dev));
@@ -546,7 +550,9 @@ mod tests {
                 if text[index..].starts_with("CLOUDFILE_") {
                     let rest = &text[index..];
                     let end = rest
-                        .find(|ch: char| !(ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_'))
+                        .find(|ch: char| {
+                            !(ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
+                        })
                         .unwrap_or(rest.len());
                     let name = &rest[..end];
                     let declared = super::super::schema::find_spec(name).is_some();
@@ -558,7 +564,11 @@ mod tests {
                     }
                     index += end;
                 } else {
-                    index += text[index..].chars().next().map(char::len_utf8).unwrap_or(1);
+                    index += text[index..]
+                        .chars()
+                        .next()
+                        .map(char::len_utf8)
+                        .unwrap_or(1);
                 }
             }
         }
