@@ -1,0 +1,83 @@
+# 数据库迁移与升级规范
+
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 当前有效（F0 迁移安全网） |
+| 当前已发布基线 | `v0.5.2` / `0001`–`0017` |
+| 迁移目录 | `crates/cloudfile/migrations/` |
+| 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
+| 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
+
+## 1. 基本原则
+
+1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布；修改或删除会导致已有数据库的 SQLx checksum 校验失败。
+2. **只追加新迁移**：所有变更写入下一个连续编号的 `NNNN_description.sql`，不重排、不复用编号。
+3. **破坏性变更使用 expand / contract**：
+   - 先新增兼容结构（表/列/索引/双写）；
+   - 再回填数据并验证；
+   - 切换读写路径；
+   - 最后在后续迁移中移除旧结构。
+4. **迁移必须可在全新库和旧库升级两种路径下得到相同结构**。
+5. **迁移是部署的一部分**：生产执行破坏性迁移前必须先备份；恢复和回滚步骤写入发布说明。
+6. **不得在迁移中写入密钥/密码/令牌明文**。
+
+## 2. 已发布迁移校验
+
+`scripts/check-migrations.sh` 在 CI 中执行：
+
+- 检查文件名格式 `NNNN_snake_case.sql`
+- 检查编号从 `0001` 连续递增，无缺号/重号
+- 使用 `scripts/released-migrations.sha256` 校验所有已发布迁移内容未变化
+
+新版本发布（tag）后，将新发布的迁移文件摘要追加到 `scripts/released-migrations.sha256`：
+
+```bash
+cd crates/cloudfile/migrations
+sha256sum 0018_xxx.sql >> ../../../scripts/released-migrations.sha256
+```
+
+## 3. 升级测试
+
+`crates/cloudfile/tests/migration_safety.rs` 覆盖：
+
+- 先用 `v0.5.2` 的 `0001`–`0017` 创建旧库
+- 写入 `tests/fixtures/v052_seed.sql` 的代表性数据
+- 执行最新完整迁移，验证旧数据保留、关系完整
+- 对比“旧库升级后的 schema”与“全新库 schema”
+- 重复执行迁移验证幂等
+- 并发执行迁移器验证 PostgreSQL advisory lock 下不会出现竞争错误
+
+后续新增 `0018+` 迁移时，必须同步更新：
+
+- `tests/fixtures/v052_seed.sql`（如新增约束需要新数据形态）
+- 升级测试中的断言
+- 发布说明与备份/回滚说明
+
+## 4. 启动迁移行为
+
+- API、Worker、DAV、Preview 启动时都可执行 `cloudfile migrate`/`db::migrate`。
+- SQLx `Migrator` 默认启用数据库锁；并发启动回归测试确保多个进程不会同时重复建表。
+- 迁移失败时进程启动失败，不允许在 schema 未就绪时提供服务。
+- 多进程部署建议优先由发布脚本先执行 `cloudfile migrate`，再滚动启动应用容器；应用启动时的迁移仍是幂等保护。
+
+## 5. 破坏性迁移检查清单
+
+- [ ] 是否保留已发布迁移文件未修改
+- [ ] 是否新增连续编号迁移
+- [ ] 是否有旧库升级测试与种子数据
+- [ ] 是否验证全新安装与升级结构一致
+- [ ] 是否评估锁表/索引创建/大表回填耗时
+- [ ] 是否提供备份、恢复和失败回滚步骤
+- [ ] 是否更新 OpenAPI/Web/CLI 的兼容性策略
+- [ ] 是否记录到 `PROGRESS.md` 与发布说明
+
+## 6. 本地轻量检查
+
+本地不需要编译，可运行：
+
+```bash
+bash scripts/check-migrations.sh
+git diff --check
+```
+
+Rust 迁移升级测试由 GitHub Actions `Rust workspace + integration` 执行。
