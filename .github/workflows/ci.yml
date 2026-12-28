@@ -265,7 +265,7 @@ jobs:
           docker run --rm \
             --add-host api:127.0.0.1 --add-host dav:127.0.0.1 \
             -v "$PWD:/src:ro" \
-            nginx:1.29-alpine \
+            nginx:1.30.9-alpine \
             sh /src/docker/prod/test-edge-config.sh
       - name: Pull edge runtime stub image
         run: docker pull python:3.12-alpine
