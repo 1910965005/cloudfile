@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 适用范围 | 当前 2 vCPU / 2 GiB 开发主机（已配置 2 GiB Swap） |
-| 生产基线 | `v0.4.0`；当前 `main` 的 v0.5 部分实现未验收、开发冻结，见 [STATUS.md](STATUS.md) |
+| 生产基线 | `v0.5.2`（M18/M19/M20）；M21-M23 冻结，见 [STATUS.md](STATUS.md) |
 | 状态 | 当前有效 |
 
 ## 1. 核心原则
@@ -138,4 +138,4 @@ Markdown 相对链接可用轻量脚本检查；不要运行需要安装依赖�
 - 本地环境文件使用 `.env`（已在 `.gitignore` 中忽略），不要提交密码、Token 或密钥。
 - GitHub 认证保存在本机 `gh` 凭据中，不写入仓库文件。
 - 开发默认账号/密码仅适用于本地，生产必须替换并启用 HTTPS。
-- 当前 `main` 包含未验收 v0.5 部分实现；本地拉取开发镜像测试时，如未完成 M20，不要启用 TOTP（应保持 `CLOUDFILE_TOTP_ENABLED=false`），生产部署仍只使用 `v0.4.0`。
+- 当前生产支持版本为 `v0.5.2`（M18/M19/M20）；本地拉取开发镜像测试时按需配置 TOTP 密钥（`CLOUDFILE_TOTP_ENCRYPTION_KEY`），未配置时保持 `CLOUDFILE_TOTP_ENABLED=false`。

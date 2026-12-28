@@ -2,7 +2,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.5.1`（M18 Redis 共享限流 + M20 TOTP；未创建 `v0.5.0` tag）。M19 边缘限速/Compose 扩展与 M21-M23 冻结且未验收，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，M18/M20 记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.5.2`（M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，M18/M19/M20 记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 
@@ -138,7 +138,7 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 - **507**：空间配额不足；清理回收站/旧版本或调整配额。WebDAV 覆盖生成的新版本与历史版本都计入配额。
 - **413**：超过 `CLOUDFILE_DAV_MAX_UPLOAD_BYTES`（默认 5 GiB）；首期不支持无 Content-Length 或超 5 GiB 分片 PUT，请改用 Web 上传/API 或拆分文件。
 - **429**：超过 `CLOUDFILE_DAV_RATE_LIMIT_PER_MINUTE`；按 Token 维度限流，等待 1 分钟或调整配置后重启 `dav` 服务。
-- **大文件/流式中断**：确认 Nginx `/dav/` 已关闭 `proxy_request_buffering`/`proxy_buffering`，超时足够（默认 300s），并检查对象存储健康；失败的 PUT 会话会被中止并清理，当前版本不被破坏。
+- **大文件/流式中断**：确认 Nginx `/dav/` 已关闭请求缓冲（`proxy_request_buffering off`），响应使用有界内存缓冲且不落临时文件，超时足够（默认 300s），并检查对象存储健康；外层代理保持关闭响应缓冲。失败的 PUT 会话会被中止并清理，当前版本不被破坏。
 - 审计：WebDAV 写操作复用领域审计（`file.version_created`、`file.trashed`、`folder.trashed`、`file.moved` 等）与同步变更；PUT 会话记录 `upload.created`，下载记录 `file.downloaded`。
 
 ## 8.2 异步文件夹复制与回收站批量
@@ -167,6 +167,14 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 - **授权/成员写入**：`PUT/DELETE /api/v1/grants/...` 与 `/api/v1/spaces/{space_id}/members/{user_id}`；失败排查 403（非 admin/owner 或调整 owner）、409（至少保留一个 owner）、404（跨租户/用户不存在）；成功发送 `access_changed` 并写审计 `grant.set/removed`、`space.member_set/removed`。
 - **固定版本保护**：手工删除被活跃分享固定的历史版本返回 409 `conflict`；Worker 清理自动跳过；如需删除先撤销链接或重新创建未固定分享。数据库核对：`SELECT id, node_type, node_id, pinned_version_id, revoked_at FROM share_link WHERE pinned_version_id IS NOT NULL AND revoked_at IS NULL;`。
 - **清单接口**：`GET /api/v1/public/shares/{token}/manifest?format=json|aria2` 仅文件夹分享，受条目/字节上限、密码访问会话与限流；只查元数据不读对象存储。
+
+## 8.5 边缘限速故障（M19，v0.5.2）
+
+- **默认未启用**：所有 `CLOUDFILE_EDGE_*` 默认关闭；未设置时不应出现边缘生成的 429。确认 `.env` 与 web 容器环境一致。
+- **非预期 429**：检查分类阈值（API/AUTH/DOWNLOAD/DAV）与 burst/连接/带宽配置；边缘 429 为统一 `rate_limited` JSON + `Retry-After: 1`。若 API 自身返回 429，其原始 body 与 `Retry-After` 应原样透传，不应被改写。
+- **客户共享桶/真实 IP 错误**：确认 `CLOUDFILE_EDGE_TRUSTED_PROXIES` 只包含实际覆盖或追加 `X-Forwarded-For` 的代理 IPv4 地址/CIDR（默认空）；Caddy overlay 默认只信任独立 Compose 子网 `172.30.0.0/24`，冲突时同时调整 `CLOUDFILE_NETWORK_SUBNET` 与受信代理。HTTP 直连模式不信任客户端转发头。
+- **SSE/上传/WebDAV 异常**：SSE 不应进入连接/带宽限制；上传不做响应带宽限制；下载/分享与 DAV 使用有界内存响应缓冲使 `limit_rate` 生效且不落临时文件。检查 web 容器 `/etc/nginx/edge/*.inc` 与启动日志；配置非法时容器应启动失败。
+- **回归与定位**：CI `Edge limits config + container regression`、`Current-source Compose + overlays` 覆盖配置矩阵、429 透传、真实 IP 与端到端流程；本地可运行 `scripts/smoke-current-compose.sh source-edge`（需先有当前源码镜像）或在 CI 重跑。
 
 ## 9. 备份与恢复演练
 

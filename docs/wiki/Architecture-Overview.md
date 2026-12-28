@@ -2,7 +2,7 @@
 
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计 v0.9](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
-> 当前基线：架构 v0.9.1；`v0.5.1` 是当前生产支持版本，包含 v0.4 基线能力 + M18 Redis 共享限流 + M20 TOTP 安全中心（未创建 `v0.5.0` tag）。M19 与 M21-M23 仍冻结且未验收；M17 可观测性 A 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，M18/M20 记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
+> 当前基线：架构 v0.9.1；`v0.5.2` 是当前生产支持版本，包含 v0.4 基线能力 + M18 Redis 共享限流 + M19 Nginx 分类边缘限速/显式受信代理/429 透传/Compose 启动基线 + M20 TOTP 安全中心（未创建 `v0.5.0` tag）。M21-M23 仍冻结；M17 可观测性 A 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，M18/M19/M20 记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
 
 ## 1. 设计原则
 
@@ -34,7 +34,7 @@ api
   └── preview 队列 ← preview-worker（图片预览生成/pack 封口/清理）
 
 开发环境：compose.yaml（app profile：postgres/rustfs/dex/api/worker/preview-worker/worker-copy/worker-scan/dav/web-dev）
-生产环境：deploy/compose/ Compose 组（GHCR 镜像；基础模板仅内部网络；compose.http.yaml 默认 HTTP 80；compose.caddy.yaml Caddy HTTPS 80/443；compose.build.yaml 源码构建）
+生产环境：deploy/compose/ Compose 组（GHCR 镜像；基础模板仅内部网络；compose.http.yaml 默认 HTTP 80；compose.caddy.yaml Caddy HTTPS 80/443 并只信任独立子网；compose.build.yaml 源码构建；可选 compose.redis.yaml / compose.external-db.yaml / compose.external-s3.yaml）
 客户端：Web SPA、独立 cloudfile-cli（cloudfile cli 自动发现并转交）、WebDAV 客户端；CLI 只走公开 REST API + Token，不访问数据库/对象存储 SDK
 ```
 
@@ -59,7 +59,7 @@ api
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关（Token、锁、流式、版本/回收站） | [共享与 WebDAV 架构 §6](../sharing-webdav-architecture.md) |
 | `crates/cloudfile-cli/` | 独立官方 CLI `cloudfile-cli`：配置/profile/临时 Token、API 客户端、传输引擎（proxy/direct/分片并发/CRC64NVME/续传）、本地同步引擎（pull/push/status/watch）、集成测试 | [cloudfile-cli 架构](../cli-architecture.md) |
 | `web/` | React SPA + `@cloudfile/upload-core` + Vitest | [Web 界面指南](../web-ui-guide.md) |
-| `crates/cloudfile/migrations/0001..0016` | 数据库迁移（只追加；0014 设备授权、0015 搜索索引、0016 未验收 TOTP） | [项目规划 §2.3](../project-planning.md) |
+| `crates/cloudfile/migrations/0001..0017` | 数据库迁移（只追加；0014 设备授权、0015 搜索索引、0016/0017 M20 TOTP 与加固） | [项目规划 §2.3](../project-planning.md) |
 
 ## 4. 核心数据流
 
@@ -117,7 +117,7 @@ api
 ## 7. 接口契约与契约流程
 
 - 统一约定（认证、错误码、分页、202 异步 job/batch、能力 Token、Webhook、SSE）见 [API 契约与接口规范](../api-contract.md)。
-- OpenAPI 路径覆盖：当前 `openapi/openapi.json` 生成 103 个路径（其中包含未验收的 v0.5 TOTP 路径）；`/metrics` 与 `/api/v1/openapi.json`（运维/契约端点）不在 schema 中。契约已生成不等于功能已验收，状态见 [STATUS.md](../STATUS.md)。
+- OpenAPI 路径覆盖：当前 `openapi/openapi.json` 生成 103 个路径（含 M18/M20 已发布能力）；`/metrics` 与 `/api/v1/openapi.json`（运维/契约端点）不在 schema 中。状态见 [STATUS.md](../STATUS.md)。
 - 修改流程：Rust DTO/utoipa → 生成 `openapi/openapi.json` → `pnpm generate:api` → 提交 `schema.d.ts`；CI 执行契约漂移检查、Web 测试/构建、全量 Rust 测试与 RustFS 兼容套件。
 - 兼容性：优先新增可选字段/新端点；行为变更写入 [发布说明](Release-Notes.md) 与 [决策记录](../decisions.md)。
 

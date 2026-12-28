@@ -4,10 +4,10 @@
 | --- | --- |
 | 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11、独立 cloudfile-cli 与发布/Compose 组首期实现收敛） |
 | 架构版本 | v0.9.1 |
-| 日期 | 2026-12-28（v0.5 冻结状态修订） |
+| 日期 | 2026-12-28（v0.5.2 发布状态修订） |
 | 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
 | 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
-| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与冻结状态以 [STATUS.md](STATUS.md) 为准 |
+| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与发布状态以 [STATUS.md](STATUS.md) 为准 |
 
 ## 版本记录
 
@@ -918,15 +918,15 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **E1 PWA**：新增 `web/public/manifest.webmanifest`、Service Worker 静态壳缓存与图标，注册后支持安装/离线壳；不缓存 API 敏感响应（仅静态资源与离线提示）。
 - 详细接口见 [API 契约](api-contract.md) 2.2/2.3；验证与发布记录见 [发布说明](wiki/Release-Notes.md)。
 
-## 30. v0.5.0 架构：共享限流、边缘限速、部署基线与 TOTP（开发冻结）
+## 30. v0.5.x 架构：共享限流、边缘限速、部署基线与 TOTP（v0.5.2 已发布）
 
-`v0.5.0` 当前处于开发冻结，`v0.4.0` 是唯一生产支持版本。状态以 [STATUS.md](STATUS.md) 为准，完整设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+`v0.5.2` 是当前生产支持版本（M18 + M19 + M20），`v0.5.1` 与 `v0.4.0` 为历史版本。状态以 [STATUS.md](STATUS.md) 为准，完整设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 - **可观测性（M17 已取消）**：不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性平台。架构只保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 和结构化日志。
 - **Redis 共享限流**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 不可用回退本地能力并告警，不阻断主服务。v0.5.0 的 Redis 只用于共享限流，不用于 SSE、会话、权限或元数据缓存；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`。令牌桶使用 Redis 服务端时间；`/system/capabilities` 暴露限流后端配置；任务租约、幂等与业务状态仍以 PostgreSQL 为唯一事实来源。
-- **边缘限速（M19 解冻开发中，目标 v0.5.2）**：目标是由 Nginx 按 API、认证、下载/分享、WebDAV 分类支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认关闭，边缘产生的 429 使用统一 `rate_limited` JSON + `Retry-After`，且不得改写上游 API 429。真实 IP 只信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`，默认不信任转发头。当前实现尚未达到该设计，不能验收。
-- **Compose 与发布冒烟**：只维护 Compose 组，可选 Redis/外部 DB/外部 S3 overlay；发布后对单实例 HTTP 与 Caddy HTTPS 栈冒烟。必须补充当前源码 overlay 的真实启动验证；当前 `main` 生产模板缺少 TOTP 密钥注入，源码栈不能正常启动。
-- **TOTP 2FA（部分实现，禁止启用）**：目标为所有用户可选启用，secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 做 AES-256-GCM 加密，恢复码仅存哈希，登录增加 `cloudfile_mfa` 短时 challenge Cookie，平台管理员可重置本租户用户并写审计，服务器 shell break-glass CLI 处理唯一管理员丢失凭据。当前缺少 Web `/mfa` 与安全中心、并发与限流安全保障、测试及部署接线，不构成可用功能。
-- **组织、多组织、OIDC 角色 RBAC、Passkey**：已冻结，当前不实现，不纳入 v0.5 当前验收；需在 M18-M20 验收后单独评审身份模型和排期。
+- **边缘限速（M19，v0.5.2 已发布）**：Nginx 按 API、认证、下载/分享、WebDAV 分类支持 `limit_req`、`limit_conn`、`limit_rate`，默认关闭；真实 IP 只信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（默认空，Caddy overlay 默认只信任独立 Compose 子网），默认不信任转发头；边缘 429 使用统一 `rate_limited` JSON + `Retry-After`，上游 API 429 原样透传；SSE 关闭响应缓冲，下载/分享与 DAV 使用有界内存缓冲使带宽限制生效。
+- **Compose 与发布冒烟**：只维护 Compose 组，可选 Redis/外部 DB/外部 S3 overlay；当前源码栈、开启边缘限速的源码栈、外部 DB/S3/Redis overlay 均通过真实启动冒烟；发布后对单实例 HTTP 与 Caddy HTTPS 栈冒烟。
+- **TOTP 2FA（M20，v0.5.1 起发布）**：所有用户可选启用；secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 做 AES-256-GCM 加密，恢复码仅存哈希，登录增加 `cloudfile_mfa` 短时 challenge Cookie，平台管理员可在 `/admin/security` 重置本租户用户并写审计，服务器 shell break-glass CLI 处理唯一管理员丢失凭据；事务防重放、失败限流、128-bit 恢复码、Web `/mfa`/安全中心与部署启动测试均已验收。
+- **组织、多组织、OIDC 角色 RBAC、Passkey**：继续冻结，不纳入 v0.5.2 发布声明；需单独评审身份模型和排期。
 
-当前 API 实现与缺口见 [API 契约](api-contract.md) 第 12 节；部署边界见 [部署指南](deployment.md) 第 8 节。
+当前 API 实现与边界见 [API 契约](api-contract.md) 第 12 节；部署边界见 [部署指南](deployment.md) 第 8 节。

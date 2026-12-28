@@ -2,7 +2,7 @@
 
 本手册面向使用 cloudfile Web 端（以及公开分享页面）的普通用户。
 
-> 当前生产支持版本为 `v0.5.1`，已包含 TOTP/MFA（`/mfa`、`/settings/security`）；不包含组织/多组织或 Passkey。详见 [当前状态](../STATUS.md)。
+> 当前生产支持版本为 `v0.5.2`，已包含 TOTP/MFA（`/mfa`、`/settings/security`）、Redis 共享限流与 Nginx 边缘限速（默认关闭）；不包含组织/多组织或 Passkey。详见 [当前状态](../STATUS.md)。
 
 > 相关指南：[共享操作指南](Sharing-Guide.md)（内部/公开共享与下载链接）、[WebDAV 连接指南](WebDAV-Guide.md)（挂载为网络驱动器）、[项目详细规划](../project-planning.md)。标注“规划中”的功能以实际部署版本为准。
 

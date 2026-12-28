@@ -2,15 +2,15 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前生产支持版本**：`v0.5.1`（包含 M18 Redis 共享限流与 M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.4.0` 为历史版本）
-- **当前代码基线**：`main`（v0.5.1 已发布；M19/M21-M23 为冻结的未验收部分实现，不在发布声明中）
-- **当前阶段**：v0.5.1 已发布；M19 边缘限速/Compose 扩展与 M21-M23 继续冻结；M17 可观测性 A 已取消
+- **当前生产支持版本**：`v0.5.2`（包含 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.5.1`、`v0.4.0` 为历史版本）
+- **当前代码基线**：`main`（v0.5.2 已发布；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：v0.5.2 已发布（M18/M19/M20 完成）；M21-M23 继续冻结；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
 
-## 当前已实现能力（v0.4.0 基线 + v0.5.1 增量）
+## 当前已实现能力（v0.4.0 基线 + v0.5.x 增量）
 
-> v0.5.1 在以下 v0.4.0 基线能力之上新增：M18 Redis 共享限流（多实例/回退/重连/能力字段）与 M20 TOTP 2FA（后端安全内核、`/mfa`、`/settings/security` 本地二维码/128-bit 恢复码、`/admin/security` 管理员重置、生产 Compose 接线）。
+> v0.5.1 新增：M18 Redis 共享限流（多实例/回退/重连/能力字段）与 M20 TOTP 2FA（后端安全内核、`/mfa`、`/settings/security` 本地二维码/128-bit 恢复码、`/admin/security` 管理员重置、生产 Compose 接线）。v0.5.2 新增：M19 Nginx 分类边缘限速、显式受信代理、边缘/API 429 契约、当前源码栈与外部 DB/S3/Redis overlay 真实启动冒烟。
 
 | 领域 | 已实现能力 |
 | --- | --- |
@@ -21,9 +21,9 @@
 | 协议与客户端 | 独立 WebDAV 网关 `cloudfile-dav`（`/dav/`、Token Basic/Bearer、锁/版本/回收站/配额/限流）、Web `/settings/webdav` 引导、独立 Rust CLI **`cloudfile-cli`**（配置/profile/临时 Token、路径解析、目录/文件操作、proxy/direct/分片并发/续传传输、完整分享/回收站/版本/搜索/活动/文件请求、快照+游标本地同步引擎 pull/push/status/watch；`cloudfile cli` 自动发现转交；Windows/Linux/Android 构建支持）、Web SPA |
 | 发现与集成 | 文件请求 `/r/{token}`（公开单文件受限提交）、搜索 `/api/v1/search` + `/search`、活动时间线 `/api/v1/activity` + `/activity`、Webhook（HMAC-SHA256、重试/死信、`scan` 队列） |
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v1:<generation>:<seq>`、410 reset、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
-| 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像 |
-| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web Vitest 与生产构建、生产 Compose 组模板校验；当前 v0.5 部分实现仍缺少对应功能与部署启动测试（见 [STATUS.md](STATUS.md)） |
-| 发布与部署 | 已发布 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)（Web 批量操作/PWA/活跃会话/审计导出/trigram 搜索 + 安全回归加固；含 v0.3.0 CLI-9 精简输出、`--detail`、`upload --to`、文件夹下载顶层目录、`stat` 版本数）；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、M18 Redis 共享限流、M19 Nginx 边缘限速（默认关闭、显式受信代理、统一 429/透传）、M20 TOTP 安全中心、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像、当前源码/外部 overlay 冒烟 |
+| 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、Web Vitest 与生产构建、Nginx 边缘配置/容器回归、当前源码栈与外部 overlay 真实启动、生产 Compose 组模板校验；供应链 `cargo deny`/镜像扫描仍待后续（见 [STATUS.md](STATUS.md)） |
+| 发布与部署 | 当前生产发布 [`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18/M19/M20）；历史 [`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18/M20）与 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
@@ -56,15 +56,15 @@ api（Rust/Axum：认证/空间/元数据/上传/下载/配额/版本/分享/搜
 
 | 路径 | 内容 |
 | --- | --- |
-| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0016`（`0016` 为未验收 TOTP 迁移）、任务队列/Worker、OpenAPI 生成 |
+| `crates/cloudfile/` | API、领域模块、数据库迁移 `0001..0017`（`0016/0017` 为 M20 TOTP 与加固迁移）、任务队列/Worker、OpenAPI 生成 |
 | `crates/cloudfile-cli/` | 独立 CLI `cloudfile-cli`（配置/传输/同步引擎/命令/集成测试） |
 | `crates/cloudfile-storage/` | S3 适配、流式上传/下载、预签名、校验、RustFS 兼容套件 |
 | `crates/cloudfile-preview/` | 独立预览 Worker |
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关 |
 | `web/` | React SPA、组件测试、`packages/upload-core/` |
-| `openapi/openapi.json` | 提交的 OpenAPI 契约（当前 103 个已生成路径，含未验收的 v0.5 TOTP 路径；`/metrics` 与 `/api/v1/openapi.json` 为运维/契约端点不纳入 schema） |
+| `openapi/openapi.json` | 提交的 OpenAPI 契约（当前 103 个已生成路径，含 M18/M20 已发布能力；`/metrics` 与 `/api/v1/openapi.json` 为运维/契约端点不纳入 schema） |
 | `docs/`、`docs/wiki/` | 架构、API 契约、决策、规划、运维、部署与 Wiki 操作手册 |
-| `.github/workflows/ci.yml` | GitHub-hosted 全量 CI（fmt/clippy/全量后端测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 测试与构建） |
+| `.github/workflows/ci.yml` | GitHub-hosted 全量 CI（fmt/clippy/全量后端测试/RustFS 兼容/OpenAPI 与 Web schema 漂移/Web 测试与构建/边缘容器回归/当前源码与外部 overlay 冒烟） |
 
 ## 快速开始（低内存开发环境）
 
@@ -112,8 +112,8 @@ gh pr checks --watch
 - CLI 后续：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
-- **v0.5.1 已发布范围**：M18 Redis 共享限流与 M20 TOTP 安全中心已完成验收并发布（记录见 [PROGRESS.md](../PROGRESS.md)）；Redis SSE Pub/Sub 仍移出，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。
-- **冻结/不纳入 v0.5.1**：M19 Nginx 分类限速与 Compose 扩展、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未完成或未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
+- **v0.5.2 已发布范围**：M18 Redis 共享限流、M19 Nginx 边缘限速与 Compose 启动基线、M20 TOTP 安全中心均已完成验收并发布（记录见 [PROGRESS.md](../PROGRESS.md)）；Redis SSE Pub/Sub 仍移出，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。
+- **冻结/不纳入 v0.5.2**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
 - **已取消**：M17 可观测性 A（OTel、Grafana、Prometheus 告警模板及其他复杂观测性）；仅保留既有轻量 `/metrics`、请求 ID 与结构化日志。
 - **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`/`cargo deny`、镜像扫描与自动化告警未进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
 

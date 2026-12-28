@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范；v0.4.0 已对齐；v0.5 部分实现与目标契约见第 12 节，当前 `main` 未验收 |
+| 文档状态 | 当前有效接口契约规范；`v0.5.2` 已对齐；M18/M19/M20 增量见第 12 节 |
 | 日期 | 2026-12-28 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
@@ -196,9 +196,9 @@
 - CI 与本地必须通过：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/Web schema 漂移检查、Web `typecheck && test && build`。
 - 契约测试检查关键路径（系统、认证、空间、上传、下载、版本、分享、回收站、搜索/活动/Webhook、公开文件请求、管理）均已注册在 OpenAPI 中；新增路由必须同步加入 `crates/cloudfile/src/openapi.rs` 与契约测试。
 
-## 12. v0.5.1 API 增量（M18、M20 已随 v0.5.1 发布；M19 冻结）
+## 12. v0.5.x API 增量（M18、M19、M20 已随 v0.5.2 发布）
 
-状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。M18 Redis 共享限流与 M20 TOTP（含登录联合响应、`/mfa`、`/settings/security`、`/admin/security` 与部署接线）已通过验收并随 `v0.5.1` 发布；M19 边缘限速等仍未验收且冻结。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。M18 Redis 共享限流与 M20 TOTP（含登录联合响应、`/mfa`、`/settings/security`、`/admin/security` 与部署接线）已通过验收并随 `v0.5.1` 发布；M19 Nginx 边缘限速与部署冒烟已通过验收并随 `v0.5.2` 发布。任何后续变更必须先修正本节与 OpenAPI/schema；禁止以“OpenAPI 有条目”替代行为验证。
 
 ### 12.1 系统能力与指标
 
@@ -236,5 +236,5 @@
 
 ### 12.4 错误与限流
 
-- Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，边缘生成的 429 带 `Retry-After`；**上游 API 429 的状态码、body 与 `Retry-After` 必须原样透传**。M19 正在按此契约修复，验收前不得启用边缘限速。
+- Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，边缘生成的 429 带 `Retry-After`；**上游 API 429 的状态码、body 与 `Retry-After` 原样透传**。M19 已随 `v0.5.2` 发布，分类路由/变量与受信代理契约见 [部署指南](deployment.md) 与 [规划](v0.5.0-planning.md)。
 - MFA 错误码如上；组织/OIDC 映射错误码待该功能解冻后定义。
