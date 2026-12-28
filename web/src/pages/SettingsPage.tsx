@@ -542,6 +542,27 @@ export function SettingsPage() {
         <article className="settings-card">
           <div className="settings-card-head">
             <div className="settings-icon">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <h2>账号安全</h2>
+              <p>启用两步验证（TOTP），查看恢复码剩余数量</p>
+            </div>
+          </div>
+          <p className="settings-note">
+            使用身份验证器应用或恢复码保护本地密码及 OIDC 登录后的二次验证。
+          </p>
+          <div className="dialog-actions">
+            <Link className="button primary" to="/settings/security">
+              <ShieldCheck size={16} />
+              打开账号安全
+            </Link>
+          </div>
+        </article>
+
+        <article className="settings-card">
+          <div className="settings-card-head">
+            <div className="settings-icon">
               <Server size={20} />
             </div>
             <div>

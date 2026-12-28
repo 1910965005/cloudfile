@@ -27,7 +27,7 @@ export function LoginPage() {
       loginLocalAdmin(username, password),
     onSuccess: (result) => {
       if ("mfaRequired" in result) {
-        window.location.assign("/mfa");
+        void navigate({ to: "/mfa", replace: true });
         return;
       }
       queryClient.setQueryData(["auth-me"], result);

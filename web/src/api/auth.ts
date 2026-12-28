@@ -3,6 +3,10 @@ import type { components } from "./schema";
 
 export type ApiTokenDto = components["schemas"]["ApiTokenDto"];
 export type ApiTokenCreatedResponse = components["schemas"]["ApiTokenCreatedResponse"];
+export type AuthMeResponse = components["schemas"]["AuthMeResponse"];
+export type TotpStatusResponse = components["schemas"]["TotpStatusResponse"];
+export type TotpSetupResponse = components["schemas"]["TotpSetupResponse"];
+export type TotpEnableResponse = components["schemas"]["TotpEnableResponse"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -52,6 +56,64 @@ export async function loginLocalAdmin(username: string, password: string) {
   }
 
   return data;
+}
+
+export async function verifyMfa(code: string): Promise<AuthMeResponse> {
+  const { data, error, response } = await api.POST("/api/v1/auth/mfa/verify", {
+    body: { code },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "二次验证失败"));
+  }
+  return data;
+}
+
+export async function fetchTotpStatus(): Promise<TotpStatusResponse> {
+  const { data, error, response } = await api.GET("/api/v1/auth/totp");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "读取 TOTP 状态失败"));
+  }
+  return data;
+}
+
+export async function setupTotp(): Promise<TotpSetupResponse> {
+  const { data, error, response } = await api.POST("/api/v1/auth/totp/setup");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "开始设置 TOTP 失败"));
+  }
+  return data;
+}
+
+export async function enableTotp(code: string): Promise<TotpEnableResponse> {
+  const { data, error, response } = await api.POST("/api/v1/auth/totp/enable", {
+    body: { code },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "启用 TOTP 失败"));
+  }
+  return data;
+}
+
+export async function disableTotp(code: string): Promise<void> {
+  const { error, response } = await api.POST("/api/v1/auth/totp/disable", {
+    body: { code },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "关闭 TOTP 失败"));
+  }
+}
+
+export async function resetUserTotp(userId: string, reason: string): Promise<void> {
+  const { error, response } = await api.POST(
+    "/api/v1/admin/users/{user_id}/totp/reset",
+    {
+      params: { path: { user_id: userId } },
+      body: { reason },
+    },
+  );
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "重置用户 TOTP 失败"));
+  }
 }
 
 export async function logout() {

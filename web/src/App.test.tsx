@@ -122,6 +122,8 @@ interface ApiOptions {
   authConfig?: typeof defaultAuthConfig;
   readiness?: { status: string; database: string; storage: string };
   readinessStatus?: number;
+  mfaRequired?: boolean;
+  totpBound?: boolean;
   entries?: TestEntry[];
   adminSpaces?: Array<{
     spaceId: string;
@@ -287,6 +289,8 @@ function mockApi(options: ApiOptions = {}) {
   const state = {
     loggedIn: options.user !== null,
     user: options.user ?? adminUser,
+    totpBound: Boolean(options.totpBound),
+    recoveryCodes: [] as string[],
     entries: (options.entries ?? rootEntries).map((entry) => ({ ...entry })),
     tokens: [] as Array<{
       id: string;
@@ -357,6 +361,8 @@ function mockApi(options: ApiOptions = {}) {
           rateLimitBackend: "memory",
           multiInstance: false,
           redisConfigured: false,
+          totpEnabled: true,
+          totpConfigured: true,
         });
       }
       if (path === "/readyz") return jsonResponse(readiness, options.readinessStatus ?? 200);
@@ -373,6 +379,10 @@ function mockApi(options: ApiOptions = {}) {
         });
       }
       if (path === "/api/v1/auth/local/login" && request.method === "POST") {
+        if (options.mfaRequired || state.totpBound) {
+          state.loggedIn = false;
+          return jsonResponse({ mfaRequired: true, expiresAt: now });
+        }
         state.loggedIn = true;
         return jsonResponse({
           user: state.user,
@@ -380,6 +390,61 @@ function mockApi(options: ApiOptions = {}) {
           sessionId: "019b0000-0000-7000-8000-000000000030",
           emergencyModeId: null,
         });
+      }
+      if (path === "/api/v1/auth/mfa/verify" && request.method === "POST") {
+        const body = (await request.json()) as { code?: string };
+        const code = body.code ?? "";
+        if (code === "123456" || state.recoveryCodes.includes(code)) {
+          state.loggedIn = true;
+          return jsonResponse({
+            user: state.user,
+            method: "local_admin",
+            sessionId: "019b0000-0000-7000-8000-000000000030",
+            emergencyModeId: null,
+          });
+        }
+        return jsonResponse(
+          { error: { code: "invalid_mfa_code", message: "invalid TOTP or recovery code" } },
+          401,
+        );
+      }
+      if (path === "/api/v1/auth/totp" && request.method === "GET" && state.loggedIn) {
+        return jsonResponse({
+          enabled: state.totpBound,
+          enabledAt: state.totpBound ? now : null,
+          recoveryCodesRemaining: state.recoveryCodes.length,
+        });
+      }
+      if (path === "/api/v1/auth/totp/setup" && request.method === "POST" && state.loggedIn) {
+        return jsonResponse({
+          secret: "JBSWY3DPEHPK3PXP",
+          otpauthUri: "otpauth://totp/cloudfile:admin?secret=JBSWY3DPEHPK3PXP&issuer=cloudfile",
+          expiresAt: now,
+        });
+      }
+      if (path === "/api/v1/auth/totp/enable" && request.method === "POST" && state.loggedIn) {
+        const body = (await request.json()) as { code?: string };
+        if (body.code !== "123456") {
+          return jsonResponse(
+            { error: { code: "invalid_mfa_code", message: "invalid TOTP or recovery code" } },
+            401,
+          );
+        }
+        state.totpBound = true;
+        state.recoveryCodes = [
+          "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GG",
+          "HHHH-IIII-JJJJ-KKKK-LLLL-MMMM-NN",
+        ];
+        return jsonResponse({ enabled: true, recoveryCodes: state.recoveryCodes });
+      }
+      if (path === "/api/v1/auth/totp/disable" && request.method === "POST" && state.loggedIn) {
+        state.totpBound = false;
+        state.recoveryCodes = [];
+        return new Response(null, { status: 204 });
+      }
+      const totpResetPath = path.match(/^\/api\/v1\/admin\/users\/([^/]+)\/totp\/reset$/);
+      if (totpResetPath && request.method === "POST" && state.loggedIn) {
+        return new Response(null, { status: 204 });
       }
       if (path === "/api/v1/auth/device" && request.method === "GET" && state.loggedIn) {
         const code = url.searchParams.get("user_code") ?? "";
@@ -2465,6 +2530,70 @@ describe("App shell and routes", () => {
 
     renderAppAt("/admin/quota");
     expect(await screen.findByText(/200%/)).toBeInTheDocument();
+  });
+
+  it("routes password login through /mfa and completes verification", async () => {
+    mockApi({ user: null, mfaRequired: true });
+    renderAppAt("/login");
+    fireEvent.change(await screen.findByLabelText("用户名"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "登录" }));
+
+    expect(await screen.findByRole("heading", { name: "二次验证" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/mfa");
+    fireEvent.change(screen.getByLabelText("验证码或恢复码"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "完成验证" }));
+
+    expect(await screen.findByText("说明.txt")).toBeInTheDocument();
+    expect(window.location.pathname).toMatch(/^\/files/);
+  });
+
+  it("enables TOTP from the security center and shows recovery codes once", async () => {
+    mockApi();
+    renderAppAt("/settings/security");
+
+    expect(await screen.findByRole("heading", { name: "两步验证（TOTP）" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "开始设置 TOTP" }));
+    expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("启用 TOTP 验证码"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "验证并启用" }));
+
+    expect(await screen.findByRole("heading", { name: "请保存恢复码" })).toBeInTheDocument();
+    expect(screen.getAllByText(/AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GG/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "我已保存恢复码" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "请保存恢复码" })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/已启用两步验证/)).toBeInTheDocument();
+  });
+
+  it("lets platform admins reset a user's TOTP with a reason", async () => {
+    let resetBody: unknown = null;
+    mockApi({
+      operations: async (request) => {
+        if (
+          new URL(request.url).pathname.endsWith("/totp/reset") &&
+          request.method === "POST"
+        ) {
+          resetBody = await request.json();
+        }
+        return undefined;
+      },
+    });
+    renderAppAt("/admin/security");
+
+    expect(await screen.findByRole("heading", { name: "账号安全" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("搜索用户"), { target: { value: "root" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    expect(await screen.findByText("Root Admin")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.change(screen.getByLabelText("重置原因"), { target: { value: "lost device" } });
+    fireEvent.click(screen.getByRole("button", { name: "重置该用户 TOTP" }));
+    expect(await screen.findByRole("heading", { name: "确认重置用户 TOTP" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认重置" }));
+
+    expect(await screen.findByText("已重置用户的 TOTP")).toBeInTheDocument();
+    expect(resetBody).toEqual({ reason: "lost device" });
   });
 
 });
