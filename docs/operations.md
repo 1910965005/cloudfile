@@ -114,6 +114,13 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - **异步复制/回收站批量/清理**：`copy_job`/batch 进度、`copy` 队列 Worker 并发、S3 批量 `delete_objects`/`copy_object`、任务表归档清理、清理失败/死信与最老任务年龄指标（见 [异步复制与清理架构](async-copy-cleanup-architecture.md)）。
 - **公开下载/文件请求**：下载类限流、归档 ZIP 条目/字节/时间上限、token 撤销/过期审计、`/r/{token}` 匿名上传限额与滥用控制。
 
+## 5.1 TOTP 运维要点（M20，随 v0.5.1 发布）
+
+- `CLOUDFILE_TOTP_ENABLED=false` 可临时停用二次验证并保留用户原有配置，用于密钥事故应急；恢复后原配置继续生效。
+- `CLOUDFILE_TOTP_ENCRYPTION_KEY` 必须是 32 字节密钥（base64 或 64 位 hex）；缺失、格式错误或与已有密文不匹配时 API 拒绝启动，需恢复原密钥或临时禁用后重置用户重新绑定。
+- 失败登录 challenge 每个最多 5 次错误，随后返回 `429 mfa_challenge_rate_limited` 与 `Retry-After`；启动、日志与审计不记录密钥、验证码和恢复码明文。
+- 平台管理员在 `/admin/security` 重置本租户用户 TOTP 必须填写原因并写 `user.totp_reset` 审计；唯一管理员事故使用 `cloudfile admin reset-totp`（服务器 shell，审计标记 `source=break_glass`）。
+
 ## 6. 已知边界
 
 - `v0.4.0` 限流为单进程内存实现，多实例部署需要边缘/网关统一限流；当前 `main` 的 M18 Redis 共享限流已验收但尚未发布，不改变已发布版本的承诺。Redis 只用于限流，不承载 SSE 或缓存。
