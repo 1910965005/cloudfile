@@ -1,6 +1,16 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.5.1`（包含 M18 Redis 共享限流 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M19 与 M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.5.2`（包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.13 v0.5.2 发布：M19 边缘限速与 Compose 启动基线（2026-12-28）
+
+- **版本策略**：发布 `v0.5.2`；`v0.5.1` 为历史版本，未创建 `v0.5.0` tag；M21-M23 继续冻结。
+- **Nginx 分类边缘限速**：`CLOUDFILE_EDGE_*` 按 API、认证、下载/分享、WebDAV 分类配置 `limit_req`、下载/分享与 DAV `limit_conn`、`limit_rate`/`limit_rate_after`，全部默认关闭；严格校验布尔值/正整数/CIDR。
+- **真实 IP 与 429**：仅信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（IPv4 地址/CIDR，默认空；Caddy overlay 默认只信任独立 Compose 子网 `172.30.0.0/24`）；边缘 429 返回统一 `rate_limited` JSON + `Retry-After`，上游 API 429 的 body/`Retry-After` 原样透传；SSE 关闭响应缓冲，下载/分享与 DAV 使用有界内存缓冲使 `limit_rate` 生效，上传不做响应带宽限制。
+- **容器回归**：新增 `docker/prod/test-edge-config.sh`、`docker/prod/test-edge-runtime.sh` 与真实双端口 API/DAV stub，覆盖默认关闭、分类隔离、429、上传/下载/SSE/WebDAV/公开分享、连接/带宽限制、受信代理与伪造 XFF；CI 新增 `Edge limits config + container regression`。
+- **Compose 与源码栈启动**：修复外部 DB/S3 overlay 依赖保留（`required: false`）和 Redis overlay 过期 SSE 注释；新增 `scripts/smoke-current-compose.sh`，CI 构建当前源码镜像并真实启动源码栈、开启边缘限速的源码栈、外部 PostgreSQL、外部 S3 与外部 DB/S3+Redis 组合 overlay，覆盖迁移、健康、登录、上传/下载、公开分享、WebDAV、SSE。
+- **验证**：PR #18–#21；CI `Edge limits config + container regression` 与 `Current-source Compose + overlays` 各阶段通过；源码栈边缘下载实测受限；外部数据库迁移与 Redis PING 校验通过；发布后 Compose HTTP/HTTPS 冒烟待 Release workflow 回填。
+- **已知不包含**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey；上传限速/直传 S3 限速、Helm/K8s、Playwright E2E；`cargo deny`/镜像扫描仍为后续项。
 
 ## 0.12 v0.5.1 发布：M18 Redis 共享限流与 M20 TOTP 安全中心（2026-12-28）
 

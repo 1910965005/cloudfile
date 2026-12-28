@@ -2,7 +2,7 @@
 
 详细发布产物、GHCR 镜像、Compose 模板、HTTPS/Caddy 与备份说明见 [生产部署与发布指南](../deployment.md)。本页给出最简操作路径。
 
-> 当前生产支持版本是 `v0.5.1`（M18 + M20；未创建 `v0.5.0` tag），生产 Compose 已向 API 注入 TOTP 配置。M19 边缘限速/Compose 扩展与 M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
+> 当前生产支持版本是 `v0.5.2`（M18 + M19 + M20；未创建 `v0.5.0` tag），生产 Compose 已向 API 注入 TOTP 配置，并支持分类 Nginx 边缘限速（默认关闭）与 Redis/外部 DB/外部 S3 overlay。M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
 
 ## 1. 部署形态
 
@@ -21,7 +21,7 @@
 - `ghcr.io/1910965005/cloudfile:<tag>`（api/worker/dav/preview-worker；内含 `cloudfile-cli`）
 - `ghcr.io/1910965005/cloudfile-web:<tag>`
 
-当前 `v0.4.0` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
+当前 `v0.5.2` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用（`v0.5.1` / `v0.4.0` 为历史版本）。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
 
 ```bash
 cd deploy/compose
@@ -60,7 +60,7 @@ CLOUDFILE_COOKIE_SECURE=true
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.4.0`；对应 GHCR 镜像 tag |
+| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.5.2`；对应 GHCR 镜像 tag |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER/PASSWORD/DB`、`RUSTFS_ACCESS_KEY/SECRET_KEY` | 数据库/对象存储凭据，`init-prod-env.sh` 自动生成强随机值 |
 | `CLOUDFILE_WEB_BASE_URL` | 站点 URL；HTTP 默认 `http://localhost`，HTTPS 为 `https://<domain>` |
@@ -71,6 +71,9 @@ CLOUDFILE_COOKIE_SECURE=true
 | `CLOUDFILE_BACKUP_DIR` | postgres `/backups` 宿主机目录，默认 `./backups` |
 | `CLOUDFILE_UPLOAD_DIRECT_ENABLED` | 默认 `false` 同源中转；模式 B 需设为 `true` 并提供公网对象存储 endpoint |
 | `CLOUDFILE_OIDC_*` | 可选 OIDC；HTTPS 时回调使用 `https://<domain>/api/v1/auth/oidc/{slug}/callback` |
+| `CLOUDFILE_TOTP_*` | `CLOUDFILE_TOTP_ENABLED`、`CLOUDFILE_TOTP_ENCRYPTION_KEY`（32 字节 base64/hex）、`CLOUDFILE_TOTP_ISSUER`、`CLOUDFILE_TOTP_WINDOW`；密钥需与数据库备份分开保管 |
+| `CLOUDFILE_EDGE_*` | 边缘限速/连接/带宽分类阈值与 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（显式 IPv4 地址/CIDR，默认空）；全部默认关闭；Caddy overlay 默认只信任独立子网 `172.30.0.0/24`（`CLOUDFILE_NETWORK_SUBNET` 可覆盖） |
+| `CLOUDFILE_DATABASE_URL` / `CLOUDFILE_S3_*` | 外部 DB/S3 overlay 使用；同时会通过 profile 禁用本地对应服务 |
 
 ## 4. 反向代理与 TLS
 
@@ -89,6 +92,7 @@ CLOUDFILE_COOKIE_SECURE=true
 
 - Caddy 自动申请/续期证书；数据持久化在 `caddy-data`/`caddy-config` 卷；
 - `flush_interval -1` 禁止响应缓冲，兼容 SSE/WebDAV/流式传输；
+- `compose.caddy.yaml` 为默认网络配置独立子网 `172.30.0.0/24`，web 只信任该网段转发头；如与既有网络冲突需同时覆盖 `CLOUDFILE_NETWORK_SUBNET` 与 `CLOUDFILE_EDGE_TRUSTED_PROXIES`；
 - 局域网/自签可把域名设为 `localhost`（Caddy 内部 CA）或自行调整 Caddyfile。
 
 ### 4.2 外部反代（Nginx/Traefik/云 LB）

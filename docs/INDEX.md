@@ -35,8 +35,8 @@
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 | [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.4.0` 生产基线、M18 已完成验收、M19/M20 冻结、M17 取消与各阶段缺口 |
-| [v0.5.0 规划与设计](v0.5.0-planning.md) | M18 完成 / 其他冻结 | Redis 共享限流（M18 已验收）、Nginx 分类限速与 Compose 冒烟、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.5.2` 生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
+| [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
 
@@ -49,19 +49,19 @@
 | [运维手册](operations.md) | 轻量 Prometheus 指标、请求 ID、限流、回收站/分享/预览/备份、队列与已知边界 |
 | [Wiki 操作手册首页](wiki/Home.md) | 用户/管理员/共享/WebDAV/CLI/部署/运维/开发/API/排障/发布说明 |
 | [发布说明与里程碑](wiki/Release-Notes.md) | 每个里程碑的迁移、行为变更与验证记录 |
-| [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md) | 面向管理员/用户的 v0.5.0 冻结范围、安全边界与解冻顺序 |
+| [v0.5.0 规划（Wiki）](wiki/v0.5.0-Plan.md) | 面向管理员/用户的 v0.5.x 已完成范围、安全边界与后续冻结项 |
 
 ## 4. 测试与验证状态
 
-- GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`（fmt、clippy、全量 SQLx 集成测试、RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI 漂移、TypeScript schema 漂移、Vitest、生产构建）。
-- `v0.4.0` 已发布并验证 GitHub Release/GHCR；当前 `main` 的 v0.5 部分实现尚未验收，也没有可宣称已通过的全量验证记录。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
-- 当前环境未接入自动化 Playwright E2E（按决定暂缓）；现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest 与容器冒烟承担。v0.5 新功能的测试缺口见 [STATUS.md](STATUS.md)。
+- GitHub Actions CI（`.github/workflows/ci.yml`）在推送到 `main` 时自动执行：`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression` 与 `Current-source Compose + overlays`。
+- `v0.5.2` 已发布并验证当前源码栈、边缘回归与 Release 流程；`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前环境未接入自动化 Playwright E2E（按决定暂缓）；现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担。已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求
 
 - 架构策略变化：更新 `architecture.md`、`decisions.md` 与 `design-standards.md`，并按约定创建 `arch-vX.Y` 标签（当前 v0.9）。
 - 新功能实施：先确认专项设计/决策，再实现迁移/API/任务/Web/测试，并同步更新 OpenAPI、`docs/api-contract.md`、`.env.example`、运维/部署/Wiki 与发布说明。
 - 明确区分“已实现（已发布）/部分实现（未验收）/规划中/已取消/冻结/待决策”，不得把尚未实现或已取消的能力描述为已上线功能；Wiki 与主文档保持同一基线。
-- 当前状态只在 [STATUS.md](STATUS.md) 维护，其他文档不复制“最新提交/最近 CI”摘要；当前 `main` 的未验收 v0.5 实现不得描述为生产可用。
+- 当前状态只在 [STATUS.md](STATUS.md) 维护，其他文档不复制“最新提交/最近 CI”摘要；未验收/冻结能力不得描述为生产可用。
 - 每个里程碑在 `docs/wiki/Release-Notes.md` 记录标签、迁移、行为变更与验证结果；所有质量门禁遵循 [设计与工程标准](design-standards.md)。
 - 不再在根目录或 `docs/` 下新增 `README.md`；GitHub 首页信息统一维护在 `docs/PROJECT.md`。

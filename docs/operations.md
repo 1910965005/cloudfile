@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 日期 | 2026-12-28 |
-| 适用范围 | 生产支持基线 `v0.4.0` 的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份与排障；当前 `main` 的 v0.5 部分实现未验收，不能部署 |
+| 适用范围 | 生产支持基线 `v0.5.2`（M18/M19/M20）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份与排障；M21-M23 仍冻结 |
 | 相关文档 | [当前状态](STATUS.md)、[架构设计](architecture.md)、[v0.5 规划](v0.5.0-planning.md)、[同步协议](sync-protocol.md) |
 
 > **范围**：M17 可观测性 A 已取消，不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性。本页只描述保留的轻量 `/metrics`、请求 ID、结构化日志与现行运维边界。
@@ -114,7 +114,15 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - **异步复制/回收站批量/清理**：`copy_job`/batch 进度、`copy` 队列 Worker 并发、S3 批量 `delete_objects`/`copy_object`、任务表归档清理、清理失败/死信与最老任务年龄指标（见 [异步复制与清理架构](async-copy-cleanup-architecture.md)）。
 - **公开下载/文件请求**：下载类限流、归档 ZIP 条目/字节/时间上限、token 撤销/过期审计、`/r/{token}` 匿名上传限额与滥用控制。
 
-## 5.1 TOTP 运维要点（M20，随 v0.5.1 发布）
+## 5.1 Nginx 边缘限速运维要点（M19，随 v0.5.2 发布）
+
+- 全部 `CLOUDFILE_EDGE_*` 默认关闭；开启前按 `deploy/compose/.env.example` 配置分类请求/连接/带宽阈值，并仅将真正覆盖/追加 `X-Forwarded-For` 的代理地址写入 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（默认空，默认不信任任何转发头）。
+- Caddy overlay 默认使用独立 Compose 子网 `172.30.0.0/24` 并只信任该网段；与既有网络冲突时同时覆盖 `CLOUDFILE_NETWORK_SUBNET` 与 `CLOUDFILE_EDGE_TRUSTED_PROXIES`。直接 HTTP 模式不信任客户端转发头。
+- 边缘 429 返回统一 `rate_limited` JSON + `Retry-After`；API 自身 429 的 body 与 `Retry-After` 原样透传。`/healthz`、`/readyz`、静态资源不受限；SSE 不受连接/带宽限制；上传不做带宽限制。
+- 调整阈值或配置后需重启 web 容器并检查 `nginx -t`/容器启动日志；排查时先确认生成配置 `/etc/nginx/edge/{http,api,auth,download,dav,bandwidth-*}.inc` 与受信代理列表。
+- 回归：`docker/prod/test-edge-config.sh`、`docker/prod/test-edge-runtime.sh` 与 `scripts/smoke-current-compose.sh source-edge` 均由 CI 执行。
+
+## 5.2 TOTP 运维要点（M20，随 v0.5.1 发布）
 
 - `CLOUDFILE_TOTP_ENABLED=false` 可临时停用二次验证并保留用户原有配置，用于密钥事故应急；恢复后原配置继续生效。
 - `CLOUDFILE_TOTP_ENCRYPTION_KEY` 必须是 32 字节密钥（base64 或 64 位 hex）；缺失、格式错误或与已有密文不匹配时 API 拒绝启动，需恢复原密钥或临时禁用后重置用户重新绑定。
@@ -123,7 +131,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 6. 已知边界
 
-- `v0.4.0` 限流为单进程内存实现，多实例部署需要边缘/网关统一限流；当前 `main` 的 M18 Redis 共享限流已验收但尚未发布，不改变已发布版本的承诺。Redis 只用于限流，不承载 SSE 或缓存。
+- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭。Redis 只用于限流，不承载 SSE 或缓存。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。

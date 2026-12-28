@@ -7,9 +7,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.5.1` 已发布**（M18 Redis 共享限流 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M19 边缘限速/Compose、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结且不在本次发布声明中；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.5.2` 已发布**（M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结且不在本次发布声明中；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18 Redis 共享限流 + M20 TOTP；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -38,10 +38,10 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
-| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.5.1 生产基线、M18/M20 已完成、M19 与后续冻结、已知缺口 |
-| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前大阶段 M18 的小阶段目标与完成记录 |
+| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.5.2 生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
+| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前大阶段 M19 的小阶段目标与完成记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
-| [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.0 冻结范围：Redis 共享限流、边缘/部署、TOTP；M17 已取消 |
+| [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.x 范围：M18 共享限流、M19 边缘/部署、M20 TOTP；M17 已取消 |
 | [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 修订决策、架构、接口目标、缺口与验收清单 |
 | [全方位安全测试与加固](../security-testing.md) | 安全/运维/评审 | 威胁模型、OWASP 类安全测试矩阵、本轮发现修复与残余风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
@@ -78,8 +78,8 @@
 - 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
-- **v0.5.1 已发布**：M18 Redis 共享限流与 M20 TOTP 安全中心已完成验收并发布，包含 `/mfa`、账号安全中心、128-bit 恢复码与 `/admin/security` 管理员重置。M19 边缘限速/Compose、M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
-- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产只支持 `v0.4.0`，不要部署当前 `main`
+- **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.5.2`，M21-M23 冻结能力勿用于生产
 
 ## 5. 重要安全提示
 
