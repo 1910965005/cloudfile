@@ -67,7 +67,7 @@ start_nginx() {
     -p 127.0.0.1::8080 \
     -v "$repo_root:/src:ro" \
     "${env_args[@]}" \
-    nginx:1.29-alpine \
+    nginx:1.30.9-alpine \
     sh -c 'mkdir -p /etc/nginx/edge; cp /src/docker/prod/nginx-api-proxy.inc /etc/nginx/edge/api-proxy.inc; cp /src/docker/prod/nginx.conf.template /etc/nginx/conf.d/default.conf; /src/docker/prod/edge-config.sh /etc/nginx/edge; exec nginx -g "daemon off;"' \
     >/dev/null
   local port

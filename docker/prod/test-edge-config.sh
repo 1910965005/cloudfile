@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside nginx:1.29-alpine with the repository mounted at /src.
+# Runs inside nginx:1.30.9-alpine with the repository mounted at /src.
 set -eu
 
 out=/etc/nginx/edge

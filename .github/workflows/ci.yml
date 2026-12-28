@@ -212,6 +212,35 @@ jobs:
           tags: ghcr.io/${{ github.repository_owner }}/cloudfile-web:ci
           cache-from: type=gha,scope=m19-compose-web
           cache-to: type=gha,mode=max,scope=m19-compose-web
+      - name: Scan current cloudfile image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/${{ github.repository_owner }}/cloudfile:ci
+          format: table
+          output: trivy-cloudfile.txt
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan current cloudfile-web image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/${{ github.repository_owner }}/cloudfile-web:ci
+          format: table
+          output: trivy-cloudfile-web.txt
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Upload image scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-reports
+          path: |
+            trivy-cloudfile.txt
+            trivy-cloudfile-web.txt
+          if-no-files-found: warn
       - name: Smoke current source stack
         run: bash scripts/smoke-current-compose.sh source
       - name: Smoke current source stack with edge limits
@@ -236,7 +265,7 @@ jobs:
           docker run --rm \
             --add-host api:127.0.0.1 --add-host dav:127.0.0.1 \
             -v "$PWD:/src:ro" \
-            nginx:1.29-alpine \
+            nginx:1.30.9-alpine \
             sh /src/docker/prod/test-edge-config.sh
       - name: Pull edge runtime stub image
         run: docker pull python:3.12-alpine
