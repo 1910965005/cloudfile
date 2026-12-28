@@ -7,8 +7,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | `v0.4.0` 已发布（Web 批量操作、PWA、活跃会话、审计导出、trigram 搜索索引、安全回归加固）；`v0.5.0` 文档设计完成：Redis 共享限流/SSE、Compose 发布冒烟、TOTP、OIDC 角色 RBAC、组织/租户管理员与 Passkey（后期）；发布后 Compose 冒烟脚本已先行落地 |
-| 最近全量 CI | **成功**（GitHub Actions [run 52063884771](https://github.com/1910965005/cloudfile/actions/runs/52063884771)，提交 `af98ac3`：Rust workspace + integration、OpenAPI contract + Web 全部步骤通过；`v0.4.0` 已发布并通过发布后 Compose 冒烟验证） |
+| 当前基线 | `v0.4.0` 是唯一生产支持版本。当前 `main` 含未验收的 v0.5 部分实现，**开发冻结中**：M18 Redis 共享限流/M19 边缘限速与 Compose/M20 TOTP 仅部分实现，M17 已取消，组织/OIDC RBAC/Passkey 冻结；详见[当前状态](../STATUS.md) |
+| 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)（协作体验与安全基线，含 CLI-9 精简输出/`--detail`/`upload --to`）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
@@ -38,8 +38,9 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
-| [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.0 多实例、可观测性、TOTP、组织与 OIDC RBAC 范围 |
-| [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 决策、架构、接口草案、迁移与验收清单 |
+| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：生产基线、冻结范围、各里程碑实际状态与未验收缺口 |
+| [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.0 冻结范围：Redis 共享限流、边缘/部署、TOTP；M17 已取消 |
+| [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 修订决策、架构、接口目标、缺口与验收清单 |
 | [全方位安全测试与加固](../security-testing.md) | 安全/运维/评审 | 威胁模型、OWASP 类安全测试矩阵、本轮发现修复与残余风险 |
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | 领域详细设计 |
@@ -74,8 +75,9 @@
 **未实现/后续**
 - 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
-- Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；TOTP/Passkey、ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、OTel、多实例共享限流、SDK；Playwright/E2E 按决定暂缓
-- 计费/套餐/支付模块（当前无内置商业化计费）
+- Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
+- **v0.5 当前冻结项**：M18 Redis 共享限流、M19 边缘限速/Compose、M20 TOTP 尚无一项通过验收；TOTP 没有可用的 Web 登录二次验证/安全中心，禁止启用。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始并冻结。M17 可观测性（OTel/Grafana/告警模板）已取消，不再列入路线。
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产只支持 `v0.4.0`，不要部署当前 `main`
 
 ## 5. 重要安全提示
 

@@ -32,7 +32,7 @@ cloudfile 采用 API-first 的模块化单体 + 独立后台 Worker 架构，当
 3. **协作与生命周期能力缺失**：删除为立即释放配额并清理，尚未支持回收站/延迟清理、文件版本、复制、公开分享链接与完整共享 UI。
 4. **高级内容能力缺失**：预览仅支持静态图片；无视频首帧、PDF 首页、Office 预览、内容扫描/去重、未知大小流式上传。
 5. **客户端生态缺失**：没有 Rust CLI、发布策略、Tauri 桌面端；`upload-core` 仍位于 `web/src/upload-core`，续传元数据使用 `localStorage`。
-6. **可观测性与工程门禁仍有后续项**：OTel OTLP 导出、多实例共享限流、`cargo nextest`/`cargo deny`、Playwright E2E 尚未纳入。
+6. **运维与工程门禁现状**：M17 复杂观测性（OTel/Grafana/告警模板）已取消；保留轻量 `/metrics`、请求 ID 与日志。多实例共享限流仍为未验收部分实现；`cargo nextest`/`cargo deny`、镜像扫描与 Playwright E2E 尚未纳入 CI。
 7. **验证注意项**：本机资源受限，Rust 全量构建耗时较长；C/B 后已运行定向测试与全 workspace clippy，下一大阶段开始前应补一次完整 `cargo test --workspace --all-targets` 基线。
 
 ### 1.3 设计原则与约束
@@ -561,5 +561,5 @@ server {
 ## 11. 实施进展快照（2026-12-25）
 
 - 已完成：M1 Web Phase 2 文件管理交互；M2 生产 Web 镜像/Nginx SPA fallback 与 `deploy/compose/compose.yaml` + 部署文档（Playwright E2E 待后续）；M3 Web Phase 3 设置/管理后台与管理员空间配额列表 API；M4 首期回收站（含文件夹子树、保留期 Worker 清理）、文件与文件夹只读分享链接、文件复制与 `/s/{token}` 公开只读页。
-- 部分完成：M5 `upload-core` 已抽为 `web/packages/upload-core` workspace 包、生产 Nginx 启用 gzip；文件版本（`file_version` 与新版本上传）、视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重、CLI/桌面端、OTel 与 Playwright E2E 仍按阶段 12/13 与后续迭代推进。
+- 历史剩余项：M5 `upload-core` 已抽为 `web/packages/upload-core` workspace 包、生产 Nginx 启用 gzip；文件版本与 CLI 后续已交付。视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重与桌面端仍未实现；M17 复杂观测性已取消；Playwright E2E 暂缓。当前实际状态见 [STATUS.md](STATUS.md)。
 - 需要补跑：完整 `cargo test --workspace --all-targets` 与 Playwright E2E 门禁。

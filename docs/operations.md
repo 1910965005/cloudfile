@@ -1,12 +1,14 @@
-# cloudfile 运维、可观测性与生产加固指南（v0.7 / 阶段 8）
+# cloudfile 运维、轻量指标与生产加固指南（v0.7 / 阶段 8）
 
 | 项目 | 内容 |
 | --- | --- |
-| 日期 | 2026-12-24 |
-| 适用范围 | 阶段 8 首期生产加固：指标、请求 ID、限流/并发保护、配额管理 API、备份与运维手册 |
-| 相关文档 | [架构设计](architecture.md)、[当前状态与任务规划](roadmap.md)、[同步协议](sync-protocol.md) |
+| 日期 | 2026-12-28 |
+| 适用范围 | 生产支持基线 `v0.4.0` 的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、备份与排障；当前 `main` 的 v0.5 部分实现未验收，不能部署 |
+| 相关文档 | [当前状态](STATUS.md)、[架构设计](architecture.md)、[v0.5 规划](v0.5.0-planning.md)、[同步协议](sync-protocol.md) |
 
-## 1. 可观测性
+> **范围**：M17 可观测性 A 已取消，不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性。本页只描述保留的轻量 `/metrics`、请求 ID、结构化日志与现行运维边界。
+
+## 1. 轻量运维与指标基线
 
 ### 1.1 Prometheus 指标端点
 
@@ -50,7 +52,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - `429 Too Many Requests`，错误码 `rate_limited`，带 `Retry-After` 头。
 - `503 Service Unavailable`，错误码 `server_busy`（并发槽耗尽时）。
 
-`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。多实例部署时进程内限制相互独立，建议同时在入口代理配置全局限流。
+`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。`v0.4.0` 的限流为单进程内存实现，多实例部署应在入口代理配置全局限流。当前 `main` 已有未验收的 M18 Redis 共享限流代码；Redis SSE Pub/Sub 尚未实现，跨实例 SSE 仍使用 PostgreSQL `LISTEN/NOTIFY`。在 M18 验收前不得依赖 Redis 限流/SSE 或对外宣称可用。
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -114,7 +116,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 6. 已知边界
 
-- 限流为单进程内存实现，多实例部署需要边缘/网关统一限流。
+- `v0.4.0` 限流为单进程内存实现，多实例部署需要边缘/网关统一限流；当前 `main` 的 Redis 共享限流为未验收部分实现，不改变已发布版本的承诺。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
-- OpenTelemetry OTLP 导出与 Playwright E2E 流水线仍可在后续迭代补充；当前以结构化日志、请求/任务 ID 与 Prometheus 指标为首期可观测性基线。
+- 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。

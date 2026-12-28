@@ -2,7 +2,7 @@
 
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计 v0.9](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
-> 当前基线：架构 v0.9.1；v0.8 首批 M6-M10、M11 共享安全/授权管理与独立 `cloudfile-cli`（CLI-1~CLI-8，含交互式 shell、设备授权登录与视觉体验）已实现。最近全量 CI：提交 `8757d06` 的 GitHub Actions `Rust workspace + integration` 与 `OpenAPI contract + Web` 两个 job 全部通过（[run 52009111990](https://github.com/1910965005/cloudfile/actions/runs/52009111990)）。
+> 当前基线：架构 v0.9.1；`v0.4.0` 是生产支持版本，包含 v0.8 首批 M6-M10、M11 共享安全/授权管理、独立 `cloudfile-cli` 与 v0.4 协作/安全能力。当前 `main` 的 v0.5 部分实现（M18/M19/M20）**未验收且已冻结**，M17 可观测性 A 已取消；状态与验证结论统一见 [STATUS.md](../STATUS.md)，不在本页维护 CI 摘要。
 
 ## 1. 设计原则
 
@@ -59,7 +59,7 @@ api
 | `crates/cloudfile-dav/` | 独立 WebDAV 网关（Token、锁、流式、版本/回收站） | [共享与 WebDAV 架构 §6](../sharing-webdav-architecture.md) |
 | `crates/cloudfile-cli/` | 独立官方 CLI `cloudfile-cli`：配置/profile/临时 Token、API 客户端、传输引擎（proxy/direct/分片并发/CRC64NVME/续传）、本地同步引擎（pull/push/status/watch）、集成测试 | [cloudfile-cli 架构](../cli-architecture.md) |
 | `web/` | React SPA + `@cloudfile/upload-core` + Vitest | [Web 界面指南](../web-ui-guide.md) |
-| `crates/cloudfile/migrations/0001..0013` | 数据库迁移（只追加） | [项目规划 §2.3](../project-planning.md) |
+| `crates/cloudfile/migrations/0001..0016` | 数据库迁移（只追加；0014 设备授权、0015 搜索索引、0016 未验收 TOTP） | [项目规划 §2.3](../project-planning.md) |
 
 ## 4. 核心数据流
 
@@ -105,7 +105,7 @@ api
 | 请求/集成 | `file_request`, `file_request_upload`, `webhook`, `webhook_delivery` | Token 哈希；公开上传复用上传状态机/配额；投递重试/死信 |
 | 同步/预览/DAV | `space_sync_state`, `sync_change`, `preview_asset`, `preview_pack`, `dav_lock` | 同步 seq 单调；预览按源 blob 派生；DAV 锁过期可清理 |
 
-迁移 `0001..0013` 只追加不修改历史；详见 [项目详细规划 §2.3](../project-planning.md) 与各迁移文件。
+迁移 `0001..0016` 只追加不修改历史；`0016_totp_2fa.sql` 属于未验收的 v0.5 部分实现；详见 [项目详细规划 §2.3](../project-planning.md) 与各迁移文件。
 
 ## 6. 安全与运维边界
 
@@ -117,7 +117,7 @@ api
 ## 7. 接口契约与契约流程
 
 - 统一约定（认证、错误码、分页、202 异步 job/batch、能力 Token、Webhook、SSE）见 [API 契约与接口规范](../api-contract.md)。
-- OpenAPI 路径覆盖：Axum 注册路由 90 个，其中 88 个业务/认证/管理路径全部登记在 `openapi/openapi.json`；仅 `/metrics` 与 `/api/v1/openapi.json`（运维/契约端点）不在 schema 中。
+- OpenAPI 路径覆盖：当前 `openapi/openapi.json` 生成 103 个路径（其中包含未验收的 v0.5 TOTP 路径）；`/metrics` 与 `/api/v1/openapi.json`（运维/契约端点）不在 schema 中。契约已生成不等于功能已验收，状态见 [STATUS.md](../STATUS.md)。
 - 修改流程：Rust DTO/utoipa → 生成 `openapi/openapi.json` → `pnpm generate:api` → 提交 `schema.d.ts`；CI 执行契约漂移检查、Web 测试/构建、全量 Rust 测试与 RustFS 兼容套件。
 - 兼容性：优先新增可选字段/新端点；行为变更写入 [发布说明](Release-Notes.md) 与 [决策记录](../decisions.md)。
 

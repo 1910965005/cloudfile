@@ -27,7 +27,7 @@ crates/
       metrics.rs         Prometheus 指标注册/渲染
       rate_limit.rs      令牌桶限流/并发槽
       state.rs           AppState（DB/Storage/OIDC/Metrics/RateLimiter/PreviewCache/SyncHub）
-    migrations/          0001..0013 SQLx 迁移
+    migrations/          0001..0016 SQLx 迁移（0016 为未验收 TOTP）
     tests/               SQLx 集成测试（api/auth/metadata/upload/download/preview/sync/worker/ops_metrics/trash/share_links/shares_internal/copy/async_jobs/versions/file_requests/m10_features/m11_sharing...）
   cloudfile-storage/     S3 适配与 RustFS 兼容套件
   cloudfile-preview/     独立预览 Worker crate（图片解码缩放/清理/pack 封口）
@@ -98,7 +98,7 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
   3. 运行 `cargo test -p cloudfile --test <相关测试>`；
   4. 确认 dev 栈重启 API 时迁移成功；
   5. 生产遵循 expand/contract，不修改已提交的历史迁移。
-- 当前迁移：0001 任务队列、0002 身份/空间/元数据/授权/审计、0003 OIDC、0004 上传/配额、0005 预览、0006 同步、0007 回收站、0008 分享链接、0009 文件版本、0010 WebDAV 锁、0011 异步复制/回收站批量、0012 文件请求/搜索/活动/Webhook、0013 分享安全与授权管理（M11）。
+- 当前迁移：0001 任务队列、0002 身份/空间/元数据/授权/审计、0003 OIDC、0004 上传/配额、0005 预览、0006 同步、0007 回收站、0008 分享链接、0009 文件版本、0010 WebDAV 锁、0011 异步复制/回收站批量、0012 文件请求/搜索/活动/Webhook、0013 分享安全与授权管理（M11）、0014 设备授权、0015 搜索 trigram、0016 TOTP（未验收 v0.5 M20）。
 - SQLx 0.9 要求 `query_as` 使用静态 SQL 字符串（动态 SQL 会编译报错）；避免用 `format!` 拼接查询。
 
 ## 5. 新增后端能力的流程
@@ -130,14 +130,14 @@ git diff --exit-code -- openapi/openapi.json web/src/api/schema.d.ts
 ## 8. 测试与质量门禁
 
 - **cloudfile-cli 测试/构建**：`cargo test -p cloudfile-cli` 覆盖配置/错误/CRC64 单元测试、Mock 服务重试与退出码测试、真实 API 集成测试；`scripts/build-cli.sh`（host/linux-musl/windows-gnu/android-aarch64/android-termux）与 `.github/workflows/release.yml` 在统一 `vX.Y.Z` tag 上构建 CLI 三平台产物与 GHCR 镜像（linux/amd64）并创建 GitHub Release。
-- **GitHub Actions 全量 CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）；最近一次提交 `e4e9a17` 全部成功（run 51862860456）。
+- **GitHub Actions CI**（`.github/workflows/ci.yml`，公开仓库 GitHub-hosted `ubuntu-latest`）在 push 到 `main` 时自动执行：`Rust workspace + integration`（fmt/clippy/全量 SQLx 集成测试/RustFS 兼容套件）与 `OpenAPI contract + Web`（OpenAPI/TS schema 漂移/Web tests/build）。当前状态与验证结论统一见 [STATUS.md](../STATUS.md)，本页不记录“最近一次提交”。
 - 提交前至少：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、受影响 Rust 测试、OpenAPI/schema 漂移检查、Web typecheck/test/build。
 - 阶段合并前：完整 `cargo test --workspace --all-targets`、RustFS 兼容套件（涉及存储变更时）、生产 Compose 配置检查（涉及部署变更时）。
 - 资源不足时可把全量测试放后台执行，期间只做文档/非 Cargo 工作，避免同时启动多个 Cargo 任务。
 
 ## 9. 扩展方向指引
 
-> 当前路线：v0.8 首批 M6-M10 已实现；M11 正在实现共享安全（密码/次数/固定版本/统计/manifest）与内部授权/成员管理；之后按优先级推进 OTel/告警、媒体预览、内容服务与客户端生态；E2E 暂缓。详见 [项目详细规划](../project-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
+> 当前路线：`v0.4.0` 是生产支持基线，v0.8 首批 M6-M10 与 M11 首期均已实现。`v0.5.0` 已冻结：M17 可观测性 A 取消，M18/M19/M20 仅部分实现且未验收，M21-M23 未开始；先完成文档基线评审，再按单项解冻。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
 
 
 - 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。

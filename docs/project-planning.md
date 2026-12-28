@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.9 当前状态与后续规划（v0.8 首批 M6-M10 与 M11 共享安全与授权管理首期已实现） |
-| 日期 | 2026-12-26 |
-| 当前实现基线 | `main`（v0.9 文档基线；v0.8 首批实现提交 `ec9fa11` 及后续 M11 提交，见 `git log`） |
+| 文档状态 | 历史规划与后续路线；当前实际状态统一见 [STATUS.md](STATUS.md) |
+| 日期 | 2026-12-28 |
+| 当前生产基线 | `v0.4.0`（已发布）；当前 `main` 含未验收 v0.5 部分实现，冻结中，不得部署 |
 | 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
@@ -147,22 +147,21 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | Web | 批量选择/批量移入回收站/同空间批量移动已在 v0.4 首批实现；TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计高级检索 UI、IndexedDB 续传持久化仍未实现 |
 | WebDAV/CLI | `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；CLI 直传快捷流程与容器自动化集成测试待补 |
 | 搜索/同步 | 搜索已启用 `pg_trgm` GIN 名称索引（v0.4 首批迁移 0015），全文/标签/收藏未实现；同步同节点折叠/分区按指标推进 |
-| 生态/可观测性 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4 首批实现；OpenAPI SDK 发布、Tauri 桌面端、OTel OTLP、多实例共享限流、`cargo nextest`/`cargo deny`、告警规则自动化未完成；Playwright E2E 暂缓 |
+| 生态 / 运维 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4.0 实现；OpenAPI SDK 发布、Tauri 桌面端、`cargo nextest`/`cargo deny`、镜像扫描未完成；M17 可观测性 A（OTel/Grafana/告警模板）已取消；M18 Redis 共享限流与 M20 TOTP 仅部分实现，见 [STATUS.md](STATUS.md)；Playwright E2E 暂缓 |
 | 生产 | 无内置 TLS 自动签发容器、Kubernetes/Helm、云厂商 IaC；由部署方外部代理提供 TLS |
 
-### 2.9 v0.4 首批增量（开发中）
+### 2.9 v0.4 首批增量（已随 v0.4.0 发布）
 
 - A：文件页批量移动/移入回收站；D1：活跃会话 API/设置页；D2：管理员审计 JSON/CSV 导出；B：`0015_search_trgm.sql` 搜索名称索引；E1：PWA manifest/图标/静态壳 Service Worker。
 - 约束：PWA Service Worker 不缓存 API/认证/指标/健康检查；会话撤销只作用 `user_session`，不影响 API Token；审计导出仅平台管理员并写 `audit.exported`。
 
-### 2.10 v0.5.0 规划增量（设计完成，按里程碑实施）
+### 2.10 v0.5.0 当前范围（开发冻结，未验收）
 
-- **生产多实例**：可选 Redis 共享限流 + SSE Pub/Sub（运行时降级不阻断主服务；多实例未配 Redis 拒绝启动）；仅第一阶段，不做 DB 缓存。
-- **可观测性**：方案 A（仅 API HTTP OTel spans/metrics/logs，不做异步 traceparent 串联）+ Grafana/告警模板。
-- **边缘与发布**：Nginx 真实 IP + `limit_req`/`limit_conn`/`limit_rate`（默认关闭、429 JSON + `Retry-After`）；Compose-only，新增 Redis/外部 DB/S3 overlay；tag 发布后自动 HTTP/HTTPS Compose 冒烟。
-- **账号安全**：TOTP 全量可选 + 恢复码 + 本租户平台管理员重置（原因/审计）+ 服务器 break-glass CLI；Passkey 后期。
-- **组织与 RBAC**：新增组织实体/多组织切换/租户管理员与用户/团队/空间/成员/角色管理 UI；OIDC 精确角色映射（claim 可配、DB/API/UI、登录同步覆盖本地手工授予、可自动平台管理员、全审计）；env 仅首次初始化。
-- 详见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+- 状态唯一来源：[STATUS.md](STATUS.md)。`v0.4.0` 是当前生产基线；`main` 上的 v0.5 代码不得用于生产。
+- **已取消**：M17 可观测性 A 全部内容（OTel/OTLP、Grafana、Prometheus 告警模板及其他复杂观测性）；保留既有轻量 `/metrics`、请求 ID 与结构化日志。
+- **部分实现**：M18 Redis 共享限流（Redis SSE Pub/Sub 尚未实现，当前跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`）；M19 Nginx 分类限速/Compose 启动验证；M20 TOTP（缺 Web、测试与部署接线，禁止启用）。
+- **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需先完成文档基线评审与前序验收，再单独决定排期。
+- 详细设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 ## 3. 质量基线与验证方式
 
@@ -222,7 +221,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤）（**活动/Webhook 首期已实现；通知渠道/管理 UI 待后续**） | [API 契约与接口规范](api-contract.md) |
 | 5 | E2E（Playwright 等）**暂不纳入**当前路线，按用户决定后续恢复排期 | — |
 
-> 实施顺序：M6-M10 已完成首期；当前 M11 推进 7.1/7.2 分享安全与内部授权管理首期；之后按优先级推进 OTel/告警/CI 加固（不含 E2E）、媒体预览、内容服务与客户端生态。每项按 [设计与工程标准](design-standards.md) 与 [API 契约与接口规范](api-contract.md) 拆分迁移/API/任务/Web/测试。
+> 实施顺序：M6-M10 与 M11 首期已完成；当前 v0.5 处于冻结/文档基线重整，按 [STATUS.md](STATUS.md) 单项解冻。M17 可观测性（OTel/Grafana/告警模板）已取消；后续再按优先级推进 CI 加固（不含 E2E）、媒体预览、内容服务与客户端生态。每项按 [设计与工程标准](design-standards.md) 与 [API 契约与接口规范](api-contract.md) 拆分迁移/API/任务/Web/测试。
 
 ### 4.2 阶段路线图
 
@@ -264,11 +263,11 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 
 | 编号 | 任务 | 内容与交付 | 验收 |
 | --- | --- | --- | --- |
-| 8-O1 | OpenTelemetry OTLP | 可选 OTLP exporter（metrics/trace/log 关联），通过环境变量开关；保留 `/metrics` 兼容 | trace 跨 API→任务→Worker 关联；关闭时零外部依赖 |
+| 8-O1 | 复杂观测性（已取消） | M17 可观测性 A 全部取消：不做 OTel/OTLP、Grafana、Prometheus 告警模板；仅保留轻量 `/metrics`、请求 ID 与结构化日志 | 不纳入后续排期 |
 | 8-R1 | 多实例共享限流与网关 | 支持入口代理限流模板/配置；评估 Redis/共享计数器（按部署需要）；限流配置文档 | 多实例超限一致返回 429/503；压测报告 |
 | 8-E1 | Playwright E2E（暂缓） | 按用户决定暂不纳入当前路线；保持 Rust/Web 组件/容器冒烟门禁，后续另行恢复排期 | — |
 | 8-T1 | Rust 工程工具 | `cargo nextest`、`cargo deny`、依赖审计与安全策略配置；CI 门禁文档化 | 本地/CI 均通过 |
-| 8-A1 | 告警与仪表盘 | 基于 `docs/operations.md` 指标提供 Prometheus 规则示例与 Grafana 仪表盘 JSON/说明 | 可导入并覆盖死信/队列/上传/预览/限流/DB 可用性 |
+| 8-A1 | 告警与仪表盘（已取消） | M17 已取消：不提供 Prometheus 告警规则/Grafana Dashboard 模板；保留现有 `/metrics` 供外部按需自行抓取 | 不纳入后续排期 |
 | 9-W1 | Web 工程完善 | 批量选择/批量操作、TanStack Virtual 大目录、RHF/Zod 表单校验、API Token/管理页错误态完善、移动端交互、可访问性审计 | 组件测试/性能基准/可访问性检查 |
 
 ### 4.3 建议实施顺序与里程碑
@@ -281,7 +280,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | M9 | 文件夹异步复制 + 回收站批量/清空 + 高性能清理（AJ1-AJ5） | 5-8 人日 | copy_job、批次清理、S3 批量/复制、队列/指标 |
 | M10 | 文件请求（7.3）+ 搜索（7.4）+ 活动/Webhook（7.6） | 5-9 人日 | `/r/{token}`、搜索 API/索引、活动/通知/Webhook |
 | M11（首期已实现） | 共享安全与授权管理首期（7.1/7.2 增强） | 4-7 人日 | 分享密码/访问与下载次数/固定版本/统计/manifest+aria2；目录查找、节点授权与空间成员管理 UI + 测试 |
-| M12 | OTel/告警/CI 加固（不含 E2E，E2E 暂缓） | 3-5 人日 | OTel 开关、告警规则/仪表盘、nextest/deny |
+| M12 | CI 加固（不含 E2E，E2E 暂缓） | 2-3 人日 | `nextest`/`deny` 与镜像扫描；M17 OTel/Grafana/告警模板已取消，不在此里程碑 |
 | M13 | 预览扩展（12-V1~V3） | 6-10 人日（取决于媒体工具链与镜像体积决策） | 视频/PDF/Office 预览 Worker + 测试 |
 | M14 | 高级传输与内容（12-U1/S1/S2） | 8-12 人日 | 未知大小上传、扫描钩子、可选去重 |
 | M15（CLI 首期已实现） | 独立 cloudfile-cli + 同步引擎前身（13-C1） | 6-10 人日 | 独立 crate/自动发现、CLI-1~5 首期、真实 API 集成测试、三平台构建脚本/流程 |
@@ -292,7 +291,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 ### 4.4 优先级与资源分配建议
 
 - **P0（先做）**：文件版本、回收站批量、复制/移动完善、Playwright E2E 核心流程、完整全量测试门禁稳定。
-- **P1（随后）**：分享/协作 UI 增强、OTel/告警仪表盘、视频/PDF 预览、未知大小流式上传。
+- **P1（随后）**：分享/协作 UI 增强、轻量运维基线完善（不引入 OTel/Grafana/告警模板）、视频/PDF 预览、未知大小流式上传。
 - **P2（按需）**：Office 预览、内容扫描/去重、WebDAV、Rust CLI、Tauri 桌面端、PWA。
 - 每迭代只并行一个大型后端编译任务；Web 与文档工作可在后端编译期间并行；每阶段保持小提交和标签。
 
