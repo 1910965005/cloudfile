@@ -149,5 +149,9 @@ async fn db_check_reports_injected_corruption(pool: PgPool) {
         );
     }
 
-    assert!(report.render_text().contains("database integrity check: failed"));
+    assert!(
+        report
+            .render_text()
+            .contains("database integrity check: failed")
+    );
 }
