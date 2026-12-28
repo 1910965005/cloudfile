@@ -1,0 +1,158 @@
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use cloudfile::{
+    metrics::{DbMetrics, Metrics},
+    rate_limit::{RateLimitSettings, RateLimiter},
+    router,
+    state::AppState,
+};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+fn redis_url() -> String {
+    std::env::var("CLOUDFILE_TEST_REDIS_URL")
+        .expect("CLOUDFILE_TEST_REDIS_URL must be set for Redis integration tests")
+}
+
+fn settings(enabled: bool, api_per_minute: u32) -> RateLimitSettings {
+    RateLimitSettings {
+        enabled,
+        api_per_minute,
+        auth_per_minute: api_per_minute,
+        upload_per_minute: api_per_minute,
+        download_per_minute: api_per_minute,
+        preview_per_minute: api_per_minute,
+        max_concurrent_requests: 16,
+    }
+}
+
+#[tokio::test]
+async fn two_limiters_share_one_redis_bucket() {
+    let prefix = format!("test-shared-{}", Uuid::now_v7());
+    let limiter_a = RateLimiter::with_redis_url(
+        settings(true, 2),
+        Metrics::new(),
+        Some(&redis_url()),
+        &prefix,
+        true,
+    );
+    let limiter_b = RateLimiter::with_redis_url(
+        settings(true, 2),
+        Metrics::new(),
+        Some(&redis_url()),
+        &prefix,
+        true,
+    );
+    let client = format!("client-{}", Uuid::now_v7());
+
+    assert!(limiter_a.check_async(&client, "api").await.is_ok());
+    assert!(limiter_b.check_async(&client, "api").await.is_ok());
+    let retry_after = limiter_b
+        .check_async(&client, "api")
+        .await
+        .expect_err("third request must be limited across instances");
+    assert!(retry_after >= 1);
+    assert!(
+        limiter_a.check_async("another-client", "api").await.is_ok(),
+        "different clients must not share a bucket"
+    );
+}
+
+#[tokio::test]
+async fn redis_backed_routers_share_429_response_across_instances() {
+    let prefix = format!("test-http-{}", Uuid::now_v7());
+    let limiter_a = RateLimiter::with_redis_url(
+        settings(true, 2),
+        Metrics::new(),
+        Some(&redis_url()),
+        &prefix,
+        true,
+    );
+    let limiter_b = RateLimiter::with_redis_url(
+        settings(true, 2),
+        Metrics::new(),
+        Some(&redis_url()),
+        &prefix,
+        true,
+    );
+    let app_a = router(AppState::new().with_rate_limiter(limiter_a));
+    let app_b = router(AppState::new().with_rate_limiter(limiter_b));
+    let client = format!("203.0.113.{}", (Uuid::now_v7().as_u128() % 200) + 10);
+
+    for app in [app_a.clone(), app_b.clone()] {
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/info")
+                    .header("x-forwarded-for", &client)
+                    .body(Body::empty())
+                    .expect("valid request"),
+            )
+            .await
+            .expect("request succeeds");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    let response = app_a
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/info")
+                .header("x-forwarded-for", &client)
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .is_some_and(|seconds| seconds >= 1)
+    );
+}
+
+#[tokio::test]
+async fn redis_failure_falls_back_to_memory_and_records_metrics() {
+    let metrics = Metrics::new();
+    let limiter = RateLimiter::with_redis_url(
+        settings(true, 1),
+        metrics.clone(),
+        Some("redis://127.0.0.1:1/0"),
+        &format!("test-fallback-{}", Uuid::now_v7()),
+        false,
+    );
+    let client = format!("fallback-{}", Uuid::now_v7());
+
+    assert!(limiter.check_async(&client, "api").await.is_ok());
+    let retry_after = limiter
+        .check_async(&client, "api")
+        .await
+        .expect_err("fallback memory bucket must enforce the limit");
+    assert!(retry_after >= 1);
+
+    let rendered = metrics.render(&DbMetrics::default());
+    assert!(rendered.contains("cloudfile_rate_limit_fallback_total 2"));
+    assert!(rendered.contains("cloudfile_redis_errors_total 2"));
+}
+
+#[tokio::test]
+async fn disabled_rate_limit_does_not_call_redis_or_fallback() {
+    let metrics = Metrics::new();
+    let limiter = RateLimiter::with_redis_url(
+        settings(false, 1),
+        metrics.clone(),
+        Some("redis://127.0.0.1:1/0"),
+        &format!("test-disabled-{}", Uuid::now_v7()),
+        false,
+    );
+
+    assert!(limiter.check_async("client", "api").await.is_ok());
+    let rendered = metrics.render(&DbMetrics::default());
+    assert!(rendered.contains("cloudfile_rate_limit_fallback_total 0"));
+    assert!(rendered.contains("cloudfile_redis_errors_total 0"));
+}
