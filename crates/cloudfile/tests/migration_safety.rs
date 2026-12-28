@@ -83,9 +83,7 @@ async fn schema_snapshot(pool: &PgPool) -> Vec<String> {
     .await
     .expect("constraint metadata");
     for (table, name, kind, definition) in constraints {
-        entries.push(format!(
-            "constraint|{table}|{name}|{kind}|{definition}"
-        ));
+        entries.push(format!("constraint|{table}|{name}|{kind}|{definition}"));
     }
 
     let indexes: Vec<(String, String, String)> = sqlx::query_as(
@@ -100,12 +98,11 @@ async fn schema_snapshot(pool: &PgPool) -> Vec<String> {
         entries.push(format!("index|{table}|{name}|{definition}"));
     }
 
-    let extensions: Vec<(String, String)> = sqlx::query_as(
-        "SELECT extname, extversion FROM pg_extension ORDER BY extname",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("extension metadata");
+    let extensions: Vec<(String, String)> =
+        sqlx::query_as("SELECT extname, extversion FROM pg_extension ORDER BY extname")
+            .fetch_all(pool)
+            .await
+            .expect("extension metadata");
     for (name, version) in extensions {
         entries.push(format!("extension|{name}|{version}"));
     }
@@ -195,10 +192,7 @@ async fn upgrade_from_v052_preserves_data_matches_fresh_and_is_idempotent(pool: 
         .execute(&pool)
         .await
         .expect("recreate public schema");
-    MIGRATOR
-        .run(&pool)
-        .await
-        .expect("fresh migration run");
+    MIGRATOR.run(&pool).await.expect("fresh migration run");
     let fresh_schema = schema_snapshot(&pool).await;
     assert_eq!(
         fresh_schema, upgraded_schema,
@@ -214,11 +208,9 @@ async fn concurrent_migrators_are_serialized_by_database_lock(pool: PgPool) {
         MIGRATOR.run(&pool),
         MIGRATOR.run(&pool)
     );
-    for (index, result) in [
-        results.0, results.1, results.2, results.3,
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, result) in [results.0, results.1, results.2, results.3]
+        .into_iter()
+        .enumerate()
     {
         result.unwrap_or_else(|error| panic!("migrator {index} failed: {error}"));
     }
