@@ -1,9 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Gauge, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import { Gauge, ShieldAlert, ShieldCheck, SlidersHorizontal } from "lucide-react";
 
 const links = [
   { to: "/admin/overview", label: "运维总览", icon: Gauge },
   { to: "/admin/quota", label: "配额管理", icon: SlidersHorizontal },
+  { to: "/admin/security", label: "账号安全", icon: ShieldCheck },
   { to: "/admin/emergency", label: "应急模式", icon: ShieldAlert },
 ] as const;
 

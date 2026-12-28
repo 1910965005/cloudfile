@@ -18,11 +18,14 @@ import { DeviceAuthorizationPage } from "../pages/DeviceAuthorizationPage";
 import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
+import { AdminSecurityPage } from "../pages/AdminSecurityPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
+import { MfaPage } from "../pages/MfaPage";
 import { PublicFileRequestPage } from "../pages/PublicFileRequestPage";
 import { PublicSharePage } from "../pages/PublicSharePage";
 import { SearchPage } from "../pages/SearchPage";
+import { SecurityPage } from "../pages/SecurityPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { SharesPage } from "../pages/SharesPage";
 import { TrashPage } from "../pages/TrashPage";
@@ -127,6 +130,12 @@ function PublicShareRoutePage() {
   return <PublicSharePage token={token} />;
 }
 
+const mfaRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "mfa",
+  component: MfaPage,
+});
+
 const deviceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "device",
@@ -196,6 +205,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const securitySettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/security",
+  component: SecurityPage,
+});
+
 const webdavSettingsRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "settings/webdav",
@@ -252,6 +267,12 @@ const adminQuotaRoute = createRoute({
   component: AdminQuotaPage,
 });
 
+const adminSecurityRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/security",
+  component: AdminSecurityPage,
+});
+
 const adminEmergencyRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "admin/emergency",
@@ -261,6 +282,7 @@ const adminEmergencyRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
+  mfaRoute,
   deviceRoute,
   publicShareRoute,
   publicFileRequestRoute,
@@ -269,6 +291,7 @@ const routeTree = rootRoute.addChildren([
     spaceRoute,
     folderRoute,
     settingsRoute,
+    securitySettingsRoute,
     webdavSettingsRoute,
     searchRoute,
     activityRoute,
@@ -277,6 +300,7 @@ const routeTree = rootRoute.addChildren([
     adminRoute,
     adminOverviewRoute,
     adminQuotaRoute,
+    adminSecurityRoute,
     adminEmergencyRoute,
   ]),
 ]);
