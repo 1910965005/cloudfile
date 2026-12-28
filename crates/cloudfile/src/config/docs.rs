@@ -366,7 +366,7 @@ pub fn render_example(profile: ExampleProfile) -> String {
 
     for title in order {
         out.push_str(&format!("\n# --- {title} ---\n"));
-        for spec in grouped[title] {
+        for &spec in &grouped[title] {
             out.push_str(&format!("# {}\n", spec.description));
             if let Some(value) = active_value(profile, spec) {
                 out.push_str(&format!("{}={}\n", spec.name, value));
@@ -414,7 +414,7 @@ pub fn render_markdown() -> String {
         out.push_str(&format!("### {title}\n\n"));
         out.push_str("| 变量 | 默认值 | 类型/约束 | 作用域/角色 | Secret | 说明 |\n");
         out.push_str("| --- | --- | --- | --- | --- | --- |\n");
-        for spec in grouped[title] {
+        for &spec in &grouped[title] {
             out.push_str(&format!(
                 "| `{}` | `{}` | {} | {} | {} | {} |\n",
                 spec.name,
