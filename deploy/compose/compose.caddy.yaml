@@ -27,6 +27,18 @@ services:
       web:
         condition: service_healthy
 
+  web:
+    environment:
+      # Caddy reaches web over the dedicated Compose subnet below. Override
+      # both values together if the subnet conflicts with an existing network.
+      CLOUDFILE_EDGE_TRUSTED_PROXIES: ${CLOUDFILE_EDGE_TRUSTED_PROXIES:-172.30.0.0/24}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${CLOUDFILE_NETWORK_SUBNET:-172.30.0.0/24}
+
 volumes:
   caddy-data:
   caddy-config:
