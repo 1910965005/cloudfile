@@ -44,11 +44,12 @@ async fn start_toggle_proxy(target: SocketAddr) -> (SocketAddr, watch::Sender<bo
     let (enabled, _) = watch::channel(true);
     let task_enabled = enabled.clone();
     tokio::spawn(async move {
+        let listener_state = task_enabled.subscribe();
         loop {
             let Ok((mut inbound, _)) = listener.accept().await else {
                 break;
             };
-            if !*task_enabled.borrow() {
+            if !*listener_state.borrow() {
                 drop(inbound);
                 continue;
             }
