@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前生产支持发布：[`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18 + M20；未创建 `v0.5.0` tag）；`v0.4.0` 为历史版本。M19 与 M21-M23 冻结且不在发布声明中；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前生产支持发布：[`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18 + M20；未创建 `v0.5.0` tag）；`v0.4.0` 为历史版本。M19 已解冻开发中（目标 `v0.5.2`），M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -211,7 +211,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 - **Compose-only 扩展（已加入模板，未完整验收）**：`compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并去除本地依赖）；不做 Helm/K8s。CI 目前只验证模板可解析，尚未验证所有 overlay 的真实启动。
 - **Redis/多实例（M18 已通过验收，v0.5 未发布）**：`CLOUDFILE_REDIS_URL` 未配置时单实例使用内存限流；`CLOUDFILE_MULTI_INSTANCE=true` 且未配置或无法连接 Redis 时 API 拒绝启动；运行时 Redis 不可用回退进程内限流，不阻断主服务并支持重连。M18 只做共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`；Redis 不用于会话/权限/元数据缓存。支持外部 Redis（含 `rediss://`），URL 中的密码不得写入日志/错误。当前生产仍只支持 `v0.4.0`。
 - **TOTP（M20，v0.5.1）**：`deploy/compose/compose.yaml` 仅向 API 服务注入 `CLOUDFILE_TOTP_ENABLED`、`CLOUDFILE_TOTP_ENCRYPTION_KEY`、`CLOUDFILE_TOTP_ISSUER` 与 `CLOUDFILE_TOTP_WINDOW`；`scripts/init-prod-env.sh` 生成 32 字节密钥。密钥缺失/格式错误/无法解密已有密文时 API 启动失败并提示临时禁用或修正密钥/重置用户；CLI smoke 与发布 Compose 冒烟包含有效 TOTP 密钥和 capabilities 校验。密钥需与数据库备份分开保管。
-- **Nginx 边缘限速（部分实现，未验收，默认关闭）**：变量为 `CLOUDFILE_EDGE_RATE_LIMIT_ENABLED`、`CLOUDFILE_EDGE_RATE_LIMIT_PER_SECOND`、`CLOUDFILE_EDGE_RATE_LIMIT_BURST`、`CLOUDFILE_EDGE_CONN_LIMIT_ENABLED`、`CLOUDFILE_EDGE_CONN_LIMIT_PER_IP`、`CLOUDFILE_EDGE_BANDWIDTH_LIMIT_ENABLED`、`CLOUDFILE_EDGE_BANDWIDTH_KBPS`、`CLOUDFILE_EDGE_BANDWIDTH_AFTER_KB`。当前实现尚未按 API/认证/下载/DAV 分类，且会改写 API 自身 429 并固定 `Retry-After`；修复并完成真实容器回归前不要在生产开启。
+- **Nginx 边缘限速（M19 解冻开发中，默认关闭）**：配置契约已冻结，按分类使用 `CLOUDFILE_EDGE_{API,AUTH,DOWNLOAD,DAV}_RATE_LIMIT_ENABLED|PER_SECOND|BURST`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_CONN_LIMIT_ENABLED|PER_IP`、`CLOUDFILE_EDGE_{DOWNLOAD,DAV}_BANDWIDTH_LIMIT_ENABLED|KBPS|AFTER_KB`，真实 IP 仅信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`（默认空）。全部默认关闭；当前 `main` 实现尚未完成批次 B–D 修复与容器回归，在 M19 验收前不要在生产开启。
 - **组织与 OIDC RBAC（冻结）**：未实现，不纳入当前 v0.5.0 验收；不得在部署文档中要求配置 `CLOUDFILE_OIDC_ROLES_CLAIM`、`CLOUDFILE_OIDC_ROLE_MAPPINGS` 或 `/admin/oidc-mappings`。
 - **发布后自动 Compose 冒烟**：已提供单实例 HTTP 与 HTTPS（Caddy 内部 CA）临时栈脚本，验证 `/readyz`、系统信息、登录与 Web 静态资源；多实例栈暂不纳入。现有冒烟针对已发布镜像，仍需增加针对当前源码 overlay 的真实启动测试。
 - **可观测性（M17 已取消）**：不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性；不再需要任何 OTel 环境变量配置。继续使用 `/readyz`、`/metrics`（内网）、请求 ID 与 JSON 日志。

@@ -924,7 +924,7 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 
 - **可观测性（M17 已取消）**：不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性平台。架构只保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 和结构化日志。
 - **Redis 共享限流**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 不可用回退本地能力并告警，不阻断主服务。v0.5.0 的 Redis 只用于共享限流，不用于 SSE、会话、权限或元数据缓存；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`。令牌桶使用 Redis 服务端时间；`/system/capabilities` 暴露限流后端配置；任务租约、幂等与业务状态仍以 PostgreSQL 为唯一事实来源。
-- **边缘限速**：目标是由 Nginx 按 API、认证、下载/分享、WebDAV 分类支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认关闭，边缘产生的 429 使用统一 `rate_limited` JSON + `Retry-After`，且不得改写上游 API 429。当前实现尚未达到该设计，不能验收。
+- **边缘限速（M19 解冻开发中，目标 v0.5.2）**：目标是由 Nginx 按 API、认证、下载/分享、WebDAV 分类支持真实客户端 IP、`limit_req`/`limit_conn`/`limit_rate`，默认关闭，边缘产生的 429 使用统一 `rate_limited` JSON + `Retry-After`，且不得改写上游 API 429。真实 IP 只信任显式 `CLOUDFILE_EDGE_TRUSTED_PROXIES`，默认不信任转发头。当前实现尚未达到该设计，不能验收。
 - **Compose 与发布冒烟**：只维护 Compose 组，可选 Redis/外部 DB/外部 S3 overlay；发布后对单实例 HTTP 与 Caddy HTTPS 栈冒烟。必须补充当前源码 overlay 的真实启动验证；当前 `main` 生产模板缺少 TOTP 密钥注入，源码栈不能正常启动。
 - **TOTP 2FA（部分实现，禁止启用）**：目标为所有用户可选启用，secret 使用 `CLOUDFILE_TOTP_ENCRYPTION_KEY` 做 AES-256-GCM 加密，恢复码仅存哈希，登录增加 `cloudfile_mfa` 短时 challenge Cookie，平台管理员可重置本租户用户并写审计，服务器 shell break-glass CLI 处理唯一管理员丢失凭据。当前缺少 Web `/mfa` 与安全中心、并发与限流安全保障、测试及部署接线，不构成可用功能。
 - **组织、多组织、OIDC 角色 RBAC、Passkey**：已冻结，当前不实现，不纳入 v0.5 当前验收；需在 M18-M20 验收后单独评审身份模型和排期。
