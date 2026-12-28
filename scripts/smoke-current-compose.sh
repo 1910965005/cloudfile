@@ -437,4 +437,15 @@ grep -q 'HTTP/1.1 200' "$headers_file" || fail "SSE did not return 200"
 grep -qi '^content-type: text/event-stream' "$headers_file" || fail "SSE content-type mismatch"
 grep -q 'retry: 3000' "$body_file" || fail "SSE did not stream initial event"
 
+"${compose[@]}" exec -T api cloudfile db check --json >"$tmp/db-check.json" \
+  || {
+    cat "$tmp/db-check.json" >&2 || true
+    fail "database invariant check failed"
+  }
+grep -q '"ok": true' "$tmp/db-check.json" \
+  || {
+    cat "$tmp/db-check.json" >&2 || true
+    fail "database invariant check did not report ok"
+  }
+
 echo "Current-source Compose smoke passed ($mode): ${base_url}"
