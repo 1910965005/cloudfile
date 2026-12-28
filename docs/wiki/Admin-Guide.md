@@ -2,7 +2,7 @@
 
 本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
 
-> 当前生产基线为 `v0.4.0`。M20 TOTP 正在收尾：后端安全内核、Web 账号安全页和 `/admin/security` 重置入口已实现并通过 CI，但生产部署接线与 v0.5.1 发布验收尚未完成，**暂不得用于生产**；M19 与 M21 组织/角色管理后台未实现/冻结。详见 [当前状态](../STATUS.md)。
+> 当前生产基线为 `v0.5.1`。M20 TOTP 的后端安全内核、Web 账号安全页和 `/admin/security` 重置入口已随 `v0.5.1` 发布；M19 与 M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)。
 
 ## 1. 访问条件与入口
 
@@ -11,7 +11,7 @@
 - 管理后台入口：
   - 运维总览：`/admin/overview`
   - 配额管理：`/admin/quota`
-  - 账号安全：`/admin/security`（M20 待发布）
+  - 账号安全：`/admin/security`（v0.5.1）
   - 应急模式：`/admin/emergency`
 - 管理后台 API 需要平台管理员身份；配额接口可用 Cookie 会话或平台管理员 API Token，应急模式接口要求浏览器会话 Cookie（不支持 API Token）。
 
@@ -130,7 +130,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - **共享安全**：公开分享支持密码解锁（Argon2id + 30 分钟访问会话）、最大访问/下载次数、固定版本、访问/下载计数与最近访问、manifest/aria2；管理页 `/shares?tab=public` 可查看计数并撤销；水印/二维码与访问分析图表后续。
 - **异步任务/队列**：`cleanup`（`worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）、`preview`（`preview-worker`）；平台管理员在 `/admin/overview` 查看摘要与死信，`/metrics` 观察队列/复制/回收站指标；任务重放 UI 仍为后续项。
 - **v0.4 首批（D1/D2/B）**：活跃会话管理 API/设置页 UI；审计 JSON/CSV 导出与 `audit.exported` 审计；搜索启用 `pg_trgm` 索引（迁移 `0015_search_trgm.sql`）。
-- **TOTP 管理员重置（M20，待 v0.5.1 发布）**：平台管理员在 `/admin/security` 搜索本租户活跃用户，填写 1–500 字符原因并确认后调用 `POST /api/v1/admin/users/{user_id}/totp/reset`；清除用户 TOTP、恢复码和未完成登录挑战，写 `user.totp_reset` 审计。跨租户/无权用户统一 404；服务器 break-glass 仅用于唯一管理员事故恢复，`source=break_glass` 且不伪造用户 actor。
+- **TOTP 管理员重置（M20，v0.5.1）**：平台管理员在 `/admin/security` 搜索本租户活跃用户，填写 1–500 字符原因并确认后调用 `POST /api/v1/admin/users/{user_id}/totp/reset`；清除用户 TOTP、恢复码和未完成登录挑战，写 `user.totp_reset` 审计。跨租户/无权用户统一 404；服务器 break-glass 仅用于唯一管理员事故恢复，`source=break_glass` 且不伪造用户 actor。
 - **待后续**：文件请求管理 UI/审核、Webhook 管理 UI、邮件/IM/站内通知渠道、搜索全文/标签/收藏、审计高级检索页与任务重放。
 
 ## 8. 管理操作检查清单

@@ -56,7 +56,8 @@
   - `0013_share_security_authorization.sql`（M11）：分享密码/次数/固定版本/访问会话表，目录与成员查询索引
   - `0014_cli_device_auth.sql`：CLI Device Flow 设备授权
   - `0015_search_trgm.sql`：`pg_trgm` 名称搜索索引（v0.4.0）
-  - `0016_totp_2fa.sql`：TOTP、恢复码与 MFA challenge（v0.5 M20 部分实现，未验收）
+  - `0016_totp_2fa.sql`：TOTP、恢复码与 MFA challenge（M20，已随 v0.5.1 发布）
+  - `0017_mfa_hardening.sql`：challenge 失败次数与认证加固（M20，已随 v0.5.1 发布）
 - 后台队列与 Worker：`cleanup`（`worker`）、`preview`（`preview-worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）；均支持 `--once` 与任务归档/死信。
 - 运维：`GET /api/v1/admin/ops/summary`、`/metrics` 覆盖 HTTP/限流/配额/上传/预览/pack/同步/任务/copy/trash 指标；运维手册与 Runbook 已更新。
 - 契约：`openapi/openapi.json` 与 `web/src/api/schema.d.ts` 由 Rust DTO 生成并检查漂移；跨模块约定见 [API 契约与接口规范](api-contract.md)。
@@ -72,7 +73,7 @@
 - 跨空间移动未开放；复制跨空间已支持且目标冲突支持 `fail`/`rename`；移动仍限同空间。
 - 尚未实现未知大小流式上传、内容安全扫描、BLAKE3 去重、OpenAPI SDK、Tauri 桌面端。
 - 自动化门禁为 Rust 测试 + OpenAPI/Web schema + Web Vitest + 容器冒烟；Playwright E2E 暂不纳入当前路线。
-- **v0.5.0 相关状态**：M18 Redis 共享限流已完成并通过验收；M19 边缘限速/Compose、M20 TOTP 仍为冻结的部分实现（详见 [STATUS.md](STATUS.md)）；M17 已取消；组织/多组织、OIDC RBAC、Passkey 冻结。
+- **v0.5.1 相关状态**：M18 Redis 共享限流与 M20 TOTP 已完成并通过验收并随 `v0.5.1` 发布；M19 边缘限速/Compose 仍为冻结的部分实现（详见 [STATUS.md](STATUS.md)）；M17 已取消；组织/多组织、OIDC RBAC、Passkey 冻结。
 
 ### 1.4 v0.4 首批方向（2026-12-27 启动）
 
@@ -88,7 +89,7 @@
 
 ### 1.5 v0.5.0 M18 已完成，后续冻结（2026-12-28）
 
-- **当前状态**：`v0.4.0` 是唯一生产支持版本；`v0.5.0` 尚未发布。M18 Redis 共享限流已完成并通过 M18-1 至 M18-4 验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M19 边缘限速/Compose、M20 TOTP 仍为冻结的部分实现，不能发布或默认启用。完整事实见 [STATUS.md](STATUS.md)。
+- **当前状态**：`v0.5.1` 已发布并作为当前生产支持版本（M18 + M20；未创建 `v0.5.0` tag）。M18 Redis 共享限流与 M20 TOTP 已完成验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M19 边缘限速/Compose 与 M21-M23 仍冻结且不在发布声明中。完整事实见 [STATUS.md](STATUS.md)。
 - **本次重整**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki；**取消 M17 可观测性 A 全部内容**（不做 OTel/Grafana/告警模板），仅保留轻量 `/metrics`、请求 ID 与结构化日志。
 - **M18 范围收敛**：只做 Redis 共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
 - **后续**：等待确认下一阶段后再解冻 M19；之后按 M19 → M20 → M24 单项推进，每个里程碑的接口、Web、测试、部署与文档必须同时满足验收清单。

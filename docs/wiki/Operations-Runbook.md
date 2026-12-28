@@ -2,7 +2,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.4.0`。当前 `main` 的 M18 Redis 共享限流已完成并通过验收但尚未随 v0.5.0 发布；M19 边缘限速与 M20 TOTP 冻结且未验收，全部不得部署。M17 可观测性 A 已取消，不涉及 OTel/Grafana/告警模板。状态见 [STATUS.md](../STATUS.md)，M18 记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.5.1`（M18 Redis 共享限流 + M20 TOTP；未创建 `v0.5.0` tag）。M19 边缘限速/Compose 扩展与 M21-M23 冻结且未验收，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，M18/M20 记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 

@@ -52,7 +52,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - `429 Too Many Requests`，错误码 `rate_limited`，带 `Retry-After` 头。
 - `503 Service Unavailable`，错误码 `server_busy`（并发槽耗尽时）。
 
-`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。`v0.4.0` 的限流为单进程内存实现，多实例部署应在入口代理配置全局限流。当前 `main` 的 M18 Redis 共享限流已完成并通过验收（尚未随 v0.5.0 发布）；M18 只做限流，Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 仍使用 PostgreSQL `LISTEN/NOTIFY`。生产仍只支持 `v0.4.0`。
+`/healthz`、`/readyz`、`/metrics` 不参与限流与并发槽限制。`v0.5.1` 起 M18 Redis 共享限流已发布（多实例部署要求 Redis）；M18 只做限流，Redis SSE Pub/Sub 不纳入范围，跨实例 SSE 仍使用 PostgreSQL `LISTEN/NOTIFY`。历史 `v0.4.0` 的限流为单进程内存实现。
 
 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- |

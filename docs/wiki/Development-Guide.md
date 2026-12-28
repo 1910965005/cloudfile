@@ -125,7 +125,7 @@ Rust fmt/clippy/全量测试、RustFS 兼容测试、OpenAPI/TS schema 漂移、
 
 ## 9. 扩展方向指引
 
-> 当前路线：`v0.4.0` 是生产支持基线，v0.8 首批 M6-M10 与 M11 首期均已实现。`v0.5.0` 当前 M18 Redis 共享限流已完成并通过验收（记录见 [PROGRESS.md](../../PROGRESS.md)）；M17 可观测性 A 已取消，M19/M20 冻结，M21-M23 未开始；下一阶段需确认后再单项解冻。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
+> 当前路线：`v0.5.1` 是生产支持基线，包含 M18 Redis 共享限流与 M20 TOTP（记录见 [PROGRESS.md](../../PROGRESS.md)）；M17 可观测性 A 已取消，M19 与 M21-M23 继续冻结且不在发布声明中；下一阶段需确认后再单项解冻。未创建 `v0.5.0` tag。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
 
 
 - 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。
