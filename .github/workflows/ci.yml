@@ -211,6 +211,8 @@ jobs:
         run: bash scripts/smoke-current-compose.sh external-s3
       - name: Smoke combined external overlays + Redis
         run: bash scripts/smoke-current-compose.sh external-combined
+      - name: Smoke backup and restore drill
+        run: bash scripts/test-backup-restore.sh
 
   edge-limits:
     name: Edge limits config + container regression
