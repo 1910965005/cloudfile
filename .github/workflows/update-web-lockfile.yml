@@ -1,0 +1,66 @@
+name: Update Web Lockfile
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to check out for the lockfile update
+        required: true
+        default: main
+      packages:
+        description: Optional space-separated pnpm packages to add
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  update-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Update lockfile
+        working-directory: web
+        env:
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PACKAGES}" ]; then
+            set -- ${PACKAGES}
+            for pkg in "$@"; do
+              case "$pkg" in
+                *[!A-Za-z0-9@._/-]*)
+                  echo "invalid package spec: $pkg" >&2
+                  exit 1
+                  ;;
+              esac
+            done
+            pnpm add --save "$@"
+          else
+            pnpm install --lockfile-only --no-frozen-lockfile
+          fi
+
+      - name: Upload updated web manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-lockfile
+          path: |
+            web/package.json
+            web/pnpm-lock.yaml
+          if-no-files-found: error
