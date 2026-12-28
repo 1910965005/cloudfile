@@ -40,6 +40,7 @@
 | [备份、恢复与恢复演练](backup-restore.md) | 当前有效（F0） | PostgreSQL 备份/恢复脚本、校验与 manifest、对象存储/TOTP 密钥边界、CI 恢复演练 |
 | [供应链与镜像安全门禁](supply-chain.md) | 当前有效（F0） | `cargo deny` 依赖策略、当前源码镜像 Trivy 阈值、报告 artifact 与豁免复核规则 |
 | [F0 迁移与数据安全网验收](f0-acceptance.md) | 当前有效（F0，v0.5.9） | F0-A–F0-D 验收矩阵、最终清单、边界与 v0.6 进入条件 |
+| [配置参考与环境差异矩阵](configuration.md) | 当前有效（F1，生成文件） | 统一环境变量 schema、严格校验规则、生产/开发/测试差异矩阵与变量清单 |
 | [当前状态](STATUS.md) | **唯一状态源** | `v0.5.9`（F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 

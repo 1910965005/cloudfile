@@ -165,6 +165,47 @@ async fn capabilities_reports_configured_redis_rate_limit_mode() {
     assert_eq!(json["redisConfigured"], true);
 }
 
+#[tokio::test]
+async fn capabilities_uses_validated_dav_and_totp_config() {
+    let source = ConfigSource::new()
+        .set(
+            "CLOUDFILE_DATABASE_URL",
+            "postgres://cloudfile:cloudfile@127.0.0.1:5432/cloudfile",
+        )
+        .set("CLOUDFILE_S3_ENDPOINT", "http://127.0.0.1:9000")
+        .set("CLOUDFILE_S3_ACCESS_KEY_ID", "access")
+        .set("CLOUDFILE_S3_SECRET_ACCESS_KEY", "secret")
+        .set("CLOUDFILE_TOTP_ENABLED", "true")
+        .set(
+            "CLOUDFILE_TOTP_ENCRYPTION_KEY",
+            "Y2xvdWRmaWxlLWRldi10b3RwLWtleS0wMDAwMDAwMDE=",
+        )
+        .set("CLOUDFILE_DAV_ENABLED", "true")
+        .set("CLOUDFILE_DAV_MAX_UPLOAD_BYTES", "12345");
+    let config = Config::from_source(ServiceRole::Api, &source).expect("valid config");
+    let response = router(AppState::from_config_parts(config, None, None))
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/system/capabilities")
+                .body(Body::empty())
+                .expect("valid request"),
+        )
+        .await
+        .expect("request succeeds");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body can be collected")
+        .to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).expect("response is JSON");
+    assert_eq!(json["webdav"]["enabled"], true);
+    assert_eq!(json["webdav"]["maxUploadBytes"], 12345);
+    assert_eq!(json["totpEnabled"], true);
+    assert_eq!(json["totpConfigured"], true);
+}
+
 #[test]
 fn openapi_contract_contains_system_endpoints() {
     let spec = serde_json::to_value(openapi::openapi_spec()).expect("spec serializes");

@@ -5,6 +5,7 @@
 //! resulting typed [`Config`] to application state, workers and protocol
 //! gateways. Invalid values fail startup instead of silently falling back.
 
+pub mod docs;
 pub mod schema;
 
 use std::{collections::BTreeMap, fmt, net::SocketAddr};

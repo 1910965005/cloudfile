@@ -10,7 +10,11 @@ use std::{
 
 use clap::{Args, Parser, Subcommand};
 use cloudfile::{
-    config::{Config, LogFormat, ServiceRole, schema_entries},
+    config::{
+        Config, LogFormat, ServiceRole,
+        docs::{ExampleProfile, render_example, render_markdown},
+        schema_entries,
+    },
     db, identity,
     oidc::{OidcConfig, OidcService, configure_provider},
     openapi, router,
@@ -64,6 +68,10 @@ enum ConfigCommand {
     Check(ConfigCheckArgs),
     /// Print the environment schema as JSON.
     Schema(ConfigSchemaArgs),
+    /// Print generated configuration reference and environment matrix.
+    Docs(ConfigOutputArgs),
+    /// Print a generated .env example for a profile.
+    Example(ConfigExampleArgs),
 }
 
 #[derive(Debug, Args)]
@@ -84,6 +92,23 @@ struct ConfigSchemaArgs {
     /// Output format (currently json).
     #[arg(long, default_value = "json")]
     format: String,
+    /// Write output to a file instead of stdout.
+    #[arg(long, short)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct ConfigOutputArgs {
+    /// Write output to a file instead of stdout.
+    #[arg(long, short)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+struct ConfigExampleArgs {
+    /// Profile: dev, prod or test.
+    #[arg(long, default_value = "dev")]
+    profile: String,
     /// Write output to a file instead of stdout.
     #[arg(long, short)]
     output: Option<PathBuf>,
@@ -256,18 +281,36 @@ fn run_config(args: ConfigArgs) -> Result<(), Box<dyn std::error::Error>> {
                 .into());
             }
             let document = format!("{}\n", serde_json::to_string_pretty(&schema_entries())?);
-            if let Some(path) = args.output {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&path, document)?;
-                eprintln!("wrote config schema to {}", path.display());
-            } else {
-                print!("{document}");
-            }
-            Ok(())
+            write_config_output(args.output, &document, "config schema")
+        }
+        ConfigCommand::Docs(args) => {
+            write_config_output(args.output, &render_markdown(), "config docs")
+        }
+        ConfigCommand::Example(args) => {
+            let profile = ExampleProfile::parse(&args.profile)
+                .map_err(|message| -> Box<dyn std::error::Error> { message.into() })?;
+            write_config_output(args.output, &render_example(profile), "config example")
         }
     }
+}
+
+fn write_config_output(
+    output: Option<PathBuf>,
+    document: &str,
+    label: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(path) = output {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, document)?;
+        eprintln!("wrote {label} to {}", path.display());
+    } else {
+        print!("{document}");
+    }
+    Ok(())
 }
 
 /// Locate the standalone `cloudfile-cli` binary:
