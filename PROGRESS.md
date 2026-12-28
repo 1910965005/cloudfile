@@ -15,16 +15,16 @@
 
 ## 批次 B：Web `/mfa` 与用户安全中心
 
-- [ ] B1 Actions 更新 Web lockfile 与本地二维码依赖
-- [ ] B2 `/mfa` 页面与登录/OIDC 适配
-- [ ] B3 `/settings/security` 启用、恢复码、关闭流程
-- [ ] B4 Web 组件测试、类型检查与构建
+- [x] B1 Actions 更新 Web lockfile 与本地二维码依赖
+- [x] B2 `/mfa` 页面与登录/OIDC 适配
+- [x] B3 `/settings/security` 启用、恢复码、关闭流程
+- [x] B4 Web 组件测试、类型检查与构建
 
 ## 批次 C：管理员 TOTP 重置入口
 
-- [ ] C1 `/admin/security` 路由、导航与权限守卫
-- [ ] C2 用户搜索、原因校验与重置 API 接入
-- [ ] C3 管理员入口测试与文档
+- [x] C1 `/admin/security` 路由、导航与权限守卫
+- [x] C2 用户搜索、原因校验与重置 API 接入
+- [x] C3 管理员入口测试与文档
 
 ## 批次 D：部署、v0.5.1 发布与收尾
 
@@ -37,4 +37,6 @@
 ## 完成记录
 
 - 2026-12-28：批次 A（A1–A5）完成，PR #9（CI run `52259763520` 两个 job 通过）；后端 TOTP 安全内核、迁移 `0017`、128-bit 恢复码、能力字段、登录联合契约与 OpenAPI/TS schema 已落地，Web/部署待后续批次。
+- 2026-12-28：批次 B（B1–B4）完成，PR #10/#11 提供 Actions lockfile 更新流程，PR #12 经 Actions 更新 `qrcode.react` 依赖与 lockfile；`/mfa`、`/settings/security`、本地二维码、一次性恢复码与 Web 组件测试通过（CI run `52265238236`）。
+- 2026-12-28：批次 C（C1–C3）完成，PR #12 新增 `/admin/security` 平台管理员路由、用户搜索、原因校验、确认重置与组件测试；管理员/用户/Wiki 文档同步。
 <!-- 每完成一个小阶段并验证后，勾选对应复选框并追加一句完成记录；未验证不得勾选。 -->
