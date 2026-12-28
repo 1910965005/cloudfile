@@ -71,6 +71,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: cloudfile-rust
+      - name: Check migration files
+        run: bash scripts/check-migrations.sh
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
