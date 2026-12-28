@@ -253,7 +253,16 @@ if [ "$external" -eq 1 ]; then
 else
   compose_files=(-f compose.http.yaml -f compose.build.yaml)
 fi
-compose=(docker compose -p "$project" -f compose.yaml "${compose_files[@]}" --env-file "$env_file")
+# Strip inherited values so --env-file strictly controls this isolated stack.
+compose_env=(env)
+while IFS= read -r env_name; do
+  case "$env_name" in
+    CLOUDFILE_*|DATABASE_URL|REDIS_PASSWORD|POSTGRES_*|RUSTFS_*|AWS_EC2_METADATA_DISABLED)
+      compose_env+=(-u "$env_name")
+      ;;
+  esac
+done < <(compgen -e)
+compose=("${compose_env[@]}" docker compose -p "$project" -f compose.yaml "${compose_files[@]}" --env-file "$env_file")
 
 echo "Starting current-source Compose smoke ($mode) at ${base_url}"
 "${compose[@]}" up -d
