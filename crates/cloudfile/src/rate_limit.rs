@@ -151,22 +151,30 @@ pub async fn validate_startup_config() -> Result<(), String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
-    if !multi_instance_from_env() {
-        return Ok(());
-    }
-    let Some(url) = redis_url else {
-        return Err(
-            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting)"
-                .to_owned(),
-        );
-    };
-    let client =
-        redis::Client::open(url.as_str()).map_err(|_| "invalid CLOUDFILE_REDIS_URL".to_owned())?;
     let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|value| (100..=30_000).contains(value))
         .unwrap_or(1000);
+    validate_startup_config_values(multi_instance_from_env(), redis_url.as_deref(), timeout_ms)
+        .await
+}
+
+async fn validate_startup_config_values(
+    multi_instance: bool,
+    redis_url: Option<&str>,
+    timeout_ms: u64,
+) -> Result<(), String> {
+    if !multi_instance {
+        return Ok(());
+    }
+    let Some(url) = redis_url.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Err(
+            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting)"
+                .to_owned(),
+        );
+    };
+    let client = redis::Client::open(url).map_err(|_| "invalid CLOUDFILE_REDIS_URL".to_owned())?;
     let timeout = Duration::from_millis(timeout_ms);
     let mut connection = tokio::time::timeout(timeout, client.get_connection_manager())
         .await
@@ -548,6 +556,37 @@ mod tests {
         assert_eq!(invalid.backend_name(), "memory");
         assert!(!invalid.redis_configured());
         assert!(invalid.multi_instance());
+    }
+
+    #[tokio::test]
+    async fn startup_guard_validates_multi_instance_redis_requirements() {
+        assert!(validate_startup_config_values(false, None, 200).await.is_ok());
+
+        let missing = validate_startup_config_values(true, None, 200)
+            .await
+            .expect_err("missing URL must fail");
+        assert!(missing.contains("CLOUDFILE_REDIS_URL"));
+
+        let invalid = validate_startup_config_values(true, Some("not-a-redis-url"), 200)
+            .await
+            .expect_err("invalid URL must fail");
+        assert!(invalid.contains("invalid CLOUDFILE_REDIS_URL"));
+
+        let unavailable =
+            validate_startup_config_values(true, Some("redis://:topsecret@127.0.0.1:1/0"), 200)
+                .await
+                .expect_err("unreachable Redis must fail");
+        assert!(!unavailable.contains("topsecret"));
+        assert!(
+            unavailable.contains("redis connection") || unavailable.contains("redis PING"),
+            "unexpected startup error: {unavailable}"
+        );
+
+        if let Ok(redis_url) = std::env::var("CLOUDFILE_TEST_REDIS_URL") {
+            validate_startup_config_values(true, Some(&redis_url), 1000)
+                .await
+                .expect("reachable Redis must pass multi-instance startup");
+        }
     }
 
     #[test]
