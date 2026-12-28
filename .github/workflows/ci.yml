@@ -73,6 +73,8 @@ jobs:
           shared-key: cloudfile-rust
       - name: Check migration files
         run: bash scripts/check-migrations.sh
+      - name: Validate configuration schema against CI environment
+        run: cargo run -q -p cloudfile -- config check --role all --json
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -148,6 +150,12 @@ jobs:
         run: diff -u openapi/openapi.json /tmp/openapi.json
       - name: Check generated TypeScript schema
         run: git diff --exit-code -- web/src/api/schema.d.ts
+      - name: Check configuration docs and env examples
+        run: |
+          cargo run -q -p cloudfile -- config docs --output docs/configuration.md
+          cargo run -q -p cloudfile -- config example --profile dev --output .env.example
+          cargo run -q -p cloudfile -- config example --profile prod --output deploy/compose/.env.example
+          git diff --exit-code -- docs/configuration.md .env.example deploy/compose/.env.example
       - name: Web tests
         working-directory: web
         run: pnpm test

@@ -1226,6 +1226,78 @@ pub const ENV_SPECS: &[EnvSpec] = &[
     ),
     // --- Compose / scripts / tests ----------------------------------------
     define_env!(
+        "POSTGRES_USER",
+        Compose,
+        String,
+        Some("cloudfile"),
+        None,
+        None,
+        R_NONE,
+        Compose,
+        false,
+        "PostgreSQL user for the production Compose stack"
+    ),
+    define_env!(
+        "POSTGRES_PASSWORD",
+        Compose,
+        Secret,
+        None,
+        None,
+        None,
+        R_NONE,
+        Compose,
+        true,
+        "PostgreSQL password for the production Compose stack"
+    ),
+    define_env!(
+        "POSTGRES_DB",
+        Compose,
+        String,
+        Some("cloudfile"),
+        None,
+        None,
+        R_NONE,
+        Compose,
+        false,
+        "PostgreSQL database for the production Compose stack"
+    ),
+    define_env!(
+        "RUSTFS_ACCESS_KEY",
+        Compose,
+        String,
+        None,
+        None,
+        None,
+        R_NONE,
+        Compose,
+        false,
+        "RustFS access key for the production Compose stack"
+    ),
+    define_env!(
+        "RUSTFS_SECRET_KEY",
+        Compose,
+        Secret,
+        None,
+        None,
+        None,
+        R_NONE,
+        Compose,
+        true,
+        "RustFS secret key for the production Compose stack"
+    ),
+    define_env!(
+        "REDIS_PASSWORD",
+        Compose,
+        Secret,
+        None,
+        None,
+        None,
+        R_NONE,
+        Compose,
+        true,
+        "Redis password for the optional production Redis overlay"
+    ),
+    define_env!(
         "CLOUDFILE_VERSION",
         Compose,
         String,

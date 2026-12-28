@@ -287,6 +287,12 @@ done
 grep -q '"status":"ready"' "$body_file" || fail "readiness body missing ready"
 grep -q '"database":"ok"' "$body_file" || fail "readiness database not ok"
 grep -q '"storage":"ok"' "$body_file" || fail "readiness storage not ok"
+"${compose[@]}" exec -T api cloudfile config check --role api --json >"$tmp/config-check.json" \
+  || {
+    cat "$tmp/config-check.json" >&2 || true
+    fail "configuration check failed in api container"
+  }
+grep -q '"ok": true' "$tmp/config-check.json" || fail "configuration check not ok"
 
 if [ "$external" -eq 1 ]; then
   if [ -n "$("${compose[@]}" ps -q postgres 2>/dev/null || true)" ]; then

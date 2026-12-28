@@ -71,3 +71,36 @@ fn config_schema_json_contains_declared_variables() {
             .any(|entry| entry["name"] == "CLOUDFILE_EDGE_TRUSTED_PROXIES")
     );
 }
+
+#[test]
+fn config_docs_and_example_commands_render_schema() {
+    let docs = base_command()
+        .args(["config", "docs"])
+        .output()
+        .expect("run cloudfile config docs");
+    assert!(docs.status.success(), "{docs:?}");
+    let docs_text = String::from_utf8_lossy(&docs.stdout);
+    assert!(docs_text.contains("生产 / 开发 / 测试差异矩阵"));
+    assert!(docs_text.contains("CLOUDFILE_TOTP_ENCRYPTION_KEY"));
+
+    let example = base_command()
+        .args(["config", "example", "--profile", "prod"])
+        .output()
+        .expect("run cloudfile config example");
+    assert!(example.status.success(), "{example:?}");
+    let example_text = String::from_utf8_lossy(&example.stdout);
+    assert!(example_text.contains("POSTGRES_PASSWORD=CHANGE_ME_STRONG_DB_PASSWORD"));
+    assert!(example_text.contains("CLOUDFILE_VERSION="));
+}
+
+#[test]
+fn api_startup_fails_fast_on_invalid_config() {
+    let output = base_command()
+        .env("CLOUDFILE_LOG_FORMAT", "xml")
+        .args(["api"])
+        .output()
+        .expect("run cloudfile api with invalid config");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("CLOUDFILE_LOG_FORMAT"), "{stderr}");
+}

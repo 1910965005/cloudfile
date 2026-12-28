@@ -26,10 +26,10 @@
 
 ## 批次 F1-B：运行时接入与 capabilities 同源
 
-- [ ] B1 API/Worker/DAV/Preview/Migrate/DB check/Admin 启动统一解析配置
-- [ ] B2 AppState/Worker/DAV/Preview 配置注入，移除请求/Worker 路径直接读环境变量
-- [ ] B3 capabilities 从同一配置派生并保留 WebDAV readiness probe
-- [ ] B4 启动失败/capabilities/兼容性测试与现有测试迁移
+- [x] B1 API/Worker/DAV/Preview/Migrate/DB check/Admin 启动统一解析配置
+- [x] B2 AppState/Worker/DAV/Preview 配置注入，移除请求/Worker 路径直接读环境变量
+- [x] B3 capabilities 从同一配置派生并保留 WebDAV readiness probe
+- [x] B4 启动失败/capabilities/兼容性测试与现有测试迁移
 
 ## 批次 F1-C：配置文档/模板生成与漂移检查
 
@@ -87,6 +87,7 @@
 
 ## 完成记录
 
+- 2026-12-29：F1-B（B1–B4）完成，PR #32；API/Worker/DAV/Preview/Migrate/DB check/Admin reset 启动统一解析并严格校验配置；AppState/Worker/DAV/Preview 注入配置并移除请求/Worker 路径直接读环境变量；capabilities 从同一校验配置派生并保留 WebDAV readiness probe；更新 TOTP/API/版本/回收站等测试并全量 CI（含当前源码与备份恢复演练）通过。
 - 2026-12-29：F1-A（A1–A5）完成，PR #31；新增统一环境变量 schema（覆盖运行时/edge/compose/script/test/client 元数据）、纯 ConfigSource 解析与严格类型/范围/URL/跨字段校验、角色必填矩阵、secret 脱敏、未知变量 warning/`--strict` 与 `cloudfile config check/schema` 命令及单测/CLI 测试；清理未实现 sync/version 示例变量；Rust、OpenAPI/Web、边缘、供应链与当前源码/backup drill CI 全绿。
 - 2026-12-29：F0-D3（D3）完成，PR #29/#30；版本统一升级为 `0.5.9`（crates/Cargo.lock/Web/OpenAPI/Compose `.env.example`），新增 F0 验收与供应链门禁文档，同步 STATUS/部署/运维/安全/Wiki/规划文档并移除过期供应链缺口描述；PR #29 全量 CI（Rust、OpenAPI/Web、边缘回归、供应链、当前源码/overlay/镜像扫描/备份恢复演练）通过；创建并推送 `v0.5.9` tag，Release workflow run `52337521370` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F0-A–F0-D 全部完成，`PROGRESS.md` 全部勾选。
 - 2026-12-28：F0-D2（D2）完成，PR #28；CI 对当前源码 `cloudfile` 与 `cloudfile-web` 镜像执行 Trivy HIGH/CRITICAL（仅未修复项忽略）扫描，失败阻断并上传报告 artifact；Web 镜像与边缘回归升级到 `nginx:1.30.9-alpine`，Web 镜像构建时应用 Alpine 安全更新。
