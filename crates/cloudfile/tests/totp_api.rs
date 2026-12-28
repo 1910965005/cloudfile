@@ -71,7 +71,7 @@ async fn login(app: &Router) -> Response<Body> {
     .await
 }
 
-async fn bootstrap_and_enable_totp(pool: &PgPool, app: &Router) -> (String, Vec<String>) {
+async fn bootstrap_and_enable_totp(app: &Router) -> (String, Vec<String>) {
     let response = login(app).await;
     assert_eq!(response.status(), StatusCode::OK);
     let session = cookie_header(&response, "cloudfile_session").expect("session cookie");
@@ -119,7 +119,7 @@ async fn totp_enable_login_replay_recovery_and_disable_flow(pool: PgPool) {
         .await
         .expect("bootstrap");
     let app = router(AppState::with_db(pool));
-    let (secret, codes) = bootstrap_and_enable_totp(&pool, &app).await;
+    let (secret, codes) = bootstrap_and_enable_totp(&app).await;
     assert_eq!(codes.len(), 10);
     assert_eq!(
         codes.iter().collect::<std::collections::HashSet<_>>().len(),
@@ -213,7 +213,7 @@ async fn mfa_challenge_locks_after_five_failed_attempts(pool: PgPool) {
         .await
         .expect("bootstrap");
     let app = router(AppState::with_db(pool));
-    let (secret, _codes) = bootstrap_and_enable_totp(&pool, &app).await;
+    let (secret, _codes) = bootstrap_and_enable_totp(&app).await;
     let response = login(&app).await;
     let mfa_cookie = cookie_header(&response, "cloudfile_mfa").expect("mfa cookie");
     let wrong = wrong_code(&secret);
@@ -301,7 +301,7 @@ async fn concurrent_challenges_cannot_reuse_one_totp_step(pool: PgPool) {
         .await
         .expect("bootstrap");
     let app = router(AppState::with_db(pool.clone()));
-    let (secret, _codes) = bootstrap_and_enable_totp(&pool, &app).await;
+    let (secret, _codes) = bootstrap_and_enable_totp(&app).await;
     let code = totp::current_code_for_test(&secret, Utc::now().timestamp() + 30);
     let (token_a, _) = totp::create_challenge(&pool, admin.id, admin.tenant_id, "local_admin")
         .await
@@ -326,7 +326,7 @@ async fn break_glass_reset_audits_without_user_actor_and_clears_mfa(pool: PgPool
         .await
         .expect("bootstrap");
     let app = router(AppState::with_db(pool.clone()));
-    let _ = bootstrap_and_enable_totp(&pool, &app).await;
+    let _ = bootstrap_and_enable_totp(&app).await;
 
     totp::break_glass_reset(&pool, "default", USERNAME, "lost device")
         .await
