@@ -6594,9 +6594,24 @@
         "type": "object",
         "description": "Feature capabilities for the current deployment.",
         "required": [
-          "webdav"
+          "webdav",
+          "rateLimitBackend",
+          "multiInstance",
+          "redisConfigured"
         ],
         "properties": {
+          "multiInstance": {
+            "type": "boolean",
+            "description": "Whether multi-instance mode was explicitly configured at startup."
+          },
+          "rateLimitBackend": {
+            "$ref": "#/components/schemas/RateLimitBackend",
+            "description": "Configured shared rate-limit backend (not a live health probe)."
+          },
+          "redisConfigured": {
+            "type": "boolean",
+            "description": "Whether a valid Redis URL selected the shared limiter backend."
+          },
           "webdav": {
             "$ref": "#/components/schemas/WebdavCapabilities",
             "description": "WebDAV gateway capabilities."
@@ -8670,6 +8685,14 @@
             ]
           }
         }
+      },
+      "RateLimitBackend": {
+        "type": "string",
+        "description": "Configured shared rate-limit backend.",
+        "enum": [
+          "memory",
+          "redis"
+        ]
       },
       "ReadinessResponse": {
         "type": "object",

@@ -156,11 +156,12 @@ pub async fn validate_startup_config() -> Result<(), String> {
     }
     let Some(url) = redis_url else {
         return Err(
-            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting)".to_owned(),
+            "CLOUDFILE_MULTI_INSTANCE=true requires CLOUDFILE_REDIS_URL (shared rate limiting)"
+                .to_owned(),
         );
     };
-    let client = redis::Client::open(url.as_str())
-        .map_err(|_| "invalid CLOUDFILE_REDIS_URL".to_owned())?;
+    let client =
+        redis::Client::open(url.as_str()).map_err(|_| "invalid CLOUDFILE_REDIS_URL".to_owned())?;
     let timeout_ms = std::env::var("CLOUDFILE_REDIS_OPERATION_TIMEOUT_MS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
@@ -342,9 +343,7 @@ impl RateLimiter {
                     ));
                 }
                 Err(_) => {
-                    tracing::warn!(
-                        "invalid CLOUDFILE_REDIS_URL; shared rate limiting disabled"
-                    );
+                    tracing::warn!("invalid CLOUDFILE_REDIS_URL; shared rate limiting disabled");
                 }
             }
         }
