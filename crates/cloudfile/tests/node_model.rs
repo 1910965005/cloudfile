@@ -95,12 +95,14 @@ async fn node_and_legacy_tables_stay_synced_both_directions(pool: PgPool) {
         .expect("folder update synced");
     assert_eq!(updated_name, "Docs2");
 
-    sqlx::query("UPDATE file SET name = 'a2.txt', deleted_at = now(), trash_batch = $2 WHERE id = $1")
-        .bind(file_id)
-        .bind(Uuid::now_v7())
-        .execute(&pool)
-        .await
-        .expect("legacy file soft delete");
+    sqlx::query(
+        "UPDATE file SET name = 'a2.txt', deleted_at = now(), trash_batch = $2 WHERE id = $1",
+    )
+    .bind(file_id)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .expect("legacy file soft delete");
     let (node_name, deleted): (String, bool) =
         sqlx::query_as("SELECT name, deleted_at IS NOT NULL FROM node WHERE id = $1")
             .bind(file_id)
@@ -216,10 +218,9 @@ async fn migration_aborts_on_cross_kind_name_collision(pool: PgPool) {
         message.contains("collision"),
         "unexpected migration error: {message}"
     );
-    let node_table: Option<String> =
-        sqlx::query_scalar("SELECT to_regclass('public.node')::text")
-            .fetch_one(&pool)
-            .await
-            .expect("lookup node table");
+    let node_table: Option<String> = sqlx::query_scalar("SELECT to_regclass('public.node')::text")
+        .fetch_one(&pool)
+        .await
+        .expect("lookup node table");
     assert!(node_table.is_none(), "failed migration left node table behind");
 }

@@ -134,12 +134,11 @@ async fn seed_is_preserved(pool: &PgPool) {
     .expect("seeded file");
     assert_eq!(name, "report.txt");
 
-    let node_rows: Vec<(String, String, Option<uuid::Uuid>, Option<String>)> = sqlx::query_as(
-        "SELECT id::text, kind, parent_id, name FROM node ORDER BY id",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("seeded nodes");
+    let node_rows: Vec<(String, String, Option<uuid::Uuid>, Option<String>)> =
+        sqlx::query_as("SELECT id::text, kind, parent_id, name FROM node ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .expect("seeded nodes");
     assert_eq!(node_rows.len(), 4);
     let file_node = node_rows
         .iter()
