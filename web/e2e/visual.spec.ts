@@ -331,7 +331,7 @@ test("search page grid desktop", async ({ page }) => {
 
 test("activity page light desktop", async ({ page }) => {
   await page.goto("/activity");
-  await expect(page.getByText("file.created").first()).toBeVisible();
+  await expect(page.locator(".activity-item").first()).toBeVisible();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("activity-light.png", { fullPage: true });
 });
