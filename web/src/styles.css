@@ -3330,3 +3330,16 @@ label > span {
     overflow-x: auto;
   }
 }
+
+@media (max-width: 640px) {
+  .app-content .favorites-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .app-content .favorites-row > .file-name-cell {
+    grid-column: 1;
+  }
+  .app-content .favorites-row > .row-actions {
+    grid-column: 1 / -1;
+  }
+}

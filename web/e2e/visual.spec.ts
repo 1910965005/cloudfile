@@ -248,7 +248,7 @@ async function installMockApi(page: Page) {
           restoredFromVersionId: null,
           isPinned: false,
           label: null,
-          isCurrent: true,
+          isCurrent: false,
         },
       ]);
     }
