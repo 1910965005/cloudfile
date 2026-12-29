@@ -136,6 +136,7 @@ export function FileDetailsDrawer({
         className="details-drawer"
         role="dialog"
         aria-modal="true"
+        aria-label="文件详情"
         aria-labelledby="file-details-dialog-title"
         tabIndex={-1}
       >
