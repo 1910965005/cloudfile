@@ -77,7 +77,7 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
       });
       return { previous, key };
     },
-    onError: (error, input, context) => {
+    onError: (error, _input, context) => {
       if (context?.previous) {
         queryClient.setQueryData(context.key, context.previous);
       }
