@@ -1,10 +1,73 @@
 # PROGRESS
 
-> 当前大阶段：F3 后续功能（标签、收藏、评论、统一搜索、统一权限增强）
-> 基线版本：v0.6.0（已发布）
-> 版本规划：仅最终发布 `v0.7.0`；F3-A–F3-F 中间批次不单独打 tag，但保留独立分支/PR merge commit 供复核
-> 大阶段出口：统一权限内核/增强、空间+个人标签、个人收藏、扁平评论、统一搜索（名称+标签+评论+收藏，不做内容全文检索）、读取聚合与 Web/CLI/OpenAPI/升级测试全部通过并完成 `v0.7.0` 验收
+> 当前大阶段：F4 Web / CLI 体验与质量优化（WinUI 3 + OneDrive 单设计系统、全站 Web 重做、CLI 质量）
+> 基线版本：v0.7.0（已发布）
+> 版本规划：仅最终发布 `v0.8.0`；F4-A–F4-F 中间批次不单独打 tag，但保留独立分支/PR merge commit 供复核
+> 大阶段出口：彻底移除旧多主题/旧视觉，建立单一 light/dark 设计 token 与 WinUI/OneDrive 全站界面；完成异步状态/乐观更新/评论确认/分页/URL 筛选/无障碍/响应式/CLI 格式化与测试；全量 CI、最终发版前视觉回归、`v0.8.0` 发布验收
 > 最后更新：2026-12-29
+> 详细规范：[docs/f4-web-cli-optimization.md](docs/f4-web-cli-optimization.md)
+
+## F4 版本与 PR 规划
+
+| 批次 | PR 内容 | 版本 |
+| --- | --- | --- |
+| F4-A | WinUI/OneDrive 单设计系统 token（light/dark/system）、品牌 Logo/favicon/PWA、基础样式重构、文档/PROGRESS、旧多主题移除 | 不单独发布（保留分支/commit） |
+| F4-B | 应用壳/导航/基础组件、FilesPage、FileDetailsDrawer 拆分（标签/评论/收藏区块）、请求层统一、异步/乐观更新/评论确认/无障碍/移动端 | 不单独发布（保留分支/commit） |
+| F4-C | SearchPage（URL 筛选、清空、摘要、分页）、FavoritesPage（分页/乐观取消）、共享/回收站/活动页面统一重做 | 不单独发布（保留分支/commit） |
+| F4-D | 登录/MFA/设备授权、公开分享、文件请求、设置/安全/WebDAV、管理后台统一重做 | 不单独发布（保留分支/commit） |
+| F4-E | CLI 默认表格稳定、`--detail` 扩展、`--json` 完整、空态/长文本/错误/参数校验/help 与测试 | 不单独发布（保留分支/commit） |
+| F4-F | 独立 Web/CLI 测试补强、可访问性/移动端（360/390/768/宽屏）、最终发版前截图/视觉回归、文档验收、`v0.8.0` 发布 | v0.8.0 |
+
+## 批次 F4-A：设计系统、主题与品牌基础
+
+- [ ] A1 重写 `web/src/theme/tokens.css`：单一 WinUI/OneDrive 设计 token，仅 light/dark 两套颜色与 system 模式；移除 Fluent/Material/Apple 多主题
+- [ ] A2 重写 `ThemeProvider` 与首屏脚本：light/dark/system、持久化、动态 `theme-color`/`color-scheme`、移除旧 `cloudfile.theme` 多主题状态
+- [ ] A3 新品牌 Logo/`BrandMark`、favicon、PWA `manifest.webmanifest` 图标与主题色同步
+- [ ] A4 重写基础样式设计系统（表面/按钮/输入/表格/菜单/Dialog/Toast/抽屉/响应式/焦点/减少动画）
+- [ ] A5 更新设置页外观选择为 light/dark/system；移除旧主题卡与相关测试依赖
+- [ ] A6 建立 F4 规划文档、PROGRESS、STATUS/INDEX/Web 指南/设计规范基线并记录验证
+
+## 批次 F4-B：应用壳、核心文件页与详情体验
+
+- [ ] B1 WinUI/OneDrive 应用壳与导航重做：左侧导航/空间列表/顶部命令栏/移动端抽屉与焦点键盘
+- [ ] B2 统一 Web API 请求层与共享状态组件（错误/重试/空态/骨架/Toast/分页/确认/标签 chip）
+- [ ] B3 重做 FilesPage 列表/网格/工具条/位置栏/批量条/上传/预览，收藏按行 pending/乐观更新
+- [ ] B4 拆分 FileDetailsDrawer：基础详情/收藏/标签/评论区块，独立加载/错误/重试
+- [ ] B5 标签/评论乐观更新、按条目 pending、失败回滚、评论硬删除确认、草稿保留
+- [ ] B6 详情抽屉 dialog 无障碍（焦点陷阱/恢复/Escape/aria）+ 360/390/768/宽屏响应式
+
+## 批次 F4-C：搜索、收藏、共享、回收站与活动页面
+
+- [ ] C1 共享分页组件与档位 20/50/100/200（默认 50）接入 FavoritesPage、SearchPage、详情评论
+- [ ] C2 SearchPage 重做：筛选进 URL（仅筛选条件）、清空筛选、标签筛选加载/错误态、命中摘要/标签/评论片段
+- [ ] C3 FavoritesPage 重做：分页、乐观取消、按行 pending、空/错误/加载态
+- [ ] C4 SharesPage/TrashPage/ActivityPage 统一 WinUI/OneDrive 风格、响应式与错误反馈
+- [ ] C5 搜索/收藏/共享/回收站/活动独立交互测试与移动端检查
+
+## 批次 F4-D：认证、公开页面与设置/管理页面
+
+- [ ] D1 LoginPage/MfaPage/DeviceAuthorizationPage 统一单设计系统与移动端优先布局
+- [ ] D2 PublicSharePage/PublicFileRequestPage/公开下载错误态统一设计系统与无障碍
+- [ ] D3 SettingsPage/SecurityPage/WebdavSettingsPage 统一重做（保留 light/dark/system 外观选择）
+- [ ] D4 AdminPage/AdminQuotaPage/AdminSecurityPage/AdminEmergencyPage 统一重做与确认/反馈
+- [ ] D5 公开/认证/设置/管理页面独立测试与响应式/无障碍验收
+
+## 批次 F4-E：CLI 体验与质量
+
+- [ ] E1 默认人类可读表格列保持稳定；空结果/多行长文本/输出格式化统一
+- [ ] E2 `search --detail` 增加命中字段/标签/收藏/评论数/评论片段；`--json` 始终完整原始响应
+- [ ] E3 新命令参数校验与 help 文案补齐（tags set-node 至少一组、tags update 清空颜色、comments 长文本等）
+- [ ] E4 CLI 格式化/参数解析/`--json` 一致性与错误上下文测试；CLI 指南同步
+
+## 批次 F4-F：测试、文档、验收与 v0.8.0 发布
+
+- [ ] F1 Web 独立测试文件与共享 mock 工具：新增页面/区块/错误重试/乐观回滚/确认/分页/URL 筛选/键盘/aria 测试
+- [ ] F2 可访问性与响应式验收：360/390/768/桌面宽屏、焦点可见、对比度、减少动画、无横向滚动
+- [ ] F3 最终发版前引入截图/视觉回归测试并接入 CI 门禁
+- [ ] F4 全量 CI（Rust/OpenAPI+Web/边缘/供应链/当前源码/overlay/备份恢复）、CLI/Web 回归与文档收口
+- [ ] F5 版本统一 `0.8.0`，更新 OpenAPI/TS schema/配置示例；创建 `v0.8.0` tag 并完成 Release workflow 验证与回填
+
+## F3 版本与 PR 规划（已完成）
 
 ## F3 版本与 PR 规划
 

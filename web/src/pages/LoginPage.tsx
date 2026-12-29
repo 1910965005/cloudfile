@@ -4,6 +4,7 @@ import { ArrowRight, LockKeyhole, ShieldCheck } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { fetchAuthConfig, fetchAuthMe, loginLocalAdmin, oidcLoginUrl } from "../api/auth";
+import { BrandMark } from "../components/BrandMark";
 import { fetchReadiness } from "../api/system";
 
 export function LoginPage() {
@@ -75,11 +76,7 @@ export function LoginPage() {
     <div className="login-page login-centered-page">
       <div className="login-centered-shell">
         <div className="brand login-centered-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
+          <BrandMark className="brand-mark" />
           <span>cloudfile</span>
         </div>
 

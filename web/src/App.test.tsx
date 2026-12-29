@@ -1424,25 +1424,27 @@ describe("App shell and routes", () => {
     expect(screen.getByRole("navigation", { name: "目录路径" })).toHaveTextContent("个人空间");
   });
 
-  it("switches display mode and theme pack with persistence", async () => {
+  it("switches display mode with persistence", async () => {
     mockApi();
 
     renderAppAt("/settings");
 
     expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
-    expect(document.documentElement.dataset.theme).toBe("fluent");
     expect(document.documentElement.dataset.mode).toBe("light");
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(screen.queryByRole("radio", { name: /Apple HIG/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: /深色/ }));
     await waitFor(() => {
       expect(document.documentElement.dataset.mode).toBe("dark");
     });
-    fireEvent.click(screen.getByRole("radio", { name: /Apple HIG/ }));
+    expect(window.localStorage.getItem("cloudfile.appearance")).toBe("dark");
+    expect(window.localStorage.getItem("cloudfile.theme")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: /跟随系统/ }));
     await waitFor(() => {
-      expect(document.documentElement.dataset.theme).toBe("apple");
+      expect(window.localStorage.getItem("cloudfile.appearance")).toBe("system");
     });
-    expect(window.localStorage.getItem("cloudfile.mode")).toBe("dark");
-    expect(window.localStorage.getItem("cloudfile.theme")).toBe("apple");
   });
 
   it("shows the admin overview to platform administrators and signs out", async () => {

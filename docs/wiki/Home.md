@@ -1,4 +1,6 @@
 # cloudfile Wiki · 操作手册首页
+> **F4 进行中**：Web 全站重做为 WinUI 3 + OneDrive 单设计系统（仅一套 token 的 light/dark + 跟随系统），含品牌/PWA、全站页面、异步/分页/URL 筛选/无障碍/响应式与 CLI 质量优化；规范见 [F4 规范](../f4-web-cli-optimization.md)，最终目标 `v0.8.0`。
+
 
 > **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
 

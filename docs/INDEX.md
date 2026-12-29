@@ -43,6 +43,7 @@
 | [配置参考与环境差异矩阵](configuration.md) | 当前有效（F1，生成文件） | 统一环境变量 schema、严格校验规则、生产/开发/测试差异矩阵与变量清单 |
 | [F1 统一配置 Schema 验收](f1-acceptance.md) | 当前有效（F1，v0.5.13） | F1-A–F1-D 验收矩阵、严格校验/兼容性说明、生成模板/漂移检查清单 |
 | [F2 统一 node 模型验收](f2-acceptance.md) | 历史验收（F2，v0.6.0） | F2-A–F2-E 验收矩阵、统一 node schema/引用/权限/回收站/API 破坏性清理、升级回滚与发布清单 |
+| [F4 Web/CLI 体验与质量优化规范](f4-web-cli-optimization.md) | 进行中（F4，目标 v0.8.0） | WinUI 3 + OneDrive 单设计系统、light/dark/system、品牌/PWA、全站 Web 页面重做、分页/URL 筛选/乐观更新/无障碍/响应式、CLI 质量与测试/发布计划 |
 | [F3 后续功能与权限增强验收](f3-acceptance.md) | 当前有效（F3，v0.7.0） | F3-A–F3-F 验收矩阵、统一权限/deny/过期/批量授权、标签/收藏/评论、统一搜索与 include 聚合、迁移 `0021`–`0025` 与发布清单 |
 | [当前状态](STATUS.md) | **唯一状态源** | `v0.6.0`（F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |

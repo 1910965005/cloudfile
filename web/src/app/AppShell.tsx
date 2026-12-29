@@ -26,6 +26,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { fetchAuthMe, logout } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
 import { connectSyncEvents } from "../api/sync";
+import { BrandMark } from "../components/BrandMark";
 import { UploadManager } from "../components/UploadManager";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { useTheme } from "../theme/ThemeProvider";
@@ -159,11 +160,7 @@ export function AppShell() {
         <aside className={`app-sidebar${sidebarOpen ? " open" : ""}`} aria-label="主导航">
           <div className="sidebar-brand">
             <Link className="brand" to="/files" aria-label="cloudfile 首页">
-              <span className="brand-mark" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <BrandMark className="brand-mark" />
               <span>cloudfile</span>
             </Link>
             <button

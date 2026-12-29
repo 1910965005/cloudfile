@@ -16,11 +16,15 @@ describe("PWA security invariants", () => {
       name: string;
       start_url: string;
       display: string;
+      background_color: string;
+      theme_color: string;
       icons: Array<{ src: string; sizes: string }>;
     };
     expect(manifest.name).toBe("cloudfile");
     expect(manifest.start_url).toBe("/files");
     expect(manifest.display).toBe("standalone");
+    expect(manifest.background_color).toBe("#f3f3f3");
+    expect(manifest.theme_color).toBe("#0f6cbd");
     expect(manifest.icons.map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);
 
     for (const icon of manifest.icons) {
@@ -47,6 +51,10 @@ describe("PWA security invariants", () => {
   it("links the manifest from the SPA shell and registers only in production", () => {
     const html = readWebFile("index.html");
     expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+    expect(html).toContain('rel="icon" type="image/svg+xml" href="/favicon.svg"');
+    expect(html).toContain('name="theme-color"');
+    expect(html).toContain("cloudfile.appearance");
+    expect(html).not.toContain("cloudfile.theme");
     const main = readWebFile("src/main.tsx");
     expect(main).toContain("import.meta.env.PROD");
     expect(main).toContain('navigator.serviceWorker.register("/sw.js")');

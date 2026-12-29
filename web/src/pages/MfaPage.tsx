@@ -3,6 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { BrandMark } from "../components/BrandMark";
+
 import { verifyMfa } from "../api/auth";
 
 export function MfaPage() {
@@ -30,11 +32,7 @@ export function MfaPage() {
     <div className="login-page login-centered-page">
       <div className="login-centered-shell">
         <div className="brand login-centered-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
+          <BrandMark className="brand-mark" />
           <span>cloudfile</span>
         </div>
 

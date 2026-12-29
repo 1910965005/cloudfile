@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRight, Download, FileText, Folder, Link2, LockKeyhole, RefreshCw } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { BrandMark } from "../components/BrandMark";
 import {
   PublicShareError,
   fetchPublicShare,
@@ -57,11 +58,7 @@ export function PublicSharePage({ token }: { token: string }) {
     <div className="public-share-page">
       <header className="public-share-topbar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
+          <BrandMark className="brand-mark" />
           <span>cloudfile</span>
         </div>
         <span className="role-pill">
