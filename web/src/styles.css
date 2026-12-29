@@ -1935,7 +1935,6 @@ label > span {
   right: 20px;
   bottom: 20px;
   z-index: 45;
-  display: flex;
   flex-direction: column;
   width: min(420px, calc(100vw - 24px));
   max-height: min(560px, calc(100vh - 72px));

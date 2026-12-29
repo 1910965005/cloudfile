@@ -11,53 +11,53 @@
 
 | 批次 | PR 内容 | 版本 |
 | --- | --- | --- |
-| F4-A | WinUI/OneDrive 单设计系统 token（light/dark/system）、品牌 Logo/favicon/PWA、基础样式重构、文档/PROGRESS、旧多主题移除 | 不单独发布（保留分支/commit） |
-| F4-B | 应用壳/导航/基础组件、FilesPage、FileDetailsDrawer 拆分（标签/评论/收藏区块）、请求层统一、异步/乐观更新/评论确认/无障碍/移动端 | 不单独发布（保留分支/commit） |
-| F4-C | SearchPage（URL 筛选、清空、摘要、分页）、FavoritesPage（分页/乐观取消）、共享/回收站/活动页面统一重做 | 不单独发布（保留分支/commit） |
-| F4-D | 登录/MFA/设备授权、公开分享、文件请求、设置/安全/WebDAV、管理后台统一重做 | 不单独发布（保留分支/commit） |
-| F4-E | CLI 默认表格稳定、`--detail` 扩展、`--json` 完整、空态/长文本/错误/参数校验/help 与测试 | 不单独发布（保留分支/commit） |
-| F4-F | 独立 Web/CLI 测试补强、可访问性/移动端（360/390/768/宽屏）、最终发版前截图/视觉回归、文档验收、`v0.8.0` 发布 | v0.8.0 |
+| F4-A | PR #49 / merge `1b9e8eb`；WinUI/OneDrive 单设计系统 token（light/dark/system）、品牌 Logo/favicon/PWA、基础样式重构、文档/PROGRESS、旧多主题移除 | 不单独发布（保留分支/commit） |
+| F4-B | PR #50 / merge `9adbacf`；应用壳/导航/基础组件、FilesPage、FileDetailsDrawer 拆分（标签/评论/收藏区块）、请求层统一、异步/乐观更新/评论确认/无障碍/移动端 | 不单独发布（保留分支/commit） |
+| F4-C | PR #51 / merge `8ef6c9c`；SearchPage（URL 筛选、清空、摘要、分页）、FavoritesPage（分页/乐观取消）、共享/回收站/活动页面统一重做 | 不单独发布（保留分支/commit） |
+| F4-D | PR #52 / merge `629e737`；登录/MFA/设备授权、公开分享、文件请求、设置/安全/WebDAV、管理后台统一重做 | 不单独发布（保留分支/commit） |
+| F4-E | PR #53 / merge `043d901`；CLI 默认表格稳定、`--detail` 扩展、`--json` 完整、空态/长文本/错误/参数校验/help 与测试 | 不单独发布（保留分支/commit） |
+| F4-F | PR #54（待合并）；独立 Web/CLI 测试补强、可访问性/移动端（360/390/768/宽屏）、最终发版前截图/视觉回归、文档验收、`v0.8.0` 发布 | v0.8.0 |
 
 ## 批次 F4-A：设计系统、主题与品牌基础
 
-- [ ] A1 重写 `web/src/theme/tokens.css`：单一 WinUI/OneDrive 设计 token，仅 light/dark 两套颜色与 system 模式；移除 Fluent/Material/Apple 多主题
-- [ ] A2 重写 `ThemeProvider` 与首屏脚本：light/dark/system、持久化、动态 `theme-color`/`color-scheme`、移除旧 `cloudfile.theme` 多主题状态
-- [ ] A3 新品牌 Logo/`BrandMark`、favicon、PWA `manifest.webmanifest` 图标与主题色同步
-- [ ] A4 重写基础样式设计系统（表面/按钮/输入/表格/菜单/Dialog/Toast/抽屉/响应式/焦点/减少动画）
-- [ ] A5 更新设置页外观选择为 light/dark/system；移除旧主题卡与相关测试依赖
-- [ ] A6 建立 F4 规划文档、PROGRESS、STATUS/INDEX/Web 指南/设计规范基线并记录验证
+- [x] A1 重写 `web/src/theme/tokens.css`：单一 WinUI/OneDrive 设计 token，仅 light/dark 两套颜色与 system 模式；移除 Fluent/Material/Apple 多主题
+- [x] A2 重写 `ThemeProvider` 与首屏脚本：light/dark/system、持久化、动态 `theme-color`/`color-scheme`、移除旧 `cloudfile.theme` 多主题状态
+- [x] A3 新品牌 Logo/`BrandMark`、favicon、PWA `manifest.webmanifest` 图标与主题色同步
+- [x] A4 重写基础样式设计系统（表面/按钮/输入/表格/菜单/Dialog/Toast/抽屉/响应式/焦点/减少动画）
+- [x] A5 更新设置页外观选择为 light/dark/system；移除旧主题卡与相关测试依赖
+- [x] A6 建立 F4 规划文档、PROGRESS、STATUS/INDEX/Web 指南/设计规范基线并记录验证
 
 ## 批次 F4-B：应用壳、核心文件页与详情体验
 
-- [ ] B1 WinUI/OneDrive 应用壳与导航重做：左侧导航/空间列表/顶部命令栏/移动端抽屉与焦点键盘
-- [ ] B2 统一 Web API 请求层与共享状态组件（错误/重试/空态/骨架/Toast/分页/确认/标签 chip）
-- [ ] B3 重做 FilesPage 列表/网格/工具条/位置栏/批量条/上传/预览，收藏按行 pending/乐观更新
-- [ ] B4 拆分 FileDetailsDrawer：基础详情/收藏/标签/评论区块，独立加载/错误/重试
-- [ ] B5 标签/评论乐观更新、按条目 pending、失败回滚、评论硬删除确认、草稿保留
-- [ ] B6 详情抽屉 dialog 无障碍（焦点陷阱/恢复/Escape/aria）+ 360/390/768/宽屏响应式
+- [x] B1 WinUI/OneDrive 应用壳与导航重做：左侧导航/空间列表/顶部命令栏/移动端抽屉与焦点键盘
+- [x] B2 统一 Web API 请求层与共享状态组件（错误/重试/空态/骨架/Toast/分页/确认/标签 chip）
+- [x] B3 重做 FilesPage 列表/网格/工具条/位置栏/批量条/上传/预览，收藏按行 pending/乐观更新
+- [x] B4 拆分 FileDetailsDrawer：基础详情/收藏/标签/评论区块，独立加载/错误/重试
+- [x] B5 标签/评论乐观更新、按条目 pending、失败回滚、评论硬删除确认、草稿保留
+- [x] B6 详情抽屉 dialog 无障碍（焦点陷阱/恢复/Escape/aria）+ 360/390/768/宽屏响应式
 
 ## 批次 F4-C：搜索、收藏、共享、回收站与活动页面
 
-- [ ] C1 共享分页组件与档位 20/50/100/200（默认 50）接入 FavoritesPage、SearchPage、详情评论
-- [ ] C2 SearchPage 重做：筛选进 URL（仅筛选条件）、清空筛选、标签筛选加载/错误态、命中摘要/标签/评论片段
-- [ ] C3 FavoritesPage 重做：分页、乐观取消、按行 pending、空/错误/加载态
-- [ ] C4 SharesPage/TrashPage/ActivityPage 统一 WinUI/OneDrive 风格、响应式与错误反馈
-- [ ] C5 搜索/收藏/共享/回收站/活动独立交互测试与移动端检查
+- [x] C1 共享分页组件与档位 20/50/100/200（默认 50）接入 FavoritesPage、SearchPage、详情评论
+- [x] C2 SearchPage 重做：筛选进 URL（仅筛选条件）、清空筛选、标签筛选加载/错误态、命中摘要/标签/评论片段
+- [x] C3 FavoritesPage 重做：分页、乐观取消、按行 pending、空/错误/加载态
+- [x] C4 SharesPage/TrashPage/ActivityPage 统一 WinUI/OneDrive 风格、响应式与错误反馈
+- [x] C5 搜索/收藏/共享/回收站/活动独立交互测试与移动端检查
 
 ## 批次 F4-D：认证、公开页面与设置/管理页面
 
-- [ ] D1 LoginPage/MfaPage/DeviceAuthorizationPage 统一单设计系统与移动端优先布局
-- [ ] D2 PublicSharePage/PublicFileRequestPage/公开下载错误态统一设计系统与无障碍
-- [ ] D3 SettingsPage/SecurityPage/WebdavSettingsPage 统一重做（保留 light/dark/system 外观选择）
-- [ ] D4 AdminPage/AdminQuotaPage/AdminSecurityPage/AdminEmergencyPage 统一重做与确认/反馈
-- [ ] D5 公开/认证/设置/管理页面独立测试与响应式/无障碍验收
+- [x] D1 LoginPage/MfaPage/DeviceAuthorizationPage 统一单设计系统与移动端优先布局
+- [x] D2 PublicSharePage/PublicFileRequestPage/公开下载错误态统一设计系统与无障碍
+- [x] D3 SettingsPage/SecurityPage/WebdavSettingsPage 统一重做（保留 light/dark/system 外观选择）
+- [x] D4 AdminPage/AdminQuotaPage/AdminSecurityPage/AdminEmergencyPage 统一重做与确认/反馈
+- [x] D5 公开/认证/设置/管理页面独立测试与响应式/无障碍验收
 
 ## 批次 F4-E：CLI 体验与质量
 
-- [ ] E1 默认人类可读表格列保持稳定；空结果/多行长文本/输出格式化统一
-- [ ] E2 `search --detail` 增加命中字段/标签/收藏/评论数/评论片段；`--json` 始终完整原始响应
-- [ ] E3 新命令参数校验与 help 文案补齐（tags set-node 至少一组、tags update 清空颜色、comments 长文本等）
-- [ ] E4 CLI 格式化/参数解析/`--json` 一致性与错误上下文测试；CLI 指南同步
+- [x] E1 默认人类可读表格列保持稳定；空结果/多行长文本/输出格式化统一
+- [x] E2 `search --detail` 增加命中字段/标签/收藏/评论数/评论片段；`--json` 始终完整原始响应
+- [x] E3 新命令参数校验与 help 文案补齐（tags set-node 至少一组、tags update 清空颜色、comments 长文本等）
+- [x] E4 CLI 格式化/参数解析/`--json` 一致性与错误上下文测试；CLI 指南同步
 
 ## 批次 F4-F：测试、文档、验收与 v0.8.0 发布
 

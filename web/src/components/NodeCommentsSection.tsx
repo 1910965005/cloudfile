@@ -71,9 +71,24 @@ export function NodeCommentsSection({ nodeId, canManageComments }: NodeCommentsS
   const updateCommentMutation = useMutation({
     mutationFn: (input: { commentId: string; body: string }) =>
       updateComment(input.commentId, input.body),
-    onMutate: (input) => {
+    onMutate: async (input) => {
       setActionError(null);
       setPendingCommentIds((previous) => new Set(previous).add(input.commentId));
+      const key = ["comments", nodeId, page, pageSize] as const;
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<CommentListResponse>(key);
+      if (previous) {
+        const editedAt = new Date().toISOString();
+        queryClient.setQueryData<CommentListResponse>(key, {
+          ...previous,
+          items: previous.items.map((comment) =>
+            comment.id === input.commentId
+              ? { ...comment, body: input.body, editedAt, updatedAt: editedAt }
+              : comment,
+          ),
+        });
+      }
+      return { previous, key };
     },
     onSuccess: async () => {
       setEditingId(null);
@@ -81,7 +96,10 @@ export function NodeCommentsSection({ nodeId, canManageComments }: NodeCommentsS
       toast.notify("评论已更新", "success");
       await queryClient.invalidateQueries({ queryKey: ["comments", nodeId] });
     },
-    onError: (error) => {
+    onError: (error, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(context.key, context.previous);
+      }
       setActionError(error.message);
       toast.notify(error.message, "error");
     },

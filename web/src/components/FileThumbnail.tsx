@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { File, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fetchPreviewStatus, previewContentUrl } from "../api/workspace";
@@ -32,7 +33,7 @@ export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps)
   if (!previewable) {
     return (
       <span className="entry-icon file" aria-hidden="true">
-        FILE
+        <File size={17} />
       </span>
     );
   }
@@ -47,7 +48,7 @@ export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps)
   if (unavailable) {
     return (
       <span className="entry-icon image" aria-hidden="true">
-        IMG
+        <ImageIcon size={17} />
       </span>
     );
   }
@@ -69,7 +70,7 @@ export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps)
       className="entry-icon image entry-thumb-loading"
       aria-label="正在生成缩略图"
     >
-      …
+      <LoaderCircle size={16} className="spin" aria-hidden="true" />
     </span>
   );
 }
