@@ -1815,6 +1815,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated: tags, favorite, commentCount",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2647,6 +2656,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated: tags, favorite, commentCount",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2857,6 +2875,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated: tags, favorite, commentCount",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4407,13 +4434,13 @@
         "tags": [
           "search"
         ],
-        "summary": "Search active file/folder metadata in spaces the caller belongs to.",
+        "summary": "Search active file/folder metadata, tags and comments using unified node\nauthorization (space membership plus inherited/non-expired node grants).",
         "operationId": "searchFiles",
         "parameters": [
           {
             "name": "q",
             "in": "query",
-            "description": "Name keyword (required, 1-200 chars)",
+            "description": "Keyword matched against visible names, tags and comments (required, 1-200 chars)",
             "required": false,
             "schema": {
               "type": "string"
@@ -4486,6 +4513,42 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "all, name, tag, comment or favorite",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tagIds",
+            "in": "query",
+            "description": "Comma-separated tag IDs; all must match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "description": "Filter by caller favorite state",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "hasComments",
+            "in": "query",
+            "description": "Filter nodes with or without comments",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -4952,6 +5015,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Comma-separated: tags, favorite, commentCount",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -8823,6 +8895,13 @@
           "updatedAt"
         ],
         "properties": {
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "contentType": {
             "type": [
               "string",
@@ -8839,6 +8918,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "type": "string",
@@ -8867,6 +8952,16 @@
           "spaceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "tags": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeTagsDto"
+              }
+            ]
           },
           "updatedAt": {
             "type": "string",
@@ -9026,6 +9121,13 @@
             ],
             "format": "uuid"
           },
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "contentType": {
             "type": [
               "string",
@@ -9042,6 +9144,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "type": "string",
@@ -9064,6 +9172,16 @@
           "spaceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "tags": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeTagsDto"
+              }
+            ]
           },
           "tenantId": {
             "type": "string",
@@ -9201,6 +9319,13 @@
           "updatedAt"
         ],
         "properties": {
+          "commentCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -9211,6 +9336,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "type": "string",
@@ -9229,6 +9360,16 @@
           "spaceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "tags": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeTagsDto"
+              }
+            ]
           },
           "tenantId": {
             "type": "string",
@@ -10249,9 +10390,23 @@
           "spaceId",
           "spaceName",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "tags",
+          "favorite",
+          "commentCount",
+          "matchedFields"
         ],
         "properties": {
+          "commentCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "commentSnippet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "contentType": {
             "type": [
               "string",
@@ -10275,8 +10430,17 @@
               "null"
             ]
           },
+          "favorite": {
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
+          },
+          "matchedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "name": {
             "type": "string"
@@ -10306,6 +10470,12 @@
           "spaceName": {
             "type": "string"
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagDto"
+            }
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time"
@@ -10315,6 +10485,18 @@
       "SearchQuery": {
         "type": "object",
         "properties": {
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasComments": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
@@ -10363,12 +10545,26 @@
               "null"
             ]
           },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`all` (default), `name`, `tag`, `comment` or `favorite`."
+          },
           "spaceId": {
             "type": [
               "string",
               "null"
             ],
             "format": "uuid"
+          },
+          "tagIds": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Comma-separated tag UUID filter (all listed tags must match)."
           },
           "updatedAfter": {
             "type": [
