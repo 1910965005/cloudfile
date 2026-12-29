@@ -12,7 +12,7 @@
 | 当前实现基线 | Phase 1-3 与 v0.9 Web 收敛已完成：应用壳/Fluent 主题、文件页单一位置栏、版本/分享/搜索/活动/回收站批量/复制进度/文件请求/WebDAV 引导、居中登录页、移动端安全区侧边栏；M11 在分享对话框与 `/shares` 增加密码/次数/固定版本/统计、节点授权与团队空间成员管理 |
 | 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
 
-> **v0.5 状态（2026-12-29）**：Web 当前生产基线为 `v0.5.13`（功能面与 `v0.5.2` 相同，新增 F0 数据安全网与 F1 统一配置 schema，无 Web 界面变更）。M20 TOTP 的 `/mfa`、`/settings/security`（本地二维码、手动密钥、128-bit 一次性恢复码）与 `/admin/security` 重置入口已随 `v0.5.1`/`v0.5.2` 发布；M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线已完成验收。M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
+> **v0.6 状态（2026-12-29）**：Web 当前生产基线为 `v0.6.0`（F2 统一 node 模型：分享/授权/回收站/搜索/同步 API 使用 `nodeId` + `kind` 与新路径 `/api/v1/nodes/{node_id}/share-links|grants`、`/api/v1/trash/{node_id}`，界面功能保持一致）。M20 TOTP 的 `/mfa`、`/settings/security`（本地二维码、手动密钥、128-bit 一次性恢复码）与 `/admin/security` 重置入口已随 `v0.5.1`/`v0.5.2` 发布；M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线已完成验收。M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
 
 ## 1. 目标与设计原则
 

@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | [架构设计 v0.9.1](architecture.md) | 当前有效 | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛与下一阶段边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
-| [API 契约与接口规范](api-contract.md) | 当前有效 | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook 与端点目录 |
+| [API 契约与接口规范](api-contract.md) | 当前有效（v0.6.0 F2） | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook、端点目录与 v0.6.0 破坏性变更/升级步骤 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | 当前有效（CLI-1~CLI-5 首期） | CLI 独立拆分与自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与集成测试 |
 | [决策记录 v0.9](decisions.md) | 当前有效 | D/O/T/P/W/S/SH/RV/GW/AJ/R、v0.9 C1-C7 与 v0.5 V5-1~V5-12 决策（含 M17 取消、单项解冻） |
 | [设计与工程标准 v0.9](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
@@ -35,14 +35,15 @@
 | [RustFS 兼容性测试记录](rustfs-compatibility.md) | 实测记录 | RustFS 1.1.0 兼容性验证结果 |
 | [全方位安全测试与加固](security-testing.md) | 当前有效 | 威胁模型、自动化安全测试矩阵、本轮修复发现与残余风险 |
 | [低内存开发环境与 Actions 构建流程](development-environment.md) | 当前有效 | 2 核 2 GiB 主机本地禁止/允许操作、低内存依赖 Compose、Actions 镜像/artifacts 获取与资源保护 |
-| [数据库迁移与升级规范](database-migrations.md) | 当前有效（F0） | 已发布迁移不可变、append-only、expand/contract、v0.5.2 升级测试、并发迁移与 CI 校验 |
-| [数据库数据不变量与 db check](data-invariants.md) | 当前有效（F0） | 只读完整性检查、错误/警告分级、异常注入测试与修复边界 |
+| [数据库迁移与升级规范](database-migrations.md) | 当前有效（F0+F2） | 已发布迁移不可变、append-only、expand/contract、v0.5.2 升级测试、并发迁移与 CI 校验 |
+| [数据库数据不变量与 db check](data-invariants.md) | 当前有效（F0+F2） | 只读完整性检查、错误/警告分级、异常注入测试与修复边界 |
 | [备份、恢复与恢复演练](backup-restore.md) | 当前有效（F0） | PostgreSQL 备份/恢复脚本、校验与 manifest、对象存储/TOTP 密钥边界、CI 恢复演练 |
 | [供应链与镜像安全门禁](supply-chain.md) | 当前有效（F0） | `cargo deny` 依赖策略、当前源码镜像 Trivy 阈值、报告 artifact 与豁免复核规则 |
 | [F0 迁移与数据安全网验收](f0-acceptance.md) | 当前有效（F0，v0.5.9） | F0-A–F0-D 验收矩阵、最终清单、边界与 v0.6 进入条件 |
 | [配置参考与环境差异矩阵](configuration.md) | 当前有效（F1，生成文件） | 统一环境变量 schema、严格校验规则、生产/开发/测试差异矩阵与变量清单 |
 | [F1 统一配置 Schema 验收](f1-acceptance.md) | 当前有效（F1，v0.5.13） | F1-A–F1-D 验收矩阵、严格校验/兼容性说明、生成模板/漂移检查清单 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.5.13`（F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
+| [F2 统一 node 模型验收](f2-acceptance.md) | 当前有效（F2，v0.6.0） | F2-A–F2-E 验收矩阵、统一 node schema/引用/权限/回收站/API 破坏性清理、升级回滚与发布清单 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.6.0`（F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
@@ -61,7 +62,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试、配置 schema/漂移测试与 `config check --role all --json`）、`OpenAPI contract + Web`（含配置文档/`.env.example` 生成 diff 检查）、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、API 容器内 `config check`、`db check` 与备份恢复演练）。
-- 当前生产基线为 `v0.5.13`（F1 统一配置 schema + F0 数据安全网 + M18/M19/M20）；`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前生产基线为 `v0.6.0`（F2 统一 node 模型 + F1 统一配置 schema + F0 数据安全网 + M18/M19/M20）；`v0.5.13`/`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - 当前环境未接入自动化 Playwright E2E（按决定暂缓）；现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担。已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求

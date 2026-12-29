@@ -30,7 +30,7 @@
 CREATE TABLE file_version (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
-    file_id UUID NOT NULL,
+    node_id UUID NOT NULL,  -- node.kind = 'file'; v0.6.0 起统一 node_id
     version_no INTEGER NOT NULL CHECK (version_no > 0),
     blob_id UUID,
     size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
@@ -44,15 +44,15 @@ CREATE TABLE file_version (
     restored_from_version_id UUID,
     is_pinned BOOLEAN NOT NULL DEFAULT FALSE, -- 后续版本固定/标签预留
     label TEXT,                               -- 后续标签预留
-    UNIQUE (tenant_id, file_id, version_no),
+    UNIQUE (tenant_id, node_id, version_no),
     UNIQUE (tenant_id, id),
     CONSTRAINT file_version_file_same_tenant
-        FOREIGN KEY (tenant_id, file_id) REFERENCES file (tenant_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (tenant_id, node_id) REFERENCES node (tenant_id, id) ON DELETE CASCADE,
     CONSTRAINT file_version_blob_same_tenant
         FOREIGN KEY (tenant_id, blob_id) REFERENCES blob (tenant_id, id) ON DELETE SET NULL (blob_id)
 );
 
-CREATE INDEX file_version_file_idx ON file_version (tenant_id, file_id, version_no DESC);
+CREATE INDEX file_version_node_idx ON file_version (tenant_id, node_id, version_no DESC);
 CREATE INDEX file_version_blob_idx ON file_version (blob_id) WHERE blob_id IS NOT NULL;
 CREATE INDEX file_version_created_idx ON file_version (tenant_id, created_at);
 ```
@@ -84,7 +84,7 @@ CREATE INDEX file_version_created_idx ON file_version (tenant_id, created_at);
   ```sql
   used_bytes = SUM(active/trashed files? 按版本) :
     SELECT COALESCE(SUM(fv.size_bytes),0)
-    FROM file f JOIN file_version fv ON fv.file_id=f.id
+    FROM node f JOIN file_version fv ON fv.node_id=f.id AND f.kind='file'
     WHERE f.tenant_id=$1 AND f.space_id=$2
       AND (f.deleted_at IS NULL OR f.trash_batch IS NOT NULL)
   ```

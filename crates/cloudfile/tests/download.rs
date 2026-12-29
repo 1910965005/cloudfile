@@ -609,7 +609,7 @@ async fn proxy_and_direct_downloads_support_range_permissions_and_audit(pool: Pg
 
     // A missing storage object maps to 404 on proxy download.
     let object_key: String = sqlx::query_scalar(
-        "SELECT b.object_key FROM file f JOIN blob b ON b.id = f.blob_id WHERE f.id = $1",
+        "SELECT b.object_key FROM node f JOIN blob b ON b.id = f.blob_id WHERE f.kind = 'file' AND f.id = $1",
     )
     .bind(Uuid::parse_str(&file_id).expect("file uuid"))
     .fetch_one(&pool)

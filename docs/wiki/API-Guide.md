@@ -2,7 +2,7 @@
 
 OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`）；Web 类型 `web/src/api/schema.d.ts` 由契约生成；跨模块统一约定与完整端点目录见 [API 契约与接口规范](../api-contract.md)。Base URL 开发为 `http://127.0.0.1:8080`，生产为同源 `https://<domain>`。
 
-> **v0.5.13 状态**：`v0.5.13` 已发布，包含 F1 统一配置 schema（无业务 API 变更，新增运维 CLI `cloudfile config check|schema|docs|example`）与 F0 迁移/数据安全网（`cloudfile db check`），以及 `v0.5.2` 的 M18 Redis 共享限流、M19 Nginx 边缘分类限速/真实 IP/429 透传与 M20 TOTP（登录联合响应、`/mfa`、`/settings/security`、`/admin/security`、恢复码与 capabilities）。M21 组织/OIDC RBAC 与 M23 Passkey 仍冻结，不应按可用接口使用。状态见 [当前状态](../STATUS.md)。
+> **v0.6.0 状态**：`v0.6.0` 已发布 F2 统一 node 模型：节点分享/授权/回收站接口改为 `/api/v1/nodes/{node_id}/share-links`、`/api/v1/nodes/{node_id}/grants[/{grantee_type}/{grantee_id}]`、`/api/v1/trash/{node_id}[/restore]`；DTO 使用 `kind` + `nodeId`（移除 `nodeType`）；同步游标升级 `v2`，旧 `v1` 返回 `410 sync_reset_required`。保留 `/api/v1/files/{file_id}`、`/api/v1/folders/{folder_id}` 等文件/目录语义端点。破坏性变更与升级步骤见 [API 契约](../api-contract.md) 第 13 节与 [F2 验收](../f2-acceptance.md)。M21/M22/M23 仍冻结。
 
 ## 1. 认证方式
 

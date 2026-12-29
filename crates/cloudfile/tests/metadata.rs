@@ -189,8 +189,8 @@ async fn folder_tree_enforces_names_permissions_and_cycles(pool: PgPool) {
         Err(MetadataError::NotFound)
     ));
     let direct_insert = sqlx::query(
-        "INSERT INTO folder (id, tenant_id, space_id, parent_id, name, created_by) \
-         VALUES ($1, $2, $3, $4, 'cross-space', $5)",
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, $4, 'folder', 'cross-space', $5)",
     )
     .bind(Uuid::now_v7())
     .bind(foreign_parent.tenant_id)

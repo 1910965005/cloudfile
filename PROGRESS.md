@@ -27,29 +27,29 @@
 
 ## 批次 F2-B：领域核心、权限与回收站统一
 
-- [ ] B1 `metadata` 全面切到 `Node`/`NodeKind`：创建、读取、重命名、移动、列表、路径解析、统一名称冲突
-- [ ] B2 `quota`/`version`/`upload`/`copy`/`copy_job`/`file_request`/`search` 统一使用 node
-- [ ] B3 权限：`node_grant.node_id` + node 祖先链递归查询；移除 folder/file 双分支授权逻辑并保留团队/用户/空间角色语义
-- [ ] B4 回收站：统一 node 递归 subtree trash/restore/purge；配额/blob/版本/预览/grants/DAV/upload session 清理语义一致
-- [ ] B5 `file_request` 删除节点时改为撤销：保留请求/上传历史，置 `revoked_at`，解除节点引用，公开接口 404
-- [ ] B6 事件行为：`trash_file`/`trash_folder` 等统一为节点操作；`db check` 更新 node 不变量并覆盖异常注入测试
+- [x] B1 `metadata` 全面切到 `Node`/`NodeKind`：创建、读取、重命名、移动、列表、路径解析、统一名称冲突
+- [x] B2 `quota`/`version`/`upload`/`copy`/`copy_job`/`file_request`/`search` 统一使用 node
+- [x] B3 权限：`node_grant.node_id` + node 祖先链递归查询；移除 folder/file 双分支授权逻辑并保留团队/用户/空间角色语义
+- [x] B4 回收站：统一 node 递归 subtree trash/restore/purge；配额/blob/版本/预览/grants/DAV/upload session 清理语义一致
+- [x] B5 `file_request` 删除节点时改为撤销：保留请求/上传历史，置 `revoked_at`，解除节点引用，公开接口 404
+- [x] B6 事件行为：`trash_file`/`trash_folder` 等统一为节点操作；`db check` 更新 node 不变量并覆盖异常注入测试
 
 ## 批次 F2-C：统一引用迁移与模块切换
 
-- [ ] C1 新增 `0019_unify_node_references.sql`：`node_grant`、`share_link`、`file_version`、`upload_session`、`upload_version_target`、`file_request`、`dav_lock`、`sync_change`、`trash_batch_item`、`copy_job` 引用统一到 node
-- [ ] C2 迁移前校验跨租户/不存在/kind 不匹配引用；历史 tombstone 与已 purge 节点保留无硬外键的事件记录
-- [ ] C3 share/grant 查询 join node 并派生 kind；分享固定版本仅允许 file；node 删除级联/清理规则明确
-- [ ] C4 sync：snapshot/change 使用 node 单表；保留 tombstone kind；为破坏性协议升级准备 `v2` 游标与新字段
-- [ ] C5 DAV：`dav_lock.node_id` 统一引用 node（未知路径锁保留 `node_path`）；移动/重命名/删除/过期清理语义回归
-- [ ] C6 更新版本、上传、文件请求、复制、配额、搜索与相关 API/集成测试
+- [x] C1 新增 `0019_unify_node_references.sql`：`node_grant`、`share_link`、`file_version`、`upload_session`、`upload_version_target`、`file_request`、`dav_lock`、`sync_change`、`trash_batch_item`、`copy_job` 引用统一到 node
+- [x] C2 迁移前校验跨租户/不存在/kind 不匹配引用；历史 tombstone 与已 purge 节点保留无硬外键的事件记录
+- [x] C3 share/grant 查询 join node 并派生 kind；分享固定版本仅允许 file；node 删除级联/清理规则明确
+- [x] C4 sync：snapshot/change 使用 node 单表；保留 tombstone kind；为破坏性协议升级准备 `v2` 游标与新字段
+- [x] C5 DAV：`dav_lock.node_id` 统一引用 node（未知路径锁保留 `node_path`）；移动/重命名/删除/过期清理语义回归
+- [x] C6 更新版本、上传、文件请求、复制、配额、搜索与相关 API/集成测试
 
 ## 批次 F2-D：API 破坏性清理、协议与客户端同步
 
-- [ ] D1 直接修改 `/api/v1`（不新增 `/api/v2`）：移除 route 中的 `node_type`；`/nodes/{node_id}/share-links`、`/nodes/{node_id}/grants`、`/trash/{node_id}` 等统一为 node id
-- [ ] D2 DTO 统一 `nodeId` + `kind`，移除 `nodeType` 重复字段；保留 `/files/{id}`、`/folders/{id}` 等文件/目录专属操作端点
-- [ ] D3 sync 协议破坏性升级：`nodeId` + `kind` 字段、页面 token 和游标升级 `v2:<generation>:<seq>`；旧游标返回 `410 reset_required`
-- [ ] D4 更新 OpenAPI/TS schema/Web 调用与测试、CLI 命令与同步客户端、API 契约与 sync 协议文档
-- [ ] D5 文档明确列出 v0.6.0 全部破坏性变更、SQL 迁移前置检查和备份/停机恢复步骤
+- [x] D1 直接修改 `/api/v1`（不新增 `/api/v2`）：移除 route 中的 `node_type`；`/nodes/{node_id}/share-links`、`/nodes/{node_id}/grants`、`/trash/{node_id}` 等统一为 node id
+- [x] D2 DTO 统一 `nodeId` + `kind`，移除 `nodeType` 重复字段；保留 `/files/{id}`、`/folders/{id}` 等文件/目录专属操作端点
+- [x] D3 sync 协议破坏性升级：`nodeId` + `kind` 字段、页面 token 和游标升级 `v2:<generation>:<seq>`；旧游标返回 `410 reset_required`
+- [x] D4 更新 OpenAPI/TS schema/Web 调用与测试、CLI 命令与同步客户端、API 契约与 sync 协议文档
+- [x] D5 文档明确列出 v0.6.0 全部破坏性变更、SQL 迁移前置检查和备份/停机恢复步骤
 
 ## 批次 F2-E：契约清理、最终验收与 v0.6.0 发布
 
@@ -143,6 +143,8 @@
 
 ## 完成记录
 
+- 2026-12-29：F2-B/F2-C（B1–B6、C1–C6）完成，PR #38；新增 `0019_unify_node_references.sql`（统一 node_grant/share_link/file_version/upload_version_target/upload_session/file_request/dav_lock/copy_job 引用、移除活跃多态列、kind 校验触发器、`file_request` 可空引用）；metadata/quota/version/upload/copy/copy_job/file_request/search/trash/integrity 全部切换到 node；权限祖先递归与统一回收站子树语义；file_request 永久删除置 `revoked_at`+解除引用+公开接口 404；sync v2 游标（旧 v1 返回 410）；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
+- 2026-12-29：F2-D（D1–D5）完成，PR #39；`/api/v1` 直接移除多态路径 `node_type`（`/nodes/{node_id}/share-links|grants`、`/trash/{node_id}`），Share/Grant/Search/Trash/Sync DTO 统一 `kind`+`nodeId`，保留 `/files/{file_id}`/`/folders/{folder_id}` 语义端点；sync 协议 v2 与旧游标 410；Web/CLI/OpenAPI/schema/API/sync/迁移/部署/Wiki/冒烟与备份恢复脚本同步更新；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
 - 2026-12-29：F2-A（A1–A6）完成，PR #36；新增 `0018_unified_node_model.sql`（单一 node 表、类型/字段/父目录约束、统一名称唯一索引与搜索/回收站/空间索引、旧 file/folder 回填、跨类型同名/ID 冲突预检、临时双向同步触发器）、`node_model` 触发器/冲突迁移测试与 v0.5.13 升级断言；`db check` 新增 `node_legacy_sync_drift` 检查；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
 - 2026-12-29：F1-D（D1–D3）完成，PR #34/#35；版本统一升级为 `0.5.13`（crates/Cargo.lock/Web/OpenAPI/schema/生成模板），新增 F1 验收与配置参考文档，同步 STATUS/部署/运维/开发/安全/规划/Wiki/Release Notes 文档并记录严格配置校验兼容性说明；PR #34 全量 CI（Rust、OpenAPI/Web 含配置文档与模板 diff、边缘回归、供应链、当前源码/overlay/API 容器 config check/备份恢复演练）通过；创建并推送 `v0.5.13` tag，Release workflow run `52414375948` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F1-A–F1-D 全部完成。
 - 2026-12-29：F1-C（C1–C4）完成，PR #33；新增配置文档/`docs/configuration.md`、根 `.env.example`（dev）、`deploy/compose/.env.example`（prod）生成命令与 CI diff 检查；新增生产/开发/测试差异矩阵、schema 变量漂移与运行时直接读环境变量扫描测试；源码栈 API 容器内执行 `cloudfile config check`；OpenAPI/Web、Rust、边缘与当前源码/backup drill CI 全绿。

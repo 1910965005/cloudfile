@@ -412,7 +412,7 @@ server {
 **目标**：支持覆盖更新文件内容并保留历史版本，可查看/下载/恢复/删除旧版本；配额与清理逻辑一致。
 
 **数据模型方向**：
-- `file_version` 表：`id`、`tenant_id`、`file_id`、`version_number`（文件内单调递增）、`blob_id`、`size_bytes`、`content_type`、`checksum_*`、`created_by`、`created_at`、`is_current`/或由 `file.blob_id` 指向当前版本。
+- `file_version` 表（v0.6.0 起 node 模型）：`id`、`tenant_id`、`node_id`、`version_number`（文件内单调递增）、`blob_id`、`size_bytes`、`content_type`、`checksum_*`、`created_by`、`created_at`、`is_current`/或由 `file.blob_id` 指向当前版本。
 - 当前 `file.blob_id` 保持指向当前内容，减少读路径改造；版本表保存历史/全部版本引用。上传新版本需创建新 blob 并原子切换 `file.blob_id` + 版本记录 + 同步事件 + 配额结算（配额按各版本占用计费还是仅当前版本计费为待评审决策；默认建议所有保留版本占用空间配额，避免无限版本绕过配额；超过保留数量/天数由 `version.prune` 策略处理）。
 - 保留策略：可配置每文件保留最近 N 个版本/保留天数；旧版本过期由 `version.cleanup` 任务清理，清理时释放版本占用配额并回收无引用 blob/预览。
 
@@ -440,10 +440,10 @@ server {
 
 ### 6.5 公开分享链接与更完整协作
 
-- **空间内协作者/授权 UI**：复用已有空间成员角色 API（`/api/v1/spaces/{space_id}/members/{user_id}`）与节点 grant API（`/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`），在文件详情/空间设置中提供成员管理、授权/撤销 UI（按角色权限显示）；跨租户共享默认不放开，后续专项评估。
+- **空间内协作者/授权 UI**：复用已有空间成员角色 API（`/api/v1/spaces/{space_id}/members/{user_id}`）与节点 grant API（`/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}`），在文件详情/空间设置中提供成员管理、授权/撤销 UI（按角色权限显示）；跨租户共享默认不放开，后续专项评估。
 - **公开分享链接**（外部只读访问）：
-  - 表 `share_link`：`id`、`tenant_id`、`node_type/node_id`、`token_hash`（仅存哈希，不明文落库）、`permission`（read/download 等）、`expires_at`、`revoked_at`、`created_by`、`created_at`、`last_accessed_at`、可选 `password_hash`（若后续支持密码，首期可仅支持过期/撤销）。
-  - API：`POST /api/v1/nodes/{node_type}/{node_id}/share-links` 创建（返回一次性 token/URL）、`GET .../share-links` 列表（不含明文 token）、`DELETE /api/v1/share-links/{link_id}` 撤销；公开只读访问接口（如 `GET /api/v1/public/shares/{token}` 元数据、`GET /api/v1/public/shares/{token}/content` 或下载票证）使用独立限流/审计，不复用浏览器 Cookie 鉴权，不暴露其他节点。
+  - 表 `share_link`：`id`、`tenant_id`、`node_id`、`token_hash`（仅存哈希，不明文落库）、`permission`（read/download 等）、`expires_at`、`revoked_at`、`created_by`、`created_at`、`last_accessed_at`、可选 `password_hash`（若后续支持密码，首期可仅支持过期/撤销）。
+  - API：`POST /api/v1/nodes/{node_id}/share-links` 创建（返回一次性 token/URL）、`GET .../share-links` 列表（不含明文 token）、`DELETE /api/v1/share-links/{link_id}` 撤销；公开只读访问接口（如 `GET /api/v1/public/shares/{token}` 元数据、`GET /api/v1/public/shares/{token}/content` 或下载票证）使用独立限流/审计，不复用浏览器 Cookie 鉴权，不暴露其他节点。
   - 分享内容：文件只读下载/预览；文件夹分享只读浏览/下载（是否需要递归 listing 分页与单文件下载 token 需设计）。禁止上传/删除/修改；撤回立即生效；过期/撤销返回稳定 404/410 语义。
   - 安全：token 高熵随机、URL 不进入日志明文（代理/应用日志脱敏）、限流与防枚举、下载审计记录 `share_link_id`、内容安全策略不用域名泄露 Referer。
 - **共享视图/回收站视图**：侧边栏“共享”入口在 API 完成后接入：列出我创建/收到的分享链接与可访问权限范围；回收站见 6.2。

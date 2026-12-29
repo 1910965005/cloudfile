@@ -3,14 +3,14 @@
 | 项目 | 内容 |
 | --- | --- |
 | 状态 | 当前有效（F0 迁移安全网 + F2 统一 node 迁移） |
-| 当前已发布基线 | `v0.5.13` / `0001`–`0017`；`v0.6.0` 开发中追加 `0018`–`0020` |
+| 当前已发布基线 | `v0.6.0` / `0001`–`0020`（`0018`–`0020` 为 F2 统一 node 迁移）；历史 `v0.5.13` / `0001`–`0017` |
 | 迁移目录 | `crates/cloudfile/migrations/` |
 | 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
 | 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
 
 ## 1. 基本原则
 
-1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；修改或删除会导致已有数据库的 SQLx checksum 校验失败。F0/v0.5.9 与 F1/v0.5.13 未新增迁移。
+1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；`0018`–`0020` 随 `v0.6.0` 发布；修改或删除会导致已有数据库的 SQLx checksum 校验失败。F0/v0.5.9 与 F1/v0.5.13 未新增迁移。
 2. **只追加新迁移**：所有变更写入下一个连续编号的 `NNNN_description.sql`，不重排、不复用编号。
 3. **破坏性变更使用 expand / contract**：
    - 先新增兼容结构（表/列/索引/双写）；
@@ -42,7 +42,7 @@
 
 ```bash
 cd crates/cloudfile/migrations
-sha256sum 0018_xxx.sql >> ../../../scripts/released-migrations.sha256
+sha256sum 0018_unified_node_model.sql 0019_unify_node_references.sql 0020_drop_legacy_node_tables.sql >> ../../../scripts/released-migrations.sha256
 ```
 
 ## 3. 升级测试
@@ -56,7 +56,7 @@ sha256sum 0018_xxx.sql >> ../../../scripts/released-migrations.sha256
 - 重复执行迁移验证幂等
 - 并发执行迁移器验证 PostgreSQL advisory lock 下不会出现竞争错误
 
-后续新增 `0018+` 迁移时，必须同步更新：
+后续新增 `0021+` 迁移时，必须同步更新：
 
 - `tests/fixtures/v052_seed.sql`（如新增约束需要新数据形态）
 - 升级测试中的断言

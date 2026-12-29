@@ -2,7 +2,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.5.13`（F1 统一配置 schema + F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速/Compose 启动基线 + M20 TOTP；未创建 `v0.5.0` tag）。M21-M23 仍冻结，不在发布声明中。M17 可观测性 A 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.6.0`（F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；未创建 `v0.5.0` tag）。`v0.6.0` 破坏性迁移 `0018`–`0020` 需停机备份后执行；旧 `v1` 同步游标返回 `410 sync_reset_required`。M21-M23 仍冻结。M17 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 

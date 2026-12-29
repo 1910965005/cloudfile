@@ -202,7 +202,7 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     let trashed: (Option<chrono::DateTime<chrono::Utc>>, Option<Uuid>) =
-        sqlx::query_as("SELECT deleted_at, trash_batch FROM file WHERE id = $1")
+        sqlx::query_as("SELECT deleted_at, trash_batch FROM node WHERE kind = 'file' AND id = $1")
             .bind(file.id)
             .fetch_one(&pool)
             .await
@@ -289,11 +289,12 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
-        .bind(file.id)
-        .fetch_one(&pool)
-        .await
-        .expect("file count");
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
+            .bind(file.id)
+            .fetch_one(&pool)
+            .await
+            .expect("file count");
     assert_eq!(remaining, 0);
     let used: i64 = sqlx::query_scalar("SELECT used_bytes FROM space_quota WHERE space_id = $1")
         .bind(space_id)
@@ -360,8 +361,8 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     let batches: Vec<Option<Uuid>> = sqlx::query_scalar(
-        "SELECT trash_batch FROM folder WHERE id = ANY($1) \
-         UNION ALL SELECT trash_batch FROM file WHERE id = $2",
+        "SELECT trash_batch FROM node WHERE kind = 'folder' AND id = ANY($1) \
+         UNION ALL SELECT trash_batch FROM node WHERE kind = 'file' AND id = $2",
     )
     .bind(vec![folder.id, child.id])
     .bind(child_file.id)
@@ -422,8 +423,8 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     let folder_count: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM folder WHERE id = ANY($1)) + \
-                (SELECT count(*) FROM file WHERE id = $2)",
+        "SELECT (SELECT count(*) FROM node WHERE kind = 'folder' AND id = ANY($1)) + \
+                (SELECT count(*) FROM node WHERE kind = 'file' AND id = $2)",
     )
     .bind(vec![folder.id, child.id])
     .bind(child_file.id)
@@ -462,20 +463,23 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     )
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    sqlx::query("UPDATE file SET deleted_at = now() - interval '31 days' WHERE id = $1")
-        .bind(old_file.id)
-        .execute(&pool)
-        .await
-        .expect("age trash");
+    sqlx::query(
+        "UPDATE node SET deleted_at = now() - interval '31 days' WHERE kind = 'file' AND id = $1",
+    )
+    .bind(old_file.id)
+    .execute(&pool)
+    .await
+    .expect("age trash");
     let purged = trash::purge_expired_trash(&pool, 30, 10)
         .await
         .expect("expired purge");
     assert_eq!(purged, 1);
-    let old_exists: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
-        .bind(old_file.id)
-        .fetch_one(&pool)
-        .await
-        .expect("old exists");
+    let old_exists: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
+            .bind(old_file.id)
+            .fetch_one(&pool)
+            .await
+            .expect("old exists");
     assert_eq!(old_exists, 0);
     let old_blob_status: String = sqlx::query_scalar("SELECT status FROM blob WHERE id = $1")
         .bind(old_blob)

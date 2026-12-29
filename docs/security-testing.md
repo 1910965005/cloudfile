@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效；`v0.5.13` 生产安全回归基线（F1 配置 schema/严格校验/secret 脱敏 + F0 迁移/不变量/备份恢复/供应链门禁 + M18 Redis 限流 + M19 边缘限速/真实 IP/SSE/WebDAV/分享回归 + M20 TOTP 安全测试）；状态见 [STATUS.md](STATUS.md) |
+| 状态 | 当前有效；`v0.6.0` 生产安全回归基线（F2 统一 node schema/权限/回收站/API 与 sync v2 + F1 配置 schema/严格校验/secret 脱敏 + F0 迁移/不变量/备份恢复/供应链门禁 + M18 Redis 限流 + M19 边缘限速/真实 IP/SSE/WebDAV/分享回归 + M20 TOTP 安全测试）；状态见 [STATUS.md](STATUS.md) |
 | 范围 | HTTP API、认证/会话、租户与对象授权、公开分享与归档、Webhook 出站、审计导出、限流、WebDAV 路径、PWA 静态壳 |
 | 自动化入口 | `crates/cloudfile/tests/security_api.rs`、`migration_safety.rs`、`integrity_check.rs`、现有 `crates/cloudfile/tests/*`、`crates/cloudfile-dav`、`web/src/pwa.test.ts`、`scripts/test-backup-restore.sh` |
 | CI | GitHub Actions `Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates`、`Current-source Compose + overlays` 全量执行 |
@@ -79,7 +79,7 @@
 - **CSRF**：依赖 `Origin` 与 `Host`/`CLOUDFILE_WEB_BASE_URL` 比对、Cookie `SameSite=Lax` 与 HttpOnly；生产 `CLOUDFILE_WEB_BASE_URL` 必须与真实站点完全一致。跨站顶级导航未设独立 CSRF token；写接口均为 JSON/非简单请求并受 Origin 校验。
 - **公开响应与下载**：分享/文件解锁响应设置 `private, no-store`；下载使用 `attachment` 与安全 `Content-Disposition` 编码；预览仅服务端生成图片并带 `nosniff`。不要在反向代理层移除这些头或放宽缓存。
 - **PWA**：Service Worker 仅缓存静态壳；新增缓存逻辑必须同步更新 `web/src/pwa.test.ts`，不得缓存 `/api/`、`/dav/`、`/s/`（导航网络优先）、`/r/`、`/login`、`/device`、指标与健康检查。
-- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、SBOM/cosign 签名、GitHub Dependency Review、ClamAV 内容扫描与端到端加密；`cargo deny` 与当前源码镜像漏洞扫描已在 F0/v0.5.9 进入 CI，策略见 [供应链门禁](supply-chain.md)。`v0.5.2` 的 M18 Redis 限流、M19 边缘限速/429 透传/SSE/WebDAV/分享、当前源码栈与外部 overlay、M20 TOTP 重放/限流/越权/部署启动，以及 F0 迁移升级/不变量/备份恢复均有自动化回归。配置严格校验、secret 脱敏与生成文档漂移已在 F1/v0.5.13 进入 CI；建议后续补外部渗透测试、SBOM/cosign 与运行时镜像扫描。
+- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、SBOM/cosign 签名、GitHub Dependency Review、ClamAV 内容扫描与端到端加密；`cargo deny` 与当前源码镜像漏洞扫描已在 F0/v0.5.9 进入 CI，策略见 [供应链门禁](supply-chain.md)。`v0.5.2` 的 M18 Redis 限流、M19 边缘限速/429 透传/SSE/WebDAV/分享、当前源码栈与外部 overlay、M20 TOTP 重放/限流/越权/部署启动，以及 F0 迁移升级/不变量/备份恢复均有自动化回归。配置严格校验、secret 脱敏与生成文档漂移已在 F1/v0.5.13 进入 CI；F2/v0.6.0 新增 SQL 注入式升级/同名/孤儿预检、kind/folder FK 约束、回收站清理/文件请求撤销、`/api/v1` 破坏性路由/DTO、sync v2 与旧游标 410、Web/CLI/OpenAPI 回归；建议后续补外部渗透测试、SBOM/cosign 与运行时镜像扫描。
 - **兼容性提示**：Content-Type 限制为可打印 ASCII 后，含控制字符或非 ASCII 的自定义 MIME 值会返回 400；如未来确需 RFC 2231 扩展参数，应引入结构化解析后再放开。
 
 ## 5. 运行方式
