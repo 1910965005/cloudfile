@@ -50,16 +50,16 @@ cloudfile 的共享分为两类，边界清晰、不共用同一套权限与 URL
 GET    /api/v1/shares/received?limit=&offset=
 GET    /api/v1/shares/outgoing?limit=&offset=
 GET    /api/v1/shares/public-links?limit=&offset=          # 我的公开分享管理列表
-GET    /api/v1/grants/{node_type}/{node_id}                 # 节点当前授权列表（admin+）
-PUT    /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}   # 已实现
-DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}   # 已实现
+GET    /api/v1/nodes/{node_id}/grants                 # 节点当前授权列表（admin+）
+PUT    /api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}   # 已实现
+DELETE /api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}   # 已实现
 GET    /api/v1/directory/users?q=&limit=                    # M11 最小目录查找
 GET    /api/v1/directory/teams?q=&limit=                    # M11 当前用户所属团队查找
 GET    /api/v1/spaces/{space_id}/members                    # M11 空间成员列表
 
 # 公开分享（M6 首期 + M11 增强）
-POST   /api/v1/nodes/{node_type}/{node_id}/share-links      # 已实现：expiresAt/password/maxDownloads/maxViews/pinnedVersionId
-GET    /api/v1/nodes/{node_type}/{node_id}/share-links      # 已实现
+POST   /api/v1/nodes/{node_id}/share-links      # 已实现：expiresAt/password/maxDownloads/maxViews/pinnedVersionId
+GET    /api/v1/nodes/{node_id}/share-links      # 已实现
 DELETE /api/v1/share-links/{link_id}                        # 已实现
 GET    /api/v1/public/shares/{token}                        # 已实现：元数据（计入访问次数）
 POST   /api/v1/public/shares/{token}/unlock                 # M11：密码解锁 → 短期访问会话
@@ -82,7 +82,7 @@ GET    /api/v1/system/capabilities                          # 已实现：Web �
 ### 3.1 数据与权限模型（复用现有）
 
 - 空间成员：`space_member(space_id, user_id, role)`（`viewer/editor/admin/owner`）；团队空间成员由 `team_member` + `space_member` 控制；个人空间无成员角色，使用节点 grant。
-- 节点授权：`node_grant(node_type, node_id, grantee_type, grantee_id, permission)`（`viewer/editor/admin`），支持用户/团队，沿文件夹子树继承，权限取有效最大值。
+- 节点授权：`node_grant(node_id, grantee_type, grantee_id, permission)`（节点类型由 `node.kind` 派生）（`viewer/editor/admin`），支持用户/团队，沿文件夹子树继承，权限取有效最大值。
 - 授权根作为**共享边界**：
   - 被授权者从 `/shares?tab=received` 看到“授权根节点/空间入口”，进入后使用 `/files/space/{spaceId}/folder/{folderId}`（或文件路由）。
   - 面包屑 API/BFF 处理必须**在访问边界处截断**：最高可访问的授权根显示为共享根（可显示“来自 <owner>/<space>”），不能继续向上展示无权访问的祖先目录名称；直接请求上层无权 ID 仍返回 404/403。
@@ -109,7 +109,7 @@ GET    /api/v1/system/capabilities                          # 已实现：Web �
 **后端列表 API 设计原则**
 - `GET /api/v1/shares/received`：返回授权根列表（含类型、节点/空间 ID、名称、space、owner、permission、source、grantId/memberId、updatedAt），游标分页，仅返回当前用户可见项，隐藏已删除/回收站节点。
 - `GET /api/v1/shares/outgoing`：返回当前用户可作为授权人/空间管理员的授权项；权限过滤，分页。
-- 兼容/扩展现有 `GET /api/v1/grants/{node_type}/{node_id}` 查询节点授权列表（viewer 可见自身；editor/admin 可管理）。
+- 兼容/扩展现有 `GET /api/v1/nodes/{node_id}/grants` 查询节点授权列表（viewer 可见自身；editor/admin 可管理）。
 - 响应不含无权访问节点的名称/路径；排序稳定（如按更新时间/名称），支持 `limit` 上限。
 
 ### 3.3 Web 内部共享交互
@@ -171,7 +171,7 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 
 ### 4.3 清单/aria2 进阶（规划）
 
-- `GET /api/v1/public/shares/{token}/entries?parentId=` 保留用于 CLI 递归遍历；每条返回稳定 `id/name/nodeType/sizeBytes/contentType/updatedAt`。
+- `GET /api/v1/public/shares/{token}/entries?parentId=` 保留用于 CLI 递归遍历；每条返回稳定 `id/kind/name/sizeBytes/contentType/updatedAt`。
 - 可选 `GET /api/v1/public/shares/{token}/manifest?format=json|aria2`：
   - `json`：递归文件清单（路径、大小、下载 URL），可限制深度/条目数、分页；
   - `aria2`：生成 aria2 输入文件文本（每行 URL + `out=相对路径`），便于批量下载并保留目录结构。
@@ -191,7 +191,7 @@ curl -fL -OJ "https://drive.example.com/s/TOKEN/download?format=tar.gz"
 
 与公开只读分享对称的“请外部/内部提交文件到指定目录”能力：
 
-- `file_request` 表：id、tenant_id、space_id、folder_id（目标目录）、token_hash、name/title、description、expires_at、revoked_at、max_files、max_total_bytes、max_file_bytes、allowed_content_types（可选）、require_approval（可选）、created_by、created_at、last_used_at。
+- `file_request` 表：id、tenant_id、space_id、node_id（目标 folder 节点，可为 NULL 保留已撤销历史）、token_hash、name/title、description、expires_at、revoked_at、max_files、max_total_bytes、max_file_bytes、allowed_content_types（可选）、require_approval（可选）、created_by、created_at、last_used_at。
 - 公开页面路由 `/r/{token}`（或 `/request/{token}`，建议 `/r/{token}` 简短且不与 `/s` 混用）：展示请求说明、上传表单/限额/有效期；只允许向目标目录上传文件，不能浏览目标目录/其他文件。
 - API：`POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{id}`、公开 `GET /api/v1/public/file-requests/{token}`、上传会话创建/提交（需专用公开上传流程/限流，配额计入目标空间并校验目标空间配额与写入权限由创建者授予的受限范围；文件仍经过上传状态机/校验/预览/审计）。
 - 安全：token 哈希存储、过期/撤销、限流/防滥用（匿名上传配额/大小/并发/内容类型限制）、可选审核/隔离目录；上传者身份不暴露目标目录结构；审计记录 request id/文件名/大小。

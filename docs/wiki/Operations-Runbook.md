@@ -165,7 +165,7 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 
 - **目录/成员查询**：`GET /api/v1/directory/users?q=&limit=`（同租户活跃用户）、`GET /api/v1/directory/teams?q=&limit=`（当前用户所属团队）、`GET /api/v1/spaces/{space_id}/members`（空间成员）；均为只读且需登录 + `spaces:read`，不返回敏感凭据。
 - **授权/成员写入**：`PUT/DELETE /api/v1/grants/...` 与 `/api/v1/spaces/{space_id}/members/{user_id}`；失败排查 403（非 admin/owner 或调整 owner）、409（至少保留一个 owner）、404（跨租户/用户不存在）；成功发送 `access_changed` 并写审计 `grant.set/removed`、`space.member_set/removed`。
-- **固定版本保护**：手工删除被活跃分享固定的历史版本返回 409 `conflict`；Worker 清理自动跳过；如需删除先撤销链接或重新创建未固定分享。数据库核对：`SELECT id, node_type, node_id, pinned_version_id, revoked_at FROM share_link WHERE pinned_version_id IS NOT NULL AND revoked_at IS NULL;`。
+- **固定版本保护**：手工删除被活跃分享固定的历史版本返回 409 `conflict`；Worker 清理自动跳过；如需删除先撤销链接或重新创建未固定分享。数据库核对：`SELECT id, node_id, pinned_version_id, revoked_at FROM share_link WHERE pinned_version_id IS NOT NULL AND revoked_at IS NULL;`。
 - **清单接口**：`GET /api/v1/public/shares/{token}/manifest?format=json|aria2` 仅文件夹分享，受条目/字节上限、密码访问会话与限流；只查元数据不读对象存储。
 
 ## 8.5 边缘限速故障（M19，v0.5.2）

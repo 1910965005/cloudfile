@@ -89,7 +89,7 @@ CREATE TABLE sync_change (
     seq BIGINT NOT NULL,
     generation BIGINT NOT NULL,
     tenant_id UUID NOT NULL,
-    node_type TEXT NOT NULL CHECK (node_type IN ('file', 'folder')),
+    kind TEXT NOT NULL CHECK (kind IN ('file', 'folder')),
     node_id UUID NOT NULL,
     operation TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -121,14 +121,14 @@ CREATE INDEX sync_change_space_generation_idx ON sync_change (space_id, generati
 CREATE TABLE sync_snapshot_entry (
     space_id UUID NOT NULL,
     generation BIGINT NOT NULL,
-    node_type TEXT NOT NULL CHECK (node_type IN ('file', 'folder')),
+    kind TEXT NOT NULL CHECK (kind IN ('file', 'folder')),
     node_id UUID NOT NULL,
     payload JSONB NOT NULL,
-    PRIMARY KEY (space_id, generation, node_type, node_id)
+    PRIMARY KEY (space_id, generation, kind, node_id)
 );
 
 CREATE INDEX sync_snapshot_entry_page_idx
-    ON sync_snapshot_entry (space_id, generation, node_type, node_id);
+    ON sync_snapshot_entry (space_id, generation, kind, node_id);
 ```
 
 快照投影只读；新一代快照生成完成后原子切换 `space_sync_state.generation/base_seq`，旧代在宽限期后清理。
@@ -144,7 +144,7 @@ append_space_change(
     tx,
     space_id,
     tenant_id,
-    node_type,
+    kind,
     node_id,
     operation,
     payload
@@ -185,10 +185,11 @@ append_space_change(
 游标对外不透明：
 
 ```text
-v1:<generation>:<seq>
+v2:<generation>:<seq>
 ```
 
 - 客户端只保存、回传，不解析；服务端未来可升级版本格式。
+- v0.6.0 起使用 `v2`；旧 `v1` 游标格式合法但不可原地升级，返回 `410 sync_reset_required`，客户端清理本地空间缓存并重新 snapshot。
 - 游标绑定空间；客户端为每个已同步空间保存独立游标。
 - 无效格式/不属于当前空间：`400 invalid_cursor`。
 - 过期或需要重同步：`410 sync_reset_required`，响应可附带新 `generation` 提示。
@@ -202,9 +203,9 @@ GET /api/v1/spaces/{space_id}/sync/snapshot?limit=1000&pageToken=...
 语义：
 
 - 返回当前空间在一致视图下的全部节点（files + folders），以及对应的不透明游标。
-- 首期实现：
-  - 在 `REPEATABLE READ READ ONLY` 事务内读取 `space_sync_state`（generation/last_seq）与业务 `file`/`folder` 行；
-  - 返回 `cursor = v1:<generation>:<snapshotSeq>`；
+- 实现：
+  - 在 `REPEATABLE READ READ ONLY` 事务内读取 `space_sync_state`（generation/last_seq）与统一 `node` 行（kind/name/parent/size/contentType/blobId/updatedAt）；
+  - 返回 `cursor = v2:<generation>:<snapshotSeq>`；
   - 页面使用 `pageToken` 传递 keyset 位置；快照期间如果 compaction 推进 generation，旧 pageToken 返回 `410` 要求重新开始；
   - 大空间可分页，客户端按页保存/应用并在完整获取后使用最终 cursor 增量拉取。
 - 后续优化：从 `sync_snapshot_entry` 读取当前 generation 物化快照，避免高并发快照扫描业务表。
@@ -215,18 +216,18 @@ GET /api/v1/spaces/{space_id}/sync/snapshot?limit=1000&pageToken=...
 {
   "spaceId": "...",
   "generation": 1,
-  "cursor": "djE6MTo0MjE=",
+  "cursor": "djI6MTo0MjE=",
   "entries": [
     {
-      "nodeType": "folder",
-      "id": "...",
+      "kind": "folder",
+      "nodeId": "...",
       "parentId": null,
       "name": "Docs",
       "updatedAt": "..."
     },
     {
-      "nodeType": "file",
-      "id": "...",
+      "kind": "file",
+      "nodeId": "...",
       "parentId": "...",
       "name": "photo.png",
       "sizeBytes": 2048,
@@ -242,7 +243,7 @@ GET /api/v1/spaces/{space_id}/sync/snapshot?limit=1000&pageToken=...
 ### 5.3 增量拉取接口
 
 ```text
-GET /api/v1/spaces/{space_id}/changes?cursor=v1:1:421&limit=500
+GET /api/v1/spaces/{space_id}/changes?cursor=v2:1:421&limit=500
 ```
 
 响应：
@@ -254,7 +255,7 @@ GET /api/v1/spaces/{space_id}/changes?cursor=v1:1:421&limit=500
   "changes": [
     {
       "seq": 422,
-      "nodeType": "file",
+      "kind": "file",
       "nodeId": "...",
       "operation": "upsert",
       "payload": {
@@ -268,12 +269,12 @@ GET /api/v1/spaces/{space_id}/changes?cursor=v1:1:421&limit=500
     },
     {
       "seq": 423,
-      "nodeType": "file",
+      "kind": "file",
       "nodeId": "...",
       "operation": "delete"
     }
   ],
-  "nextCursor": "djE6MTo0MjM=",
+  "nextCursor": "djI6MTo0MjM=",
   "hasMore": false
 }
 ```
@@ -429,7 +430,7 @@ sync.compact_space(space_id):
 
 ### 8.2 本地应用规则
 
-- `upsert` 按 `(node_type, node_id)` 幂等覆盖；`delete` 删除本地节点及其派生文件缓存/缩略图。
+- `upsert` 按 `nodeId` 幂等覆盖（`kind` 为节点类型）；`delete` 删除本地节点及其派生文件缓存/缩略图。
 - `seq <= localCursor` 的重复事件可安全忽略。
 - “应用整批变更 + 推进 cursor”放在同一个本地事务（SQLite/IndexedDB/等价存储）中。
 - 文件内容只在节点新增或内容实际变化时按需下载；重命名、移动、元数据修改不重新下载内容。

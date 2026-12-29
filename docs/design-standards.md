@@ -86,7 +86,7 @@ http/、协议网关协议层（WebDAV 等）
 ```
 
 - 资源名用复数名词（`spaces`、`files`、`folders`、`shares`、`versions`、`trash`、`uploads`、`copy-jobs`）。
-- 动作型端点仅在无法自然表达时使用，如 `POST /files/{file_id}/move`、`/copy`、`/versions/{version_id}/restore`、`/trash/{node_type}/{node_id}/restore`。
+- 动作型端点仅在无法自然表达时使用，如 `POST /files/{file_id}/move`、`/copy`、`/versions/{version_id}/restore`、`/trash/{node_id}/restore`。
 - 公开能力 API 使用独立前缀：`/api/v1/public/shares/{token}/...`；认证前/匿名接口必须显式声明并限流。
 - 管理接口使用 `/api/v1/admin/...` 并统一平台管理员校验 + 审计。
 - 规范路径不带尾随斜杠；使用 camelCase JSON 字段（Rust DTO `#[serde(rename_all = "camelCase")]`）。

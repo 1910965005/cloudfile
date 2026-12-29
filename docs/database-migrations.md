@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效（F0 迁移安全网） |
-| 当前已发布基线 | `v0.5.13` / `0001`–`0017`（F0/F1 未新增迁移） |
+| 状态 | 当前有效（F0 迁移安全网 + F2 统一 node 迁移） |
+| 当前已发布基线 | `v0.5.13` / `0001`–`0017`；`v0.6.0` 开发中追加 `0018`–`0020` |
 | 迁移目录 | `crates/cloudfile/migrations/` |
 | 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
 | 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
@@ -21,10 +21,14 @@
 5. **迁移是部署的一部分**：生产执行破坏性迁移前必须先备份；恢复和回滚步骤写入发布说明。
 6. **不得在迁移中写入密钥/密码/令牌明文**。
 
-## F2 过渡迁移（开发中）
+## F2 统一 node 迁移（v0.6.0）
 
-- `0018_unified_node_model.sql`：创建单一 `node` 主表，回填旧 `file`/`folder`，并临时添加双向同步触发器；迁移前预检跨类型同名冲突并失败。
-- `0019`/`0020` 将在 F2-C/E 中把引用统一到 node 并移除旧表/触发器；最终版本为 `v0.6.0`。过渡触发器不允许出现在最终 v0.6.0 schema 中。
+- `0018_unified_node_model.sql`：创建单一 `node` 主表（kind/字段/父目录约束、统一名称唯一索引、搜索/回收站/空间索引），回填旧 `file`/`folder` 并预检跨类型同名/ID 冲突；过渡期临时添加双向同步触发器与 `db check` 漂移检查。
+- `0019_unify_node_references.sql`：预检并统一 `node_grant`、`share_link`、`file_version`、`upload_version_target`、`upload_session`、`file_request`、`dav_lock`、`copy_job` 引用到 `node.id`，移除活跃表多态 `node_type`，`sync_change`/`trash_batch_item` 捕获列改为 `kind`；`file_request` 引用改为可空 `node_id` 以支持撤销历史保留。
+- `0020_drop_legacy_node_tables.sql`：最终移除旧 `file`/`folder` 表与过渡触发器/函数，仅保留单一 `node` 模型；最终发布 `v0.6.0`。
+- 升级前必须停止旧栈并备份数据库（`scripts/backup-prod.sh`）、对象存储与 TOTP 密钥；任何预检失败会中止迁移且不留下半成品。迁移后执行 `cloudfile db check` 与配置/接口冒烟。回滚通过恢复备份 + `v0.5.13` 镜像，不支持新旧 schema 混跑。
+- 查询预检示例（同目录 file/folder 同名）：
+  `SELECT space_id, parent_id, lower(name), count(*) FROM (SELECT space_id,parent_id,name FROM folder WHERE deleted_at IS NULL UNION ALL SELECT space_id,parent_id,name FROM file WHERE deleted_at IS NULL) n GROUP BY 1,2,3 HAVING count(*) > 1;`
 
 ## 2. 已发布迁移校验
 

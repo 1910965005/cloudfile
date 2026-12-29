@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范；`v0.5.13` 已对齐（F0/F1 无新增业务 API，新增运维命令 `cloudfile db check` 与 `cloudfile config check|schema|docs|example`）；M18/M19/M20 增量见第 12 节 |
-| 日期 | 2026-12-28 |
+| 文档状态 | 当前有效接口契约规范；`v0.6.0` F2 统一 node 模型已对齐：多态节点路由与 `nodeType` 字段清理、同步游标升级为 `v2`；破坏性变更与升级步骤见第 13 节 |
+| 日期 | 2026-12-29 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
 | 关联文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[API 指南（Wiki）](wiki/API-Guide.md) |
@@ -95,7 +95,7 @@
 
 ## 4. 分页、筛选与排序
 
-- 同步变更流：仅 opaque 游标 `v1:<generation>:<seq>`，禁止 offset；返回 `hasMore`；过期/换代 `410 sync_reset_required`。
+- 同步变更流：仅 opaque 游标 `v2:<generation>:<seq>`；旧 `v1` 游标返回 `410 sync_reset_required`，禁止 offset；返回 `hasMore`；过期/换代 `410 sync_reset_required`。
 - 共享列表、管理列表、搜索、活动：使用 `limit` + `offset`，其中 `limit` 必须有默认值与最大值（1–200，默认 50；搜索/活动按端点定义）；排序稳定（时间倒序 + ID/名称兜底）。
 - 搜索筛选：`q`（必填）、`spaceId`、`kind=file|folder`、`ownerId`、`updatedAfter/Before`、`minSize/maxSize`；仅搜索调用者成员或被授权空间内的元数据。
 - 回收站批量：单批最多 200 条，逐项返回结果，不静默吞掉失败项。
@@ -116,8 +116,8 @@
 
 ### 6.1 公开分享（M6 首期 + M11 增强）
 
-- 创建：`POST /api/v1/nodes/{node_type}/{node_id}/share-links`（需 editor+），请求可含 `expiresAt`、`password`、`maxDownloads`、`maxViews`、`pinnedVersionId`（仅文件分享）；响应一次性返回明文 `token` 与 `link`。
-- 列表/撤销：`GET /api/v1/nodes/{node_type}/{node_id}/share-links`、`DELETE /api/v1/share-links/{link_id}`、`GET /api/v1/shares/public-links`。
+- 创建：`POST /api/v1/nodes/{node_id}/share-links`（需 editor+），请求可含 `expiresAt`、`password`、`maxDownloads`、`maxViews`、`pinnedVersionId`（仅文件分享）；响应一次性返回明文 `token` 与 `link`。
+- 列表/撤销：`GET /api/v1/nodes/{node_id}/share-links`、`DELETE /api/v1/share-links/{link_id}`、`GET /api/v1/shares/public-links`。
 - 公开读取：`GET /api/v1/public/shares/{token}`（元数据，计入访问次数）、`GET .../entries?parentId=`、`GET .../content`、`GET .../entries/{file_id}/content`、`GET .../download?entry=&path=&format=zip|tar.gz`、`HEAD .../download`、`GET .../manifest?format=json|aria2`。
 - 密码解锁（M11）：`POST /api/v1/public/shares/{token}/unlock { password }` → `{ accessToken, expiresAt }` 并设置 HttpOnly Cookie；解锁会话保存在 `share_access_session`（仅存哈希、短时有效、随链接撤销/密码变更清除）。
 - 计数限制：`maxViews` 在元数据访问时校验/递增；`maxDownloads` 在文件内容、下载票证/归档请求开始时校验/递增；达到上限后统一 `404 not_found`。
@@ -137,8 +137,8 @@
 
 ## 8. 内部共享与目录（M6 首期 + M11 增强）
 
-- 共享总览：`GET /api/v1/shares/received|outgoing|public-links`（分页）；`GET /api/v1/grants/{node_type}/{node_id}`（admin+）。
-- 授权写入：`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`（空间 admin+；变更写 `access_changed` 与审计）。
+- 共享总览：`GET /api/v1/shares/received|outgoing|public-links`（分页）；`GET /api/v1/nodes/{node_id}/grants`（admin+）。
+- 授权写入：`PUT/DELETE /api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}`（空间 admin+；变更写 `access_changed` 与审计）。
 - 目录查找（M11）：`GET /api/v1/directory/users?q=&limit=`、`GET /api/v1/directory/teams?q=&limit=`，仅当前租户活跃用户/当前用户所属团队，返回最小字段（ID、显示名、邮箱/团队名；`email` 可为 `null`，如本地管理员无邮箱）；需 `spaces:read`。
 - 空间成员（M11）：`GET /api/v1/spaces/{space_id}/members`（成员可见，返回用户 ID/显示名/邮箱/角色/加入时间）；写入复用 `PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`（owner/admin 权限边界、至少保留一个 owner）。
 - `/shares` 页面提供 outgoing 权限调整、节点授权对话框（文件详情创建/调整/移除）与团队空间成员管理；后端始终强制校验。
@@ -160,7 +160,7 @@
 `PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`、
 `GET /api/v1/spaces/{space_id}/members`（M11）、`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`、
 `GET /api/v1/directory/users` / `teams`（M11）、
-`GET/PUT/DELETE /api/v1/grants/{node_type}/{node_id}[/{grantee_type}/{grantee_id}]`、`GET /api/v1/shares/received|outgoing|public-links`。
+`GET/PUT/DELETE /api/v1/nodes/{node_id}/grants[/{grantee_type}/{grantee_id}]`、`GET /api/v1/shares/received|outgoing|public-links`。
 
 ### 9.3 元数据、回收站、版本与复制
 
@@ -169,7 +169,7 @@
 `GET/PATCH/DELETE /api/v1/folders/{folder_id}`、`GET /api/v1/folders/{folder_id}/entries`、`GET /api/v1/folders/{folder_id}/path`、`POST /api/v1/folders/{folder_id}/move`、`POST /api/v1/folders/{folder_id}/copy`、
 `GET/PATCH/DELETE /api/v1/files/{file_id}`、`POST /api/v1/files/{file_id}/move`、`POST /api/v1/files/{file_id}/copy`、
 `GET /api/v1/copy-jobs/{job_id}`、`POST /api/v1/copy-jobs/{job_id}/cancel`、
-`GET/DELETE /api/v1/trash`、`POST /api/v1/trash/purge`、`POST /api/v1/trash/restore`、`GET /api/v1/trash/batches/{batch_id}`、`POST /api/v1/trash/{node_type}/{node_id}/restore`、`DELETE /api/v1/trash/{node_type}/{node_id}`、
+`GET/DELETE /api/v1/trash`、`POST /api/v1/trash/purge`、`POST /api/v1/trash/restore`、`GET /api/v1/trash/batches/{batch_id}`、`POST /api/v1/trash/{node_id}/restore`、`DELETE /api/v1/trash/{node_id}`、
 `GET /api/v1/files/{file_id}/versions`、`GET/DELETE /api/v1/files/{file_id}/versions/{version_id}`、`POST .../restore`、`GET .../download`。
 
 ### 9.4 上传、下载、预览与同步
@@ -238,3 +238,32 @@
 
 - Nginx 边缘限流与 API 统一 429 结构：`{"error":{"code":"rate_limited","message":"too many requests; retry later"}}`，边缘生成的 429 带 `Retry-After`；**上游 API 429 的状态码、body 与 `Retry-After` 原样透传**。M19 已随 `v0.5.2` 发布，分类路由/变量与受信代理契约见 [部署指南](deployment.md) 与 [规划](v0.5.0-planning.md)。
 - MFA 错误码如上；组织/OIDC 映射错误码待该功能解冻后定义。
+
+## 13. v0.6.0 F2 破坏性变更与升级步骤
+
+`v0.6.0` 是统一 `node` 数据的破坏性发布：数据库从 `file`/`folder` 双表与多态 `(node_type, node_id)` 引用切换为单一 `node` 主表，所有活跃引用统一为 `node_id`，`kind` 由 `node.kind` 派生。旧二进制不能与新 schema 混跑，也不提供旧 schema 回退兼容。
+
+### 13.1 API 与协议破坏性变更
+
+| 旧契约 | v0.6.0 契约 |
+| --- | --- |
+| `/api/v1/nodes/{node_type}/{node_id}/share-links` | `/api/v1/nodes/{node_id}/share-links`（类型由节点派生） |
+| `/api/v1/grants/{node_type}/{node_id}`、`/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}` | `/api/v1/nodes/{node_id}/grants`、`/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}` |
+| `/api/v1/trash/{node_type}/{node_id}`、`/api/v1/trash/{node_type}/{node_id}/restore` | `/api/v1/trash/{node_id}`、`/api/v1/trash/{node_id}/restore` |
+| Share/Grant/Search/Trash/Sync DTO 的 `nodeType` 字段 | 统一为 `kind`（`file`/`folder`）+ `nodeId`；批量回收站请求条目 `TrashEntryRef` 也使用 `{kind, nodeId}` |
+| 同步游标 `v1:<generation>:<seq>` | `v2:<generation>:<seq>`；旧 `v1` 游标返回 `410 sync_reset_required`，客户端清理本地空间状态后重新 snapshot |
+| 同步快照 `pageToken` 内 `afterType` | `afterKind`；旧 pageToken 返回 `400 invalid_page_token`，重新开始 snapshot |
+| 永久删除文件夹时的文件请求 | `file_request` 记录和上传历史保留，置 `revoked_at`、解除目标节点引用，公开接口统一返回 `404 not_found` |
+| 节点永久删除后的关联数据 | `node_grant`/`share_link`/`dav_lock`/`file_version` 随节点删除；`sync_change` 墓碑保留 kind；`upload_session` 解除 `parent_id` 并中止活跃会话；`copy_job` 保留历史 |
+
+保留的文件/目录语义化端点与字段不在此次清理范围内：`/api/v1/files/{file_id}`、`/api/v1/folders/{folder_id}` 及其内容/版本/预览/复制等端点、`FileRequestDto.folderId`（可为 `null`）与 `CopyJobDto.sourceFolderId` 等目录专属语义字段继续保留，仅不再接受/返回多态 `nodeType` 路径参数。HTTP API 仍位于 `/api/v1`，不提供 `/api/v2` 双路由。
+
+### 13.2 升级前检查、停机与回滚
+
+1. 停止旧版本 API/Worker/DAV/Preview/Web 栈，禁止旧二进制连接新 schema。
+2. 使用 F0 备份脚本备份 PostgreSQL（`scripts/backup-prod.sh`）并独立备份对象存储与 TOTP 加密密钥；保留备份 manifest/SHA256。
+3. 预检旧库（迁移本身也会在冲突时中止，不产生半成品）：
+   - 同目录跨类型同名：`SELECT space_id, parent_id, lower(name), count(*) FROM (SELECT space_id,parent_id,name FROM folder WHERE deleted_at IS NULL UNION ALL SELECT space_id,parent_id,name FROM file WHERE deleted_at IS NULL) n GROUP BY 1,2,3 HAVING count(*) > 1;`
+   - 关键孤儿/跨租户引用可用 `cloudfile db check` 先排查；`0019` 会在 `node_grant`、`share_link`、`dav_lock`、`file_version`、`upload_session`、`file_request`、`upload_version_target`、`copy_job` 发现缺失/跨租户/kind 不匹配时中止迁移并报错，需先修复数据。
+4. 启动 `v0.6.0`（执行 append-only 迁移 `0018`→`0019`→`0020`），随后执行 `cloudfile db check`、`cloudfile config check --role api --json` 与 HTTP/HTTPS/WebDAV/分享/回收站/sync 冒烟。
+5. 回滚：停止 `v0.6.0`，恢复升级前的数据库备份与对象存储，再启动 `v0.5.13` 镜像；不支持 `v0.6.0` 数据直接降级到旧 schema。

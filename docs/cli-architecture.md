@@ -292,14 +292,14 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
     "<spaceId>": {
       "remote_root": "/optional/subpath",
       "generation": 3,
-      "cursor": "<opaque base64url cursor for v1:3:42>",
+      "cursor": "<opaque base64url cursor for v2:3:42>",
       "last_sync_at": "2026-12-26T00:00:00Z",
       "local_files": {
         "docs/report.pdf": { "size_bytes": 123, "modified_secs": 1798243200, "modified_nanos": 0 }
       },
       "nodes": {
         "<nodeId>": {
-          "node_type": "file",
+          "kind": "file",
           "name": "report.pdf",
           "parent_id": "<folderId>",
           "size_bytes": 123,

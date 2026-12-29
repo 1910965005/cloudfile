@@ -353,7 +353,7 @@ cloudfile-cli sync changes <space> --cursor "<cursor>" [--limit N]
 
 同步语义：
 
-- 状态文件记录远端 opaque 游标（`v1:<generation>:<seq>` 的 base64url 编码）、节点表、远端根目录与本地文件 size/mtime 戳；
+- 状态文件记录远端 opaque 游标（`v2:<generation>:<seq>` 的 base64url 编码）、节点表、远端根目录与本地文件 size/mtime 戳；
 - `pull`：无游标/`410 sync_reset_required` 时自动重建 snapshot，之后使用增量 changes；只下载新增/变化的文件；`--delete` 仅删除本地状态中已跟踪且远端已删除的路径；下载先写 `.cloudfile-part` 再原子替换；
 - `push`：先 fetch snapshot 建立远端路径表，创建缺失目录；新文件上传、已有文件上传新版本；远端/本地均变化时按 `--conflict`：
   - `overwrite`（默认）：以本地内容创建新版本（保留历史）；
