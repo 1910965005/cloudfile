@@ -320,7 +320,7 @@ async fn copy_move_trash_restore_and_purge_preserve_or_cascade_tags(pool: PgPool
         &storage,
         alice,
         file.id,
-        Some(target_space),
+        Some(target_space.id),
         None,
         None,
         1_000_000,
@@ -333,7 +333,7 @@ async fn copy_move_trash_restore_and_purge_preserve_or_cascade_tags(pool: PgPool
     assert_eq!(copied_tags.space.len(), 1);
     assert_eq!(copied_tags.space[0].name, "Shared");
     assert_ne!(copied_tags.space[0].id, source_tag.id);
-    assert_eq!(copied_tags.space[0].space_id, Some(target_space));
+    assert_eq!(copied_tags.space[0].space_id, Some(target_space.id));
     assert_eq!(copied_tags.personal.len(), 1);
     assert_eq!(copied_tags.personal[0].id, personal_tag.id);
 
