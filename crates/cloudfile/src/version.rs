@@ -166,9 +166,9 @@ async fn fetch_file_tx(
     file_id: Uuid,
 ) -> Result<File, VersionError> {
     sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file' AND deleted_at IS NULL",
     )
     .bind(file_id)
     .bind(tenant_id)
@@ -184,15 +184,15 @@ async fn fetch_version_by_id(
     version_id: Uuid,
 ) -> Result<VersionView, VersionError> {
     sqlx::query_as::<_, VersionView>(
-        "SELECT v.id, v.tenant_id, v.file_id, v.version_no, v.blob_id, \
+        "SELECT v.id, v.tenant_id, v.node_id AS file_id, v.version_no, v.blob_id, \
                 v.size_bytes, v.content_type, v.checksum_algorithm, v.checksum_value, \
                 v.created_by, u.display_name AS created_by_name, v.created_at, v.source, \
                 v.restored_from_version_id, v.is_pinned, v.label, \
                 (v.id = f.current_version_id OR (f.current_version_id IS NULL AND v.version_no = f.current_version_no)) AS is_current \
          FROM file_version v \
-         JOIN file f ON f.id = v.file_id AND f.tenant_id = v.tenant_id \
+         JOIN node f ON f.id = v.node_id AND f.tenant_id = v.tenant_id AND f.kind = 'file' \
          LEFT JOIN app_user u ON u.id = v.created_by AND u.tenant_id = v.tenant_id \
-         WHERE v.tenant_id = $1 AND v.file_id = $2 AND v.id = $3",
+         WHERE v.tenant_id = $1 AND v.node_id = $2 AND v.id = $3",
     )
     .bind(tenant_id)
     .bind(file_id)
@@ -217,9 +217,9 @@ pub async fn commit_upload_version(
     checksum_value: Option<&str>,
 ) -> Result<(File, i32), VersionError> {
     let existing = sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE",
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file' AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(file_id)
     .bind(tenant_id)
@@ -232,14 +232,14 @@ pub async fn commit_upload_version(
         ));
     }
     let previous_version_no: Option<i32> =
-        sqlx::query_scalar("SELECT current_version_no FROM file WHERE id = $1 AND tenant_id = $2")
+        sqlx::query_scalar("SELECT current_version_no FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file'")
             .bind(file_id)
             .bind(tenant_id)
             .fetch_one(&mut *conn)
             .await?;
     let version_no: i32 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version_no), 0)::int + 1 FROM file_version \
-         WHERE tenant_id = $1 AND file_id = $2",
+         WHERE tenant_id = $1 AND node_id = $2",
     )
     .bind(tenant_id)
     .bind(file_id)
@@ -248,7 +248,7 @@ pub async fn commit_upload_version(
     let version_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO file_version \
-         (id, tenant_id, file_id, version_no, blob_id, size_bytes, content_type, \
+         (id, tenant_id, node_id, version_no, blob_id, size_bytes, content_type, \
           checksum_algorithm, checksum_value, created_by, source) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'upload')",
     )
@@ -265,12 +265,12 @@ pub async fn commit_upload_version(
     .execute(&mut *conn)
     .await?;
     let file = sqlx::query_as::<_, File>(
-        "UPDATE file \
+        "UPDATE node \
          SET blob_id = $2, size_bytes = $3, content_type = $4, \
              current_version_id = $5, current_version_no = $6, updated_at = now() \
-         WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                   blob_id, created_by, created_at, updated_at",
+         WHERE id = $1 AND kind = 'file' \
+         RETURNING id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                   content_type, blob_id, created_by, created_at, updated_at",
     )
     .bind(file_id)
     .bind(blob_id)
@@ -310,15 +310,15 @@ pub async fn list_versions(
 ) -> Result<Vec<VersionView>, VersionError> {
     let file = metadata::get_file(pool, actor_id, file_id).await?;
     let rows = sqlx::query_as::<_, VersionView>(
-        "SELECT v.id, v.tenant_id, v.file_id, v.version_no, v.blob_id, \
+        "SELECT v.id, v.tenant_id, v.node_id AS file_id, v.version_no, v.blob_id, \
                 v.size_bytes, v.content_type, v.checksum_algorithm, v.checksum_value, \
                 v.created_by, u.display_name AS created_by_name, v.created_at, v.source, \
                 v.restored_from_version_id, v.is_pinned, v.label, \
                 (v.id = f.current_version_id OR (f.current_version_id IS NULL AND v.version_no = f.current_version_no)) AS is_current \
          FROM file_version v \
-         JOIN file f ON f.id = v.file_id AND f.tenant_id = v.tenant_id \
+         JOIN node f ON f.id = v.node_id AND f.tenant_id = v.tenant_id AND f.kind = 'file' \
          LEFT JOIN app_user u ON u.id = v.created_by AND u.tenant_id = v.tenant_id \
-         WHERE v.tenant_id = $1 AND v.file_id = $2 \
+         WHERE v.tenant_id = $1 AND v.node_id = $2 \
          ORDER BY v.version_no DESC \
          LIMIT $3 OFFSET $4",
     )
@@ -447,7 +447,7 @@ async fn cleanup_blob_if_unreferenced(
     blob_id: Uuid,
 ) -> Result<(), VersionError> {
     let still_referenced: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM file WHERE tenant_id = $1 AND blob_id = $2) \
+        "SELECT EXISTS(SELECT 1 FROM node WHERE tenant_id = $1 AND kind = 'file' AND blob_id = $2) \
              OR EXISTS(SELECT 1 FROM file_version WHERE tenant_id = $1 AND blob_id = $2)",
     )
     .bind(tenant_id)
@@ -499,13 +499,13 @@ async fn insert_restored_version(
     source_version: &VersionView,
 ) -> Result<(File, i32), VersionError> {
     let previous_version_no: Option<i32> =
-        sqlx::query_scalar("SELECT current_version_no FROM file WHERE id = $1")
+        sqlx::query_scalar("SELECT current_version_no FROM node WHERE id = $1 AND kind = 'file'")
             .bind(file.id)
             .fetch_one(&mut *conn)
             .await?;
     let version_no: i32 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version_no), 0)::int + 1 FROM file_version \
-         WHERE tenant_id = $1 AND file_id = $2",
+         WHERE tenant_id = $1 AND node_id = $2",
     )
     .bind(file.tenant_id)
     .bind(file.id)
@@ -514,7 +514,7 @@ async fn insert_restored_version(
     let version_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO file_version \
-         (id, tenant_id, file_id, version_no, blob_id, size_bytes, content_type, \
+         (id, tenant_id, node_id, version_no, blob_id, size_bytes, content_type, \
           checksum_algorithm, checksum_value, created_by, source, restored_from_version_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'restore', $11)",
     )
@@ -532,12 +532,12 @@ async fn insert_restored_version(
     .execute(&mut *conn)
     .await?;
     let updated = sqlx::query_as::<_, File>(
-        "UPDATE file \
+        "UPDATE node \
          SET blob_id = $2, size_bytes = $3, content_type = $4, \
              current_version_id = $5, current_version_no = $6, updated_at = now() \
-         WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                   blob_id, created_by, created_at, updated_at",
+         WHERE id = $1 AND kind = 'file' \
+         RETURNING id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                   content_type, blob_id, created_by, created_at, updated_at",
     )
     .bind(file.id)
     .bind(source_version.blob_id)
@@ -603,8 +603,8 @@ async fn delete_version_tx(
 ) -> Result<(), VersionError> {
     // Lock the parent file and version; current versions are never deletable.
     let (tenant_id, space_id, current_version_id): (Uuid, Uuid, Option<Uuid>) = sqlx::query_as(
-        "SELECT tenant_id, space_id, current_version_id FROM file \
-         WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+        "SELECT tenant_id, space_id, current_version_id FROM node \
+         WHERE id = $1 AND kind = 'file' AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(file_id)
     .fetch_optional(&mut *conn)
@@ -612,7 +612,7 @@ async fn delete_version_tx(
     .ok_or(VersionError::NotFound)?;
     let version = fetch_version_by_id(&mut *conn, tenant_id, file_id, version_id).await?;
     let current_version_no: Option<i32> =
-        sqlx::query_scalar("SELECT current_version_no FROM file WHERE id = $1")
+        sqlx::query_scalar("SELECT current_version_no FROM node WHERE id = $1 AND kind = 'file'")
             .bind(file_id)
             .fetch_one(&mut *conn)
             .await?;
@@ -767,11 +767,11 @@ pub async fn prune_versions(
     }
     let candidate_ids: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "WITH ranked AS ( \
-             SELECT v.id, v.file_id, v.version_no, v.created_at, v.is_pinned, \
+             SELECT v.id, v.node_id AS file_id, v.version_no, v.created_at, v.is_pinned, \
                     f.current_version_id, f.current_version_no, \
-                    ROW_NUMBER() OVER (PARTITION BY v.file_id ORDER BY v.version_no DESC) AS rn \
+                    ROW_NUMBER() OVER (PARTITION BY v.node_id ORDER BY v.version_no DESC) AS rn \
              FROM file_version v \
-             JOIN file f ON f.id = v.file_id AND f.tenant_id = v.tenant_id \
+             JOIN node f ON f.id = v.node_id AND f.tenant_id = v.tenant_id AND f.kind = 'file' \
              WHERE f.deleted_at IS NULL AND f.trash_batch IS NULL \
          ) \
          SELECT r.file_id, r.id FROM ranked r \
@@ -819,7 +819,7 @@ pub async fn prune_versions(
 
 /// Count retained versions for a file (used by CLI `stat` and detail views).
 pub async fn count_versions(pool: &PgPool, file_id: Uuid) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar("SELECT count(*)::bigint FROM file_version WHERE file_id = $1")
+    sqlx::query_scalar("SELECT count(*)::bigint FROM file_version WHERE node_id = $1")
         .bind(file_id)
         .fetch_one(pool)
         .await

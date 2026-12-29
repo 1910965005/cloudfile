@@ -181,39 +181,23 @@ pub async fn search_metadata(
     let pattern = format!("%{}%", escape_like(&keyword.to_lowercase()));
     let rows = sqlx::query_as::<_, SearchRow>(
         "WITH hits AS ( \
-             SELECT 'file'::text AS node_type, f.id AS node_id, f.name, f.space_id, \
-                    s.name AS space_name, f.parent_id, f.size_bytes, f.content_type, \
-                    f.created_by, u.display_name AS created_by_name, f.created_at, f.updated_at \
-             FROM file f \
-             JOIN space s ON s.id = f.space_id AND s.tenant_id = f.tenant_id \
-             LEFT JOIN app_user u ON u.id = f.created_by AND u.tenant_id = f.tenant_id \
-             WHERE f.tenant_id = $1 AND f.deleted_at IS NULL \
-               AND f.space_id = ANY($2::uuid[]) \
-               AND lower(f.name) LIKE $3 ESCAPE '\\' \
-               AND ($4::text IS NULL OR $4 = 'file') \
-               AND ($5::uuid IS NULL OR f.space_id = $5) \
-               AND ($6::uuid IS NULL OR f.created_by = $6) \
-               AND ($7::timestamptz IS NULL OR f.updated_at >= $7) \
-               AND ($8::timestamptz IS NULL OR f.updated_at <= $8) \
-               AND ($9::bigint IS NULL OR f.size_bytes >= $9) \
-               AND ($10::bigint IS NULL OR f.size_bytes <= $10) \
-             UNION ALL \
-             SELECT 'folder'::text, fo.id, fo.name, fo.space_id, s.name, fo.parent_id, \
-                    NULL::bigint, NULL::text, fo.created_by, u.display_name, \
-                    fo.created_at, fo.updated_at \
-             FROM folder fo \
-             JOIN space s ON s.id = fo.space_id AND s.tenant_id = fo.tenant_id \
-             LEFT JOIN app_user u ON u.id = fo.created_by AND u.tenant_id = fo.tenant_id \
-             WHERE fo.tenant_id = $1 AND fo.deleted_at IS NULL \
-               AND fo.staging_job_id IS NULL \
-               AND fo.space_id = ANY($2::uuid[]) \
-               AND lower(fo.name) LIKE $3 ESCAPE '\\' \
-               AND ($4::text IS NULL OR $4 = 'folder') \
-               AND ($5::uuid IS NULL OR fo.space_id = $5) \
-               AND ($6::uuid IS NULL OR fo.created_by = $6) \
-               AND ($7::timestamptz IS NULL OR fo.updated_at >= $7) \
-               AND ($8::timestamptz IS NULL OR fo.updated_at <= $8) \
-               AND $9::bigint IS NULL AND $10::bigint IS NULL \
+             SELECT n.kind AS node_type, n.id AS node_id, n.name, n.space_id, \
+                    s.name AS space_name, n.parent_id, n.size_bytes, n.content_type, \
+                    n.created_by, u.display_name AS created_by_name, n.created_at, n.updated_at \
+             FROM node n \
+             JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
+             LEFT JOIN app_user u ON u.id = n.created_by AND u.tenant_id = n.tenant_id \
+             WHERE n.tenant_id = $1 AND n.deleted_at IS NULL \
+               AND (n.kind = 'file' OR n.staging_job_id IS NULL) \
+               AND n.space_id = ANY($2::uuid[]) \
+               AND lower(n.name) LIKE $3 ESCAPE '\\' \
+               AND ($4::text IS NULL OR $4 = n.kind) \
+               AND ($5::uuid IS NULL OR n.space_id = $5) \
+               AND ($6::uuid IS NULL OR n.created_by = $6) \
+               AND ($7::timestamptz IS NULL OR n.updated_at >= $7) \
+               AND ($8::timestamptz IS NULL OR n.updated_at <= $8) \
+               AND ($9::bigint IS NULL OR (n.kind = 'file' AND n.size_bytes >= $9)) \
+               AND ($10::bigint IS NULL OR (n.kind = 'file' AND n.size_bytes <= $10)) \
          ) \
          SELECT node_type, node_id, name, space_id, space_name, parent_id, size_bytes, \
                 content_type, created_by, created_by_name, created_at, updated_at, \

@@ -37,7 +37,7 @@ pub struct CreateFileRequestRequest {
 pub struct FileRequestDto {
     pub id: Uuid,
     pub space_id: Uuid,
-    pub folder_id: Uuid,
+    pub folder_id: Option<Uuid>,
     pub token_prefix: String,
     pub title: String,
     pub description: String,
@@ -60,7 +60,7 @@ impl From<FileRequest> for FileRequestDto {
         Self {
             id: request.id,
             space_id: request.space_id,
-            folder_id: request.folder_id,
+            folder_id: request.node_id,
             token_prefix: request.token_prefix,
             title: request.title,
             description: request.description,

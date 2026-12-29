@@ -489,7 +489,6 @@ struct CopyTreePayload {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TrashPurgePayload {
-    node_type: String,
     node_id: Uuid,
 }
 
@@ -534,7 +533,7 @@ async fn execute_task(
         "trash.purge" => {
             let payload: TrashPurgePayload = serde_json::from_value(task.payload.clone())
                 .map_err(|error| format!("invalid trash purge payload: {error}"))?;
-            execute_single_trash_purge(pool, storage, &payload.node_type, payload.node_id).await
+            execute_single_trash_purge(pool, storage, payload.node_id).await
         }
         "trash.purge_batch" | "trash.restore_batch" => {
             let payload: TrashBatchPayload = serde_json::from_value(task.payload.clone())
@@ -557,10 +556,9 @@ async fn execute_task(
 async fn execute_single_trash_purge(
     pool: &PgPool,
     storage: &S3Storage,
-    node_type: &str,
     node_id: Uuid,
 ) -> Result<(), String> {
-    let report = trash::purge_root_for_worker(pool, node_type, node_id)
+    let report = trash::purge_root_for_worker(pool, node_id)
         .await
         .map_err(|error| error.to_string())?
         .unwrap_or_default();

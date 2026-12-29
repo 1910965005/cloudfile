@@ -136,6 +136,98 @@ pub struct File {
     pub updated_at: DateTime<Utc>,
 }
 
+impl File {
+    pub fn from_node(node: Node) -> Result<Self, MetadataError> {
+        if node.kind != "file" {
+            return Err(MetadataError::NotFound);
+        }
+        Ok(Self {
+            id: node.id,
+            tenant_id: node.tenant_id,
+            space_id: node.space_id,
+            parent_id: node.parent_id,
+            name: node.name,
+            size_bytes: node.size_bytes.unwrap_or(0),
+            content_type: node.content_type,
+            blob_id: node.blob_id,
+            created_by: node.created_by,
+            created_at: node.created_at,
+            updated_at: node.updated_at,
+        })
+    }
+}
+
+impl Folder {
+    pub fn from_node(node: Node) -> Result<Self, MetadataError> {
+        if node.kind != "folder" {
+            return Err(MetadataError::NotFound);
+        }
+        Ok(Self {
+            id: node.id,
+            tenant_id: node.tenant_id,
+            space_id: node.space_id,
+            parent_id: node.parent_id,
+            name: node.name,
+            created_by: node.created_by,
+            created_at: node.created_at,
+            updated_at: node.updated_at,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    File,
+    Folder,
+}
+
+impl NodeKind {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "file" => Some(Self::File),
+            "folder" => Some(Self::Folder),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Folder => "folder",
+        }
+    }
+}
+
+/// Unified canonical node row. `file` and `folder` are typed projections of
+/// this single storage model used by legacy semantic endpoints.
+#[derive(Debug, Clone, FromRow)]
+pub struct Node {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub space_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub kind: String,
+    pub name: String,
+    pub size_bytes: Option<i64>,
+    pub content_type: Option<String>,
+    pub blob_id: Option<Uuid>,
+    pub current_version_id: Option<Uuid>,
+    pub current_version_no: Option<i32>,
+    pub staging_job_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub deleted_by: Option<Uuid>,
+    pub trash_batch: Option<Uuid>,
+}
+
+impl Node {
+    pub fn kind(&self) -> Option<NodeKind> {
+        NodeKind::parse(&self.kind)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum DirectoryEntry {
     Folder(Folder),
@@ -169,6 +261,21 @@ impl DirectoryEntry {
 pub enum NodeRef {
     Folder(Uuid),
     File(Uuid),
+}
+
+impl NodeRef {
+    pub fn id(self) -> Uuid {
+        match self {
+            Self::Folder(id) | Self::File(id) => id,
+        }
+    }
+
+    pub fn kind(self) -> NodeKind {
+        match self {
+            Self::Folder(_) => NodeKind::Folder,
+            Self::File(_) => NodeKind::File,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,9 +423,9 @@ async fn parent_exists(
     parent_id: Uuid,
 ) -> Result<bool, MetadataError> {
     Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND deleted_at IS NULL \
-           AND staging_job_id IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
+           AND deleted_at IS NULL AND staging_job_id IS NULL)",
     )
     .bind(parent_id)
     .bind(tenant_id)
@@ -327,33 +434,26 @@ async fn parent_exists(
     .await?)
 }
 
-/// Check folder/file name collisions within the same parent.
+/// Check unified node name collisions within the same parent.
 pub(crate) async fn name_taken(
     conn: &mut PgConnection,
     space_id: Uuid,
     parent_id: Option<Uuid>,
     name: &str,
-    exclude_folder: Option<Uuid>,
-    exclude_file: Option<Uuid>,
+    exclude_id: Option<Uuid>,
 ) -> Result<bool, MetadataError> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS( \
-             SELECT 1 FROM folder \
+             SELECT 1 FROM node \
              WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
                AND lower(name) = lower($3) AND deleted_at IS NULL \
                AND ($4::uuid IS NULL OR id <> $4) \
-         ) OR EXISTS( \
-             SELECT 1 FROM file \
-             WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
-               AND lower(name) = lower($3) AND deleted_at IS NULL \
-               AND ($5::uuid IS NULL OR id <> $5) \
          )",
     )
     .bind(space_id)
     .bind(parent_id)
     .bind(name)
-    .bind(exclude_folder)
-    .bind(exclude_file)
+    .bind(exclude_id)
     .fetch_one(conn)
     .await?)
 }
@@ -369,13 +469,13 @@ async fn folder_ancestor_ids(
     };
     let ids = sqlx::query_scalar::<_, Uuid>(
         "WITH RECURSIVE ancestors AS ( \
-             SELECT id, parent_id FROM folder \
-             WHERE id = $3 AND tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
-               AND staging_job_id IS NULL \
+             SELECT id, parent_id FROM node \
+             WHERE id = $3 AND tenant_id = $1 AND space_id = $2 AND kind = 'folder' \
+               AND deleted_at IS NULL AND staging_job_id IS NULL \
              UNION ALL \
-             SELECT f.id, f.parent_id FROM folder f \
+             SELECT f.id, f.parent_id FROM node f \
              JOIN ancestors a ON f.id = a.parent_id \
-             WHERE f.deleted_at IS NULL AND f.staging_job_id IS NULL \
+             WHERE f.kind = 'folder' AND f.deleted_at IS NULL AND f.staging_job_id IS NULL \
          ) \
          SELECT id FROM ancestors",
     )
@@ -390,31 +490,17 @@ async fn folder_ancestor_ids(
 async fn node_scope(
     conn: &mut PgConnection,
     node: NodeRef,
-) -> Result<(Uuid, Uuid, Option<Uuid>), MetadataError> {
-    match node {
-        NodeRef::Folder(id) => {
-            let row = sqlx::query_as::<_, (Uuid, Uuid)>(
-                "SELECT tenant_id, space_id FROM folder WHERE id = $1 AND deleted_at IS NULL",
-            )
-            .bind(id)
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or(MetadataError::NotFound)?;
-            // A folder always includes itself in the ancestor grant lookup.
-            Ok((row.0, row.1, Some(id)))
-        }
-        NodeRef::File(id) => {
-            let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
-                "SELECT tenant_id, space_id, parent_id \
-                 FROM file WHERE id = $1 AND deleted_at IS NULL",
-            )
-            .bind(id)
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or(MetadataError::NotFound)?;
-            Ok(row)
-        }
-    }
+) -> Result<(Uuid, Uuid), MetadataError> {
+    let row = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT tenant_id, space_id FROM node \
+         WHERE id = $1 AND kind = $2 AND deleted_at IS NULL",
+    )
+    .bind(node.id())
+    .bind(node.kind().as_str())
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(MetadataError::NotFound)?;
+    Ok(row)
 }
 
 async fn effective_role_conn(
@@ -423,25 +509,24 @@ async fn effective_role_conn(
     node: NodeRef,
 ) -> Result<SpaceRole, MetadataError> {
     let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
-    let (tenant_id, space_id, folder_start) = node_scope(&mut *conn, node).await?;
+    let (tenant_id, space_id) = node_scope(&mut *conn, node).await?;
     if tenant_id != actor_tenant {
         return Err(MetadataError::NotFound);
     }
 
     let base = spaces::space_role_for_user(&mut *conn, space_id, actor_id).await?;
-    let folder_ids = folder_ancestor_ids(&mut *conn, tenant_id, space_id, folder_start).await?;
-    let file_id = match node {
-        NodeRef::Folder(_) => None,
-        NodeRef::File(id) => Some(id),
-    };
-
     let grant_permissions = sqlx::query_scalar::<_, String>(
-        "SELECT g.permission FROM node_grant g \
+        "WITH RECURSIVE ancestors AS ( \
+             SELECT id, parent_id FROM node \
+             WHERE id = $2 AND tenant_id = $1 AND space_id = $3 AND deleted_at IS NULL \
+             UNION ALL \
+             SELECT p.id, p.parent_id FROM node p \
+             JOIN ancestors a ON p.id = a.parent_id \
+             WHERE p.kind = 'folder' AND p.deleted_at IS NULL \
+         ) \
+         SELECT g.permission FROM node_grant g \
          WHERE g.tenant_id = $1 \
-           AND ( \
-             (g.node_type = 'folder' AND g.node_id = ANY($2)) \
-             OR (g.node_type = 'file' AND $3::uuid IS NOT NULL AND g.node_id = $3) \
-           ) \
+           AND g.node_id IN (SELECT id FROM ancestors) \
            AND ( \
              (g.grantee_type = 'user' AND g.grantee_id = $4) \
              OR (g.grantee_type = 'team' AND g.grantee_id IN ( \
@@ -452,8 +537,8 @@ async fn effective_role_conn(
            )",
     )
     .bind(tenant_id)
-    .bind(folder_ids.as_slice())
-    .bind(file_id)
+    .bind(node.id())
+    .bind(space_id)
     .bind(actor_id)
     .fetch_all(&mut *conn)
     .await?;
@@ -486,7 +571,7 @@ async fn lock_node_space(
     actor_id: Uuid,
     node: NodeRef,
 ) -> Result<(Uuid, Uuid, SpaceRole), MetadataError> {
-    let (tenant_id, space_id, _) = node_scope(&mut *conn, node).await?;
+    let (tenant_id, space_id) = node_scope(&mut *conn, node).await?;
     let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
     if tenant_id != actor_tenant {
         return Err(MetadataError::NotFound);
@@ -510,8 +595,8 @@ async fn list_children_conn(
 ) -> Result<Vec<DirectoryEntry>, MetadataError> {
     let folders = sqlx::query_as::<_, Folder>(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-         FROM folder \
-         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+         FROM node \
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid AND kind = 'folder' \
            AND deleted_at IS NULL AND staging_job_id IS NULL \
          ORDER BY lower(name), id",
     )
@@ -520,10 +605,10 @@ async fn list_children_conn(
     .fetch_all(&mut *conn)
     .await?;
     let files = sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file \
-         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid \
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node \
+         WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2::uuid AND kind = 'file' \
            AND deleted_at IS NULL \
          ORDER BY lower(name), id",
     )
@@ -558,7 +643,7 @@ pub async fn create_folder(
     let name = validate_name(name)?;
     let mut tx = pool.begin().await?;
     let tenant_id = lock_space_for_create(&mut tx, actor_id, space_id, parent_id).await?;
-    if name_taken(&mut tx, space_id, parent_id, &name, None, None).await? {
+    if name_taken(&mut tx, space_id, parent_id, &name, None).await? {
         return Err(MetadataError::Conflict(
             "a folder or file with that name already exists here".to_owned(),
         ));
@@ -566,8 +651,8 @@ pub async fn create_folder(
 
     let folder_id = Uuid::now_v7();
     let folder = sqlx::query_as::<_, Folder>(
-        "INSERT INTO folder (id, tenant_id, space_id, parent_id, name, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, $4, 'folder', $5, $6) \
          RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
                    created_at, updated_at",
     )
@@ -625,7 +710,7 @@ pub async fn list_folder_entries(
     if role < SpaceRole::Viewer {
         return Err(MetadataError::Forbidden);
     }
-    let (_, space_id, _) = node_scope(&mut conn, NodeRef::Folder(folder_id)).await?;
+    let (_, space_id) = node_scope(&mut conn, NodeRef::Folder(folder_id)).await?;
     list_children_conn(&mut conn, space_id, Some(folder_id)).await
 }
 
@@ -648,7 +733,8 @@ async fn fetch_folder_conn(
 ) -> Result<Folder, MetadataError> {
     sqlx::query_as::<_, Folder>(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-         FROM folder WHERE id = $1 AND deleted_at IS NULL AND staging_job_id IS NULL",
+         FROM node WHERE id = $1 AND kind = 'folder' AND deleted_at IS NULL \
+           AND staging_job_id IS NULL",
     )
     .bind(folder_id)
     .fetch_optional(conn)
@@ -676,7 +762,6 @@ pub async fn rename_folder(
         current.parent_id,
         &new_name,
         Some(folder_id),
-        None,
     )
     .await?
     {
@@ -686,8 +771,8 @@ pub async fn rename_folder(
     }
 
     let folder = sqlx::query_as::<_, Folder>(
-        "UPDATE folder SET name = $2, updated_at = now() \
-         WHERE id = $1 \
+        "UPDATE node SET name = $2, updated_at = now() \
+         WHERE id = $1 AND kind = 'folder' \
          RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
                    created_at, updated_at",
     )
@@ -749,7 +834,6 @@ pub async fn move_folder(
         new_parent_id,
         &current.name,
         Some(folder_id),
-        None,
     )
     .await?
     {
@@ -759,8 +843,8 @@ pub async fn move_folder(
     }
 
     let folder = sqlx::query_as::<_, Folder>(
-        "UPDATE folder SET parent_id = $2, updated_at = now() \
-         WHERE id = $1 \
+        "UPDATE node SET parent_id = $2, updated_at = now() \
+         WHERE id = $1 AND kind = 'folder' \
          RETURNING id, tenant_id, space_id, parent_id, name, created_by, \
                    created_at, updated_at",
     )
@@ -800,9 +884,7 @@ pub async fn delete_folder(
     }
     let _ = fetch_folder_conn(&mut tx, folder_id).await?;
     let has_children = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM folder \
-                       WHERE space_id = $1 AND parent_id = $2 AND deleted_at IS NULL) \
-             OR EXISTS(SELECT 1 FROM file \
+        "SELECT EXISTS(SELECT 1 FROM node \
                        WHERE space_id = $1 AND parent_id = $2 AND deleted_at IS NULL)",
     )
     .bind(space_id)
@@ -815,7 +897,7 @@ pub async fn delete_folder(
         ));
     }
 
-    sqlx::query("UPDATE folder SET deleted_at = now(), updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'folder'")
         .bind(folder_id)
         .execute(&mut *tx)
         .await?;
@@ -915,7 +997,7 @@ pub(crate) async fn create_file_in_transaction(
             ));
         }
     }
-    if name_taken(conn, space_id, parent_id, &name, None, None).await? {
+    if name_taken(conn, space_id, parent_id, &name, None).await? {
         return Err(MetadataError::Conflict(
             "a folder or file with that name already exists here".to_owned(),
         ));
@@ -923,9 +1005,9 @@ pub(crate) async fn create_file_in_transaction(
 
     let file_id = Uuid::now_v7();
     let file = sqlx::query_as::<_, File>(
-        "INSERT INTO file \
-         (id, tenant_id, space_id, parent_id, name, size_bytes, content_type, blob_id, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+        "INSERT INTO node \
+         (id, tenant_id, space_id, parent_id, kind, name, size_bytes, content_type, blob_id, created_by) \
+         VALUES ($1, $2, $3, $4, 'file', $5, $6, $7, $8, $9) \
          RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
                    blob_id, created_by, created_at, updated_at",
     )
@@ -959,7 +1041,7 @@ pub(crate) async fn create_file_in_transaction(
     let version_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO file_version \
-         (id, tenant_id, file_id, version_no, blob_id, size_bytes, content_type, \
+         (id, tenant_id, node_id, version_no, blob_id, size_bytes, content_type, \
           checksum_algorithm, checksum_value, created_by, created_at, source) \
          VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, 'upload')",
     )
@@ -975,11 +1057,14 @@ pub(crate) async fn create_file_in_transaction(
     .bind(file.created_at)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("UPDATE file SET current_version_id = $2, current_version_no = 1 WHERE id = $1")
-        .bind(file_id)
-        .bind(version_id)
-        .execute(&mut *conn)
-        .await?;
+    sqlx::query(
+        "UPDATE node SET current_version_id = $2, current_version_no = 1 \
+         WHERE id = $1 AND kind = 'file'",
+    )
+    .bind(file_id)
+    .bind(version_id)
+    .execute(&mut *conn)
+    .await?;
 
     sync::append_file_upsert(conn, tenant_id, &file).await?;
     audit::record(
@@ -1001,9 +1086,9 @@ pub(crate) async fn create_file_in_transaction(
 
 async fn fetch_file_conn(conn: &mut PgConnection, file_id: Uuid) -> Result<File, MetadataError> {
     sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file WHERE id = $1 AND deleted_at IS NULL",
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node WHERE id = $1 AND kind = 'file' AND deleted_at IS NULL",
     )
     .bind(file_id)
     .fetch_optional(conn)
@@ -1039,7 +1124,6 @@ pub async fn rename_file(
         space_id,
         current.parent_id,
         &new_name,
-        None,
         Some(file_id),
     )
     .await?
@@ -1049,9 +1133,9 @@ pub async fn rename_file(
         ));
     }
     let file = sqlx::query_as::<_, File>(
-        "UPDATE file SET name = $2, updated_at = now() WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                   blob_id, created_by, created_at, updated_at",
+        "UPDATE node SET name = $2, updated_at = now() WHERE id = $1 AND kind = 'file' \
+         RETURNING id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                   content_type, blob_id, created_by, created_at, updated_at",
     )
     .bind(file_id)
     .bind(&new_name)
@@ -1098,7 +1182,6 @@ pub async fn move_file(
         space_id,
         new_parent_id,
         &current.name,
-        None,
         Some(file_id),
     )
     .await?
@@ -1108,9 +1191,9 @@ pub async fn move_file(
         ));
     }
     let file = sqlx::query_as::<_, File>(
-        "UPDATE file SET parent_id = $2, updated_at = now() WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                   blob_id, created_by, created_at, updated_at",
+        "UPDATE node SET parent_id = $2, updated_at = now() WHERE id = $1 AND kind = 'file' \
+         RETURNING id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                   content_type, blob_id, created_by, created_at, updated_at",
     )
     .bind(file_id)
     .bind(new_parent_id)
@@ -1145,7 +1228,7 @@ pub async fn delete_file(
         return Err(MetadataError::Forbidden);
     }
     let file = fetch_file_conn(&mut tx, file_id).await?;
-    sqlx::query("UPDATE file SET deleted_at = now(), updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'file'")
         .bind(file_id)
         .execute(&mut *tx)
         .await?;
@@ -1154,8 +1237,8 @@ pub async fn delete_file(
     if let Some(blob_id) = file.blob_id {
         let still_referenced = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS( \
-                 SELECT 1 FROM file \
-                 WHERE tenant_id = $1 AND blob_id = $2 AND deleted_at IS NULL \
+                 SELECT 1 FROM node \
+                 WHERE tenant_id = $1 AND kind = 'file' AND blob_id = $2 AND deleted_at IS NULL \
              )",
         )
         .bind(tenant_id)
@@ -1260,20 +1343,17 @@ pub async fn set_grant(
         return Err(MetadataError::NotFound);
     }
 
-    let (node_type, node_id) = match node {
-        NodeRef::Folder(id) => ("folder", id),
-        NodeRef::File(id) => ("file", id),
-    };
+    let node_type = node.kind().as_str();
+    let node_id = node.id();
     sqlx::query(
         "INSERT INTO node_grant \
-         (id, tenant_id, node_type, node_id, grantee_type, grantee_id, permission, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
-         ON CONFLICT (node_type, node_id, grantee_type, grantee_id) \
+         (id, tenant_id, node_id, grantee_type, grantee_id, permission, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (node_id, grantee_type, grantee_id) \
          DO UPDATE SET permission = EXCLUDED.permission, updated_at = now()",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
-    .bind(node_type)
     .bind(node_id)
     .bind(grantee_type.as_str())
     .bind(grantee_id)
@@ -1313,16 +1393,13 @@ pub async fn remove_grant(
     if role < SpaceRole::Admin {
         return Err(MetadataError::Forbidden);
     }
-    let (node_type, node_id) = match node {
-        NodeRef::Folder(id) => ("folder", id),
-        NodeRef::File(id) => ("file", id),
-    };
+    let node_type = node.kind().as_str();
+    let node_id = node.id();
     let result = sqlx::query(
         "DELETE FROM node_grant \
-         WHERE node_type = $1 AND node_id = $2 \
-           AND grantee_type = $3 AND grantee_id = $4 AND tenant_id = $5",
+         WHERE node_id = $1 \
+           AND grantee_type = $2 AND grantee_id = $3 AND tenant_id = $4",
     )
-    .bind(node_type)
     .bind(node_id)
     .bind(grantee_type.as_str())
     .bind(grantee_id)
@@ -1430,8 +1507,8 @@ pub async fn resolve_folder_path(
     for segment in segments {
         let folder = sqlx::query_as::<_, Folder>(
             "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-             FROM folder \
-             WHERE tenant_id = $1 AND space_id = $2 \
+             FROM node \
+             WHERE tenant_id = $1 AND space_id = $2 AND kind = 'folder' \
                AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 \
                AND deleted_at IS NULL AND staging_job_id IS NULL",
         )

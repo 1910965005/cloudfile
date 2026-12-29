@@ -37,7 +37,7 @@ pub struct TrashEntryDto {
 impl From<TrashEntry> for TrashEntryDto {
     fn from(entry: TrashEntry) -> Self {
         Self {
-            node_type: entry.node_type,
+            node_type: entry.kind,
             node_id: entry.node_id,
             name: entry.name,
             space_id: entry.space_id,
@@ -166,7 +166,7 @@ impl From<TrashBatchItem> for TrashBatchItemDto {
     fn from(item: TrashBatchItem) -> Self {
         Self {
             position: item.position,
-            node_type: item.node_type,
+            node_type: item.kind,
             node_id: item.node_id,
             status: item.status,
             error: item.error,
@@ -317,7 +317,7 @@ pub async fn clear_trash(
     let roots = trash::list_trash(db, context.user.id, state.config().trash.retention_days).await?;
     let entries = roots
         .into_iter()
-        .map(|entry| (entry.node_type, entry.node_id))
+        .map(|entry| (entry.kind, entry.node_id))
         .collect();
     let (batch, items) = trash_batch::create_batch(
         db,

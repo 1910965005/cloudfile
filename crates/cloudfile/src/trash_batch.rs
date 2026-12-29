@@ -88,7 +88,7 @@ pub struct TrashBatchItem {
     pub batch_id: Uuid,
     pub tenant_id: Uuid,
     pub position: i32,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub status: String,
     pub error: Option<String>,
@@ -99,10 +99,10 @@ pub struct TrashBatchItem {
 const BATCH_COLUMNS: &str = "id, tenant_id, actor_id, kind, status, total, processed, succeeded, \
      failed, released_bytes, error, created_at, updated_at, started_at, finished_at";
 
-const ITEM_COLUMNS: &str = "batch_id, tenant_id, position, node_type, node_id, status, error, \
+const ITEM_COLUMNS: &str = "batch_id, tenant_id, position, kind, node_id, status, error, \
      released_bytes, updated_at";
 
-fn validate_node_type(value: &str) -> Result<(), TrashBatchError> {
+fn validate_kind(value: &str) -> Result<(), TrashBatchError> {
     if matches!(value, "file" | "folder") {
         Ok(())
     } else {
@@ -139,7 +139,7 @@ pub async fn create_batch(
     let mut seen = BTreeSet::new();
     let mut deduped = Vec::new();
     for (node_type, node_id) in entries {
-        validate_node_type(&node_type)?;
+        validate_kind(&node_type)?;
         if seen.insert((node_type.clone(), node_id)) {
             deduped.push((node_type, node_id));
         }
@@ -156,7 +156,7 @@ pub async fn create_batch(
     let roots = trash::list_trash(pool, actor_id, retention_days).await?;
     let visible: BTreeSet<(String, Uuid)> = roots
         .into_iter()
-        .map(|entry| (entry.node_type, entry.node_id))
+        .map(|entry| (entry.kind, entry.node_id))
         .collect();
     for (node_type, node_id) in &deduped {
         if !visible.contains(&(node_type.clone(), *node_id)) {
@@ -186,7 +186,7 @@ pub async fn create_batch(
     for (position, (node_type, node_id)) in deduped.iter().enumerate() {
         let item = sqlx::query_as::<_, TrashBatchItem>(sqlx::AssertSqlSafe(format!(
             "INSERT INTO trash_batch_item \
-             (batch_id, tenant_id, position, node_type, node_id) \
+             (batch_id, tenant_id, position, kind, node_id) \
              VALUES ($1, $2, $3, $4, $5) \
              RETURNING {ITEM_COLUMNS}"
         )))
@@ -309,18 +309,12 @@ pub async fn execute_batch(
     let mut object_cleanup_error: Option<String> = None;
     for item in items {
         let result: Result<i64, String> = match batch.kind.as_str() {
-            "restore" => {
-                let outcome = match item.node_type.as_str() {
-                    "file" => trash::restore_file(pool, batch.actor_id, item.node_id).await,
-                    "folder" => trash::restore_folder(pool, batch.actor_id, item.node_id).await,
-                    other => Err(TrashError::Validation(format!(
-                        "unsupported node type: {other}"
-                    ))),
-                };
-                outcome.map(|()| 0_i64).map_err(|error| error.to_string())
-            }
+            "restore" => trash::restore_node(pool, batch.actor_id, item.node_id)
+                .await
+                .map(|()| 0_i64)
+                .map_err(|error| error.to_string()),
             "purge" | "clear" => {
-                match trash::purge_root_for_worker(pool, &item.node_type, item.node_id).await {
+                match trash::purge_root_for_worker(pool, item.node_id).await {
                     Ok(Some(report)) => {
                         objects.extend(report.objects);
                         Ok(report.released_bytes)

@@ -116,11 +116,11 @@ pub async fn reconcile_quotas(pool: &PgPool) -> Result<Vec<QuotaDrift>, sqlx::Er
         let actual_used_bytes = sqlx::query_scalar::<_, i64>(
             "SELECT COALESCE(SUM( \
                  COALESCE((SELECT SUM(v.size_bytes) FROM file_version v \
-                           WHERE v.tenant_id = f.tenant_id AND v.file_id = f.id), \
-                          f.size_bytes) \
+                           WHERE v.tenant_id = f.tenant_id AND v.node_id = f.id), \
+                          COALESCE(f.size_bytes, 0)) \
              ), 0)::bigint \
-             FROM file f \
-             WHERE f.tenant_id = $1 AND f.space_id = $2 \
+             FROM node f \
+             WHERE f.tenant_id = $1 AND f.space_id = $2 AND f.kind = 'file' \
                AND (f.deleted_at IS NULL OR f.trash_batch IS NOT NULL)",
         )
         .bind(tenant_id)
@@ -195,8 +195,8 @@ pub async fn ensure_space_quota(
         "INSERT INTO space_quota \
          (space_id, tenant_id, quota_bytes, used_bytes, reserved_bytes) \
          SELECT s.id, s.tenant_id, $2, \
-             (SELECT COALESCE(SUM(f.size_bytes), 0)::bigint FROM file f \
-              WHERE f.tenant_id = s.tenant_id AND f.space_id = s.id \
+             (SELECT COALESCE(SUM(COALESCE(f.size_bytes, 0)), 0)::bigint FROM node f \
+              WHERE f.tenant_id = s.tenant_id AND f.space_id = s.id AND f.kind = 'file' \
                 AND f.deleted_at IS NULL), \
              (SELECT COALESCE(SUM(u.size_bytes), 0)::bigint FROM upload_session u \
               WHERE u.tenant_id = s.tenant_id AND u.space_id = s.id \

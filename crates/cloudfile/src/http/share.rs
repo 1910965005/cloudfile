@@ -68,7 +68,7 @@ impl From<ShareLink> for ShareLinkDto {
     fn from(link: ShareLink) -> Self {
         Self {
             id: link.id,
-            node_type: link.node_type,
+            node_type: link.kind,
             node_id: link.node_id,
             token_prefix: link.token_prefix,
             permission: link.permission,
@@ -109,7 +109,7 @@ pub struct PublicShareDto {
 impl From<PublicShare> for PublicShareDto {
     fn from(value: PublicShare) -> Self {
         Self {
-            node_type: value.node_type,
+            node_type: value.kind,
             node_id: value.node_id,
             name: value.name,
             size_bytes: value.size_bytes,
@@ -135,7 +135,7 @@ impl From<PublicShareEntry> for PublicShareEntryDto {
     fn from(value: PublicShareEntry) -> Self {
         Self {
             id: value.id,
-            node_type: value.node_type,
+            node_type: value.kind,
             name: value.name,
             size_bytes: value.size_bytes,
             content_type: value.content_type,
@@ -1056,7 +1056,7 @@ pub struct ReceivedShareDto {
 impl From<share::ReceivedShareItem> for ReceivedShareDto {
     fn from(item: share::ReceivedShareItem) -> Self {
         Self {
-            node_type: item.node_type,
+            node_type: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1094,7 +1094,7 @@ impl From<share::OutgoingShareItem> for OutgoingShareDto {
     fn from(item: share::OutgoingShareItem) -> Self {
         Self {
             grant_id: item.grant_id,
-            node_type: item.node_type,
+            node_type: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1138,7 +1138,7 @@ impl From<share::PublicLinkItem> for PublicLinkItemDto {
     fn from(item: share::PublicLinkItem) -> Self {
         Self {
             id: item.id,
-            node_type: item.node_type,
+            node_type: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1178,7 +1178,7 @@ impl From<share::NodeGrantItem> for NodeGrantDto {
     fn from(item: share::NodeGrantItem) -> Self {
         Self {
             id: item.id,
-            node_type: item.node_type,
+            node_type: item.kind,
             node_id: item.node_id,
             grantee_type: item.grantee_type,
             grantee_id: item.grantee_id,

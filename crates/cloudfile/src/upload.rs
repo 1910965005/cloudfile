@@ -507,10 +507,11 @@ async fn fetch_file_by_blob(
     created_by: Uuid,
 ) -> Result<File, UploadError> {
     sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file \
-         WHERE tenant_id = $1 AND blob_id = $2 AND created_by = $3 AND deleted_at IS NULL \
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node \
+         WHERE tenant_id = $1 AND kind = 'file' AND blob_id = $2 AND created_by = $3 \
+           AND deleted_at IS NULL \
          ORDER BY created_at DESC LIMIT 1",
     )
     .bind(tenant_id)
@@ -723,7 +724,7 @@ pub async fn create_upload(
         }
     };
     if target_file.is_none()
-        && metadata::name_taken(&mut tx, input.space_id, parent_id, &name, None, None).await?
+        && metadata::name_taken(&mut tx, input.space_id, parent_id, &name, None).await?
     {
         return Err(UploadError::Conflict(
             "a folder or file with that name already exists here".to_owned(),
@@ -801,7 +802,7 @@ pub async fn create_upload(
 
         if let Some(file) = &target_file {
             sqlx::query(
-                "INSERT INTO upload_version_target (upload_id, tenant_id, file_id) \
+                "INSERT INTO upload_version_target (upload_id, tenant_id, node_id) \
                  VALUES ($1, $2, $3)",
             )
             .bind(upload_id)
@@ -1315,16 +1316,16 @@ pub async fn complete_upload(
     let mut tx = pool.begin().await?;
     let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
     let target_file_id: Option<Uuid> =
-        sqlx::query_scalar("SELECT file_id FROM upload_version_target WHERE upload_id = $1")
+        sqlx::query_scalar("SELECT node_id FROM upload_version_target WHERE upload_id = $1")
             .bind(upload_id)
             .fetch_optional(&mut *tx)
             .await?;
     if session.status == "committed" {
         let file = if let Some(target_file_id) = target_file_id {
             sqlx::query_as::<_, File>(
-                "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                        blob_id, created_by, created_at, updated_at \
-                 FROM file WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+                "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                        content_type, blob_id, created_by, created_at, updated_at \
+                 FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file' AND deleted_at IS NULL",
             )
             .bind(target_file_id)
             .bind(session.tenant_id)

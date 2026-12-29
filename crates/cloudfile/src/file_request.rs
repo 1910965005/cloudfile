@@ -99,7 +99,7 @@ pub struct FileRequest {
     pub id: Uuid,
     pub tenant_id: Uuid,
     pub space_id: Uuid,
-    pub folder_id: Uuid,
+    pub node_id: Option<Uuid>,
     pub token_hash: String,
     pub token_prefix: String,
     pub title: String,
@@ -118,7 +118,7 @@ pub struct FileRequest {
     pub last_used_at: Option<DateTime<Utc>>,
 }
 
-const COLUMNS: &str = "id, tenant_id, space_id, folder_id, token_hash, token_prefix, title, \
+const COLUMNS: &str = "id, tenant_id, space_id, node_id, token_hash, token_prefix, title, \
     description, expires_at, revoked_at, max_files, max_total_bytes, max_file_bytes, \
     allowed_content_types, uploaded_files, uploaded_bytes, created_by, created_at, updated_at, \
     last_used_at";
@@ -270,8 +270,8 @@ pub async fn create_file_request(
         .await
         .map_err(FileRequestError::from_metadata)?;
     let folder_row: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tenant_id, space_id FROM folder \
-         WHERE id = $1 AND deleted_at IS NULL AND staging_job_id IS NULL",
+        "SELECT tenant_id, space_id FROM node \
+         WHERE id = $1 AND kind = 'folder' AND deleted_at IS NULL AND staging_job_id IS NULL",
     )
     .bind(input.folder_id)
     .fetch_optional(pool)
@@ -295,7 +295,7 @@ pub async fn create_file_request(
     let id = Uuid::now_v7();
     let request = sqlx::query_as::<_, FileRequest>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO file_request \
-         (id, tenant_id, space_id, folder_id, token_hash, token_prefix, title, description, \
+         (id, tenant_id, space_id, node_id, token_hash, token_prefix, title, description, \
           expires_at, max_files, max_total_bytes, max_file_bytes, allowed_content_types, \
           created_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
@@ -416,14 +416,14 @@ async fn active_request_by_token(
     }
     let token_hash = hash_token(token.trim());
     sqlx::query_as::<_, FileRequest>(
-        "SELECT fr.id, fr.tenant_id, fr.space_id, fr.folder_id, fr.token_hash, fr.token_prefix, \
+        "SELECT fr.id, fr.tenant_id, fr.space_id, fr.node_id, fr.token_hash, fr.token_prefix, \
                 fr.title, fr.description, fr.expires_at, fr.revoked_at, fr.max_files, \
                 fr.max_total_bytes, fr.max_file_bytes, fr.allowed_content_types, \
                 fr.uploaded_files, fr.uploaded_bytes, fr.created_by, fr.created_at, \
                 fr.updated_at, fr.last_used_at \
          FROM file_request fr \
-         JOIN folder f ON f.id = fr.folder_id AND f.tenant_id = fr.tenant_id \
-              AND f.space_id = fr.space_id \
+         JOIN node f ON f.id = fr.node_id AND f.tenant_id = fr.tenant_id \
+              AND f.space_id = fr.space_id AND f.kind = 'folder' \
          WHERE fr.token_hash = $1 AND fr.revoked_at IS NULL \
            AND (fr.expires_at IS NULL OR fr.expires_at > now()) \
            AND f.deleted_at IS NULL AND f.staging_job_id IS NULL",
@@ -490,7 +490,7 @@ pub async fn create_public_upload(
         actor_id,
         CreateUpload {
             space_id: request.space_id,
-            parent_id: Some(request.folder_id),
+            parent_id: request.node_id,
             name: name.clone(),
             content_type: content_type.clone(),
             size_bytes,
