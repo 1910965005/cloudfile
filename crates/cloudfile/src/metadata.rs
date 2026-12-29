@@ -523,6 +523,21 @@ pub async fn effective_access(
     Ok(authz::effective_access(pool, actor_id, node_id).await?)
 }
 
+/// Resolve a canonical node ID to its typed reference for domain APIs that
+/// still use semantic file/folder helpers.
+pub async fn resolve_node_ref(pool: &PgPool, node_id: Uuid) -> Result<NodeRef, MetadataError> {
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM node WHERE id = $1 AND deleted_at IS NULL")
+            .bind(node_id)
+            .fetch_optional(pool)
+            .await?;
+    match kind.as_deref().and_then(NodeKind::parse) {
+        Some(NodeKind::File) => Ok(NodeRef::File(node_id)),
+        Some(NodeKind::Folder) => Ok(NodeRef::Folder(node_id)),
+        None => Err(MetadataError::NotFound),
+    }
+}
+
 /// Return the effective permission on a folder or file, using space
 /// membership and inherited user/team grants.
 pub async fn effective_role(

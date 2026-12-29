@@ -12,7 +12,7 @@ use crate::{
     authz::{GrantEffect, Permission},
     http::{
         error::{ApiError, ErrorResponse},
-        session::{authenticate, database},
+        session::{authenticate, database, require_scope},
         spaces::SCOPE_SPACES_READ,
     },
     metadata::{self, BulkGrantEntry, BulkGrantRemoval, GranteeType},
