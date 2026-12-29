@@ -350,7 +350,10 @@ async fn token_update_purge_profile_avatar_and_personal_storage(pool: PgPool) {
         .await
         .expect("token updates");
     assert_eq!(updated.name, "renamed");
-    assert_eq!(updated.expires_at, Some(expiry));
+    assert_eq!(
+        updated.expires_at.map(|value| value.timestamp()),
+        Some(expiry.timestamp())
+    );
     assert!(matches!(
         purge_api_token(&pool, admin.id, issued.record.id).await,
         Err(IdentityError::Conflict(_))
