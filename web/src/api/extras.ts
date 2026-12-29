@@ -1,32 +1,11 @@
-// Typed helpers for v0.8 M10 capabilities (search, activity, public file
-// requests, webhooks). These use plain same-origin fetch so the SPA can ship
-// independently of generated schema regeneration timing.
+// Typed helpers for search, activity, public file requests and webhooks.
+// Uses the shared same-origin fetch helpers in ./http.
 
-function apiUrl(path: string): string {
-  // jsdom Request construction requires an absolute URL; browsers work with
-  // either, so resolve against the current origin in all environments.
-  return typeof window === "undefined"
-    ? path
-    : new URL(path, window.location.origin).toString();
-}
-
-function messageFromError(payload: unknown, status: number, prefix: string): string {
-  if (typeof payload === "object" && payload !== null && "error" in payload) {
-    const detail = (payload as { error?: { message?: string } }).error;
-    if (detail?.message) return detail.message;
-  }
-  return `${prefix}（HTTP ${status}）`;
-}
-
-async function parseJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
+import {
+  apiUrl,
+  messageFromPayload as messageFromError,
+  parseJsonResponse as parseJson,
+} from "./http";
 
 export interface SearchHitTag {
   id: string;

@@ -1,41 +1,5 @@
 import type { EntryDto } from "./workspace";
-
-function apiUrl(path: string): string {
-  return typeof window === "undefined"
-    ? path
-    : new URL(path, window.location.origin).toString();
-}
-
-function messageFromError(payload: unknown, status: number, prefix: string): string {
-  if (typeof payload === "object" && payload !== null && "error" in payload) {
-    const detail = (payload as { error?: { message?: string } }).error;
-    if (detail?.message) return detail.message;
-  }
-  return `${prefix}（HTTP ${status}）`;
-}
-
-async function parseJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-async function requestJson<T>(
-  path: string,
-  init: RequestInit | undefined,
-  prefix: string,
-): Promise<T> {
-  const response = await fetch(apiUrl(path), init);
-  const payload = await parseJson(response);
-  if (!response.ok) {
-    throw new Error(messageFromError(payload, response.status, prefix));
-  }
-  return payload as T;
-}
+import { requestJson, requestVoid } from "./http";
 
 export interface TagDto {
   id: string;
@@ -98,6 +62,14 @@ export interface CommentListResponse {
   offset: number;
 }
 
+function jsonInit(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
 export async function listEntriesWithMeta(
   spaceId: string,
   folderId: string | null,
@@ -119,11 +91,7 @@ export async function listSpaceTags(spaceId: string): Promise<TagDto[]> {
 export async function createSpaceTag(spaceId: string, name: string): Promise<TagDto> {
   return requestJson<TagDto>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/tags`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name }),
-    },
+    jsonInit("POST", { name }),
     "创建空间标签失败",
   );
 }
@@ -135,23 +103,17 @@ export async function listPersonalTags(): Promise<TagDto[]> {
 export async function createPersonalTag(name: string): Promise<TagDto> {
   return requestJson<TagDto>(
     "/api/v1/tags/personal",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name }),
-    },
+    jsonInit("POST", { name }),
     "创建个人标签失败",
   );
 }
 
 export async function deleteTag(tagId: string): Promise<void> {
-  const response = await fetch(apiUrl(`/api/v1/tags/${encodeURIComponent(tagId)}`), {
-    method: "DELETE",
-  });
-  if (!response.ok) {
-    const payload = await parseJson(response);
-    throw new Error(messageFromError(payload, response.status, "删除标签失败"));
-  }
+  return requestVoid(
+    `/api/v1/tags/${encodeURIComponent(tagId)}`,
+    { method: "DELETE" },
+    "删除标签失败",
+  );
 }
 
 export async function getNodeTags(nodeId: string): Promise<NodeTagsDto> {
@@ -172,16 +134,15 @@ export async function setNodeTags(
   if (personalTagIds) body.personalTagIds = personalTagIds;
   return requestJson<NodeTagsDto>(
     `/api/v1/nodes/${encodeURIComponent(nodeId)}/tags`,
-    {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    },
+    jsonInit("PUT", body),
     "更新节点标签失败",
   );
 }
 
-export async function listFavorites(limit = 100, offset = 0): Promise<FavoriteListResponse> {
+export async function listFavorites(
+  limit = 50,
+  offset = 0,
+): Promise<FavoriteListResponse> {
   return requestJson<FavoriteListResponse>(
     `/api/v1/favorites?limit=${limit}&offset=${offset}`,
     undefined,
@@ -190,30 +151,29 @@ export async function listFavorites(limit = 100, offset = 0): Promise<FavoriteLi
 }
 
 export async function setFavorite(nodeId: string): Promise<void> {
-  const response = await fetch(
-    apiUrl(`/api/v1/nodes/${encodeURIComponent(nodeId)}/favorite`),
+  return requestVoid(
+    `/api/v1/nodes/${encodeURIComponent(nodeId)}/favorite`,
     { method: "PUT" },
+    "收藏失败",
   );
-  if (!response.ok) {
-    const payload = await parseJson(response);
-    throw new Error(messageFromError(payload, response.status, "收藏失败"));
-  }
 }
 
 export async function removeFavorite(nodeId: string): Promise<void> {
-  const response = await fetch(
-    apiUrl(`/api/v1/nodes/${encodeURIComponent(nodeId)}/favorite`),
+  return requestVoid(
+    `/api/v1/nodes/${encodeURIComponent(nodeId)}/favorite`,
     { method: "DELETE" },
+    "取消收藏失败",
+    [404],
   );
-  if (!response.ok && response.status !== 404) {
-    const payload = await parseJson(response);
-    throw new Error(messageFromError(payload, response.status, "取消收藏失败"));
-  }
 }
 
-export async function listComments(nodeId: string): Promise<CommentListResponse> {
+export async function listComments(
+  nodeId: string,
+  limit = 50,
+  offset = 0,
+): Promise<CommentListResponse> {
   return requestJson<CommentListResponse>(
-    `/api/v1/nodes/${encodeURIComponent(nodeId)}/comments?limit=100&offset=0`,
+    `/api/v1/nodes/${encodeURIComponent(nodeId)}/comments?limit=${limit}&offset=${offset}`,
     undefined,
     "评论列表请求失败",
   );
@@ -222,11 +182,7 @@ export async function listComments(nodeId: string): Promise<CommentListResponse>
 export async function createComment(nodeId: string, body: string): Promise<CommentDto> {
   return requestJson<CommentDto>(
     `/api/v1/nodes/${encodeURIComponent(nodeId)}/comments`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body }),
-    },
+    jsonInit("POST", { body }),
     "发表评论失败",
   );
 }
@@ -234,21 +190,15 @@ export async function createComment(nodeId: string, body: string): Promise<Comme
 export async function updateComment(commentId: string, body: string): Promise<CommentDto> {
   return requestJson<CommentDto>(
     `/api/v1/comments/${encodeURIComponent(commentId)}`,
-    {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body }),
-    },
+    jsonInit("PATCH", { body }),
     "编辑评论失败",
   );
 }
 
 export async function deleteComment(commentId: string): Promise<void> {
-  const response = await fetch(apiUrl(`/api/v1/comments/${encodeURIComponent(commentId)}`), {
-    method: "DELETE",
-  });
-  if (!response.ok) {
-    const payload = await parseJson(response);
-    throw new Error(messageFromError(payload, response.status, "删除评论失败"));
-  }
+  return requestVoid(
+    `/api/v1/comments/${encodeURIComponent(commentId)}`,
+    { method: "DELETE" },
+    "删除评论失败",
+  );
 }

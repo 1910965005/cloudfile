@@ -1,4 +1,3 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Copy,
   Download,
@@ -6,34 +5,19 @@ import {
   FolderInput,
   Pencil,
   Share2,
-  Star,
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
-import { fetchAuthMe } from "../api/auth";
-import {
-  type EntryWithMeta,
-  createComment,
-  createPersonalTag,
-  createSpaceTag,
-  deleteComment,
-  deleteTag,
-  getNodeTags,
-  listComments,
-  listPersonalTags,
-  listSpaceTags,
-  removeFavorite,
-  setFavorite,
-  setNodeTags,
-  updateComment,
-} from "../api/f3";
+import type { EntryWithMeta } from "../api/f3";
 import type { FolderDto } from "../api/workspace";
-import { useToast } from "../app/ToastProvider";
 import { describeEntryType, formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
+import { FavoriteToggle } from "./FavoriteToggle";
 import { FileVersionsList } from "./FileVersionsList";
+import { NodeCommentsSection } from "./NodeCommentsSection";
+import { NodeTagsSection } from "./NodeTagsSection";
 
 interface FileDetailsDrawerProps {
   entry: EntryWithMeta;
@@ -41,7 +25,9 @@ interface FileDetailsDrawerProps {
   path: FolderDto[];
   canEdit: boolean;
   canManageComments?: boolean;
+  favoritePending: boolean;
   downloading: boolean;
+  onToggleFavorite: () => void;
   onClose: () => void;
   onPreview: () => void;
   onDownload: () => void;
@@ -54,13 +40,24 @@ interface FileDetailsDrawerProps {
   onFileRequest: () => void;
 }
 
+const FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "a[href]",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
 export function FileDetailsDrawer({
   entry,
   spaceName,
   path,
   canEdit,
   canManageComments = false,
+  favoritePending,
   downloading,
+  onToggleFavorite,
   onClose,
   onPreview,
   onDownload,
@@ -72,141 +69,54 @@ export function FileDetailsDrawer({
   onUploadVersion,
   onFileRequest,
 }: FileDetailsDrawerProps) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    const previousActive =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose();
+        event.preventDefault();
+        onCloseRef.current();
+        return;
       }
+      if (event.key !== "Tab") return;
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+      const focusable = Array.from(
+        drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((element) => element.getAttribute("aria-hidden") !== "true");
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawer.focus();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || active === drawer)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousActive?.focus();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe });
-  const [newTagName, setNewTagName] = useState("");
-  const [commentBody, setCommentBody] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingBody, setEditingBody] = useState("");
-  const tagsQuery = useQuery({
-    queryKey: ["node-tags", entry.id],
-    queryFn: () => getNodeTags(entry.id),
-    retry: false,
-  });
-  const spaceTagsQuery = useQuery({
-    queryKey: ["space-tags", entry.spaceId],
-    queryFn: () => listSpaceTags(entry.spaceId),
-    retry: false,
-  });
-  const personalTagsQuery = useQuery({
-    queryKey: ["personal-tags"],
-    queryFn: listPersonalTags,
-    retry: false,
-  });
-  const commentsQuery = useQuery({
-    queryKey: ["comments", entry.id],
-    queryFn: () => listComments(entry.id),
-    retry: false,
-  });
-  const favoriteMutation = useMutation({
-    mutationFn: async () => {
-      if (entry.favorite) {
-        await removeFavorite(entry.id);
-      } else {
-        await setFavorite(entry.id);
-      }
-    },
-    onSuccess: async () => {
-      toast.notify(entry.favorite ? "已取消收藏" : "已收藏", "success");
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-      await queryClient.invalidateQueries({ queryKey: ["favorites"] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const toggleTagMutation = useMutation({
-    mutationFn: async (input: { kind: "space" | "personal"; tagId: string }) => {
-      const currentSpace = (tagsQuery.data?.space ?? []).map((tag) => tag.id);
-      const currentPersonal = (tagsQuery.data?.personal ?? []).map((tag) => tag.id);
-      const update = (ids: string[]) =>
-        ids.includes(input.tagId)
-          ? ids.filter((id) => id !== input.tagId)
-          : [...ids, input.tagId];
-      if (input.kind === "space") {
-        return setNodeTags(entry.id, update(currentSpace));
-      }
-      return setNodeTags(entry.id, undefined, update(currentPersonal));
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["node-tags", entry.id] });
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const createTagMutation = useMutation({
-    mutationFn: async (input: { kind: "space" | "personal"; name: string }) =>
-      input.kind === "space"
-        ? createSpaceTag(entry.spaceId, input.name)
-        : createPersonalTag(input.name),
-    onSuccess: async (_tag, input) => {
-      setNewTagName("");
-      if (input.kind === "space") {
-        await queryClient.invalidateQueries({ queryKey: ["space-tags", entry.spaceId] });
-      } else {
-        await queryClient.invalidateQueries({ queryKey: ["personal-tags"] });
-      }
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const deleteTagMutation = useMutation({
-    mutationFn: (tagId: string) => deleteTag(tagId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["personal-tags"] });
-      await queryClient.invalidateQueries({ queryKey: ["space-tags", entry.spaceId] });
-      await queryClient.invalidateQueries({ queryKey: ["node-tags", entry.id] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const createCommentMutation = useMutation({
-    mutationFn: (body: string) => createComment(entry.id, body),
-    onSuccess: async () => {
-      setCommentBody("");
-      await queryClient.invalidateQueries({ queryKey: ["comments", entry.id] });
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const updateCommentMutation = useMutation({
-    mutationFn: (input: { commentId: string; body: string }) =>
-      updateComment(input.commentId, input.body),
-    onSuccess: async () => {
-      setEditingId(null);
-      setEditingBody("");
-      await queryClient.invalidateQueries({ queryKey: ["comments", entry.id] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  const deleteCommentMutation = useMutation({
-    mutationFn: (commentId: string) => deleteComment(commentId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["comments", entry.id] });
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-  function submitNewTag(kind: "space" | "personal", event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = newTagName.trim();
-    if (!name || createTagMutation.isPending) return;
-    createTagMutation.mutate({ kind, name });
-  }
-
-  function submitComment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const body = commentBody.trim();
-    if (!body || createCommentMutation.isPending) return;
-    createCommentMutation.mutate(body);
-  }
+  }, []);
 
   const isFolder = entry.kind === "folder";
   const previewable = !isFolder && isPreviewableImage(entry.contentType, entry.name);
@@ -221,13 +131,30 @@ export function FileDetailsDrawer({
         aria-label="关闭文件详情"
         onClick={onClose}
       />
-      <aside className="details-drawer" aria-label="文件详情">
+      <aside
+        ref={drawerRef}
+        className="details-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="文件详情"
+        aria-labelledby="file-details-dialog-title"
+        tabIndex={-1}
+      >
+        <span id="file-details-dialog-title" className="sr-only">
+          文件详情
+        </span>
         <div className="details-head">
           <div>
             <p className="card-label">Details</p>
             <h2>详情</h2>
           </div>
-          <button className="icon-button" type="button" aria-label="关闭文件详情" onClick={onClose}>
+          <button
+            ref={closeButtonRef}
+            className="icon-button"
+            type="button"
+            aria-label="关闭文件详情"
+            onClick={onClose}
+          >
             <X size={18} />
           </button>
         </div>
@@ -238,7 +165,10 @@ export function FileDetailsDrawer({
           </div>
           <div className="details-title">
             <strong>{entry.name}</strong>
-            <span>{entryTypeLabel}{entry.contentType ? ` · ${entry.contentType}` : ""}</span>
+            <span>
+              {entryTypeLabel}
+              {entry.contentType ? ` · ${entry.contentType}` : ""}
+            </span>
           </div>
         </div>
 
@@ -275,207 +205,25 @@ export function FileDetailsDrawer({
             <dt>{isFolder ? "目录 ID" : "文件 ID"}</dt>
             <dd className="detail-id">{entry.id}</dd>
           </div>
+          <div>
+            <dt>收藏</dt>
+            <dd>
+              <FavoriteToggle
+                favorite={Boolean(entry.favorite)}
+                pending={favoritePending}
+                onToggle={onToggleFavorite}
+                label={entry.name}
+                showLabel
+              />
+            </dd>
+          </div>
         </dl>
 
-        <div className="details-actions">
-          <button
-            className="button secondary"
-            type="button"
-            disabled={favoriteMutation.isPending}
-            onClick={() => favoriteMutation.mutate()}
-          >
-            <Star size={16} fill={entry.favorite ? "currentColor" : "none"} />
-            {entry.favorite ? "取消收藏" : "收藏"}
-          </button>
-        </div>
-
-        <section aria-label="标签">
-          <h3>标签</h3>
-          <div className="settings-note">
-            {(tagsQuery.data?.space ?? []).length + (tagsQuery.data?.personal ?? []).length > 0
-              ? [...(tagsQuery.data?.space ?? []), ...(tagsQuery.data?.personal ?? [])]
-                  .map((tag) => `#${tag.name}`)
-                  .join(" ")
-              : "暂无标签"}
-          </div>
-          {(spaceTagsQuery.data ?? []).length > 0 ? (
-            <div>
-              <strong>空间标签</strong>
-              <div>
-                {(spaceTagsQuery.data ?? []).map((tag) => {
-                  const active = (tagsQuery.data?.space ?? []).some((item) => item.id === tag.id);
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      className={active ? "button primary compact" : "button secondary compact"}
-                      disabled={toggleTagMutation.isPending}
-                      onClick={() => toggleTagMutation.mutate({ kind: "space", tagId: tag.id })}
-                    >
-                      #{tag.name}
-                    </button>
-                  );
-                })}
-              </div>
-              {canEdit ? (
-                <form onSubmit={(event) => submitNewTag("space", event)}>
-                  <input
-                    aria-label="新建空间标签"
-                    placeholder="新建空间标签"
-                    value={newTagName}
-                    onChange={(event) => setNewTagName(event.target.value)}
-                  />
-                  <button
-                    className="button secondary compact"
-                    type="submit"
-                    disabled={createTagMutation.isPending || !newTagName.trim()}
-                  >
-                    添加空间标签
-                  </button>
-                </form>
-              ) : null}
-            </div>
-          ) : null}
-          <div>
-            <strong>个人标签</strong>
-            <div>
-              {(personalTagsQuery.data ?? []).map((tag) => {
-                const active = (tagsQuery.data?.personal ?? []).some((item) => item.id === tag.id);
-                return (
-                  <span key={tag.id}>
-                    <button
-                      type="button"
-                      className={active ? "button primary compact" : "button secondary compact"}
-                      disabled={toggleTagMutation.isPending}
-                      onClick={() =>
-                        toggleTagMutation.mutate({ kind: "personal", tagId: tag.id })
-                      }
-                    >
-                      #{tag.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="button ghost compact"
-                      aria-label={`删除标签 ${tag.name}`}
-                      disabled={deleteTagMutation.isPending}
-                      onClick={() => deleteTagMutation.mutate(tag.id)}
-                    >
-                      ×
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-            <form onSubmit={(event) => submitNewTag("personal", event)}>
-              <input
-                aria-label="新建个人标签"
-                placeholder="新建个人标签"
-                value={newTagName}
-                onChange={(event) => setNewTagName(event.target.value)}
-              />
-              <button
-                className="button secondary compact"
-                type="submit"
-                disabled={createTagMutation.isPending || !newTagName.trim()}
-              >
-                添加个人标签
-              </button>
-            </form>
-          </div>
-        </section>
-
-        <section aria-label="评论">
-          <h3>评论</h3>
-          {(commentsQuery.data?.items ?? []).length === 0 ? (
-            <p className="settings-note">暂无评论</p>
-          ) : (
-            <div>
-              {(commentsQuery.data?.items ?? []).map((comment) => (
-                <div key={comment.id}>
-                  <div className="settings-note">
-                    <strong>{comment.authorName}</strong> · {formatDate(comment.createdAt)}
-                    {comment.editedAt ? "（已编辑）" : ""}
-                  </div>
-                  {editingId === comment.id ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const body = editingBody.trim();
-                        if (!body) return;
-                        updateCommentMutation.mutate({ commentId: comment.id, body });
-                      }}
-                    >
-                      <input
-                        aria-label="编辑评论"
-                        value={editingBody}
-                        onChange={(event) => setEditingBody(event.target.value)}
-                      />
-                      <button
-                        className="button primary compact"
-                        type="submit"
-                        disabled={updateCommentMutation.isPending || !editingBody.trim()}
-                      >
-                        保存
-                      </button>
-                      <button
-                        className="button ghost compact"
-                        type="button"
-                        onClick={() => {
-                          setEditingId(null);
-                          setEditingBody("");
-                        }}
-                      >
-                        取消
-                      </button>
-                    </form>
-                  ) : (
-                    <>
-                      <p style={{ whiteSpace: "pre-wrap" }}>{comment.body}</p>
-                      {comment.authorId === authMe.data?.user.id ? (
-                        <button
-                          className="button ghost compact"
-                          type="button"
-                          onClick={() => {
-                            setEditingId(comment.id);
-                            setEditingBody(comment.body);
-                          }}
-                        >
-                          编辑评论
-                        </button>
-                      ) : null}
-                      {comment.authorId === authMe.data?.user.id || canManageComments ? (
-                        <button
-                          className="button ghost compact"
-                          type="button"
-                          disabled={deleteCommentMutation.isPending}
-                          onClick={() => deleteCommentMutation.mutate(comment.id)}
-                        >
-                          删除评论
-                        </button>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          <form onSubmit={submitComment}>
-            <textarea
-              aria-label="发表评论"
-              placeholder="写下评论…"
-              value={commentBody}
-              rows={2}
-              onChange={(event) => setCommentBody(event.target.value)}
-            />
-            <button
-              className="button primary compact"
-              type="submit"
-              disabled={createCommentMutation.isPending || !commentBody.trim()}
-            >
-              发表评论
-            </button>
-          </form>
-        </section>
+        <NodeTagsSection nodeId={entry.id} spaceId={entry.spaceId} canEdit={canEdit} />
+        <NodeCommentsSection
+          nodeId={entry.id}
+          canManageComments={canManageComments}
+        />
 
         {!isFolder ? (
           <FileVersionsList fileId={entry.id} canEdit={canEdit} />
