@@ -313,16 +313,14 @@ pub async fn execute_batch(
                 .await
                 .map(|()| 0_i64)
                 .map_err(|error| error.to_string()),
-            "purge" | "clear" => {
-                match trash::purge_root_for_worker(pool, item.node_id).await {
-                    Ok(Some(report)) => {
-                        objects.extend(report.objects);
-                        Ok(report.released_bytes)
-                    }
-                    Ok(None) => Ok(0_i64),
-                    Err(error) => Err(error.to_string()),
+            "purge" | "clear" => match trash::purge_root_for_worker(pool, item.node_id).await {
+                Ok(Some(report)) => {
+                    objects.extend(report.objects);
+                    Ok(report.released_bytes)
                 }
-            }
+                Ok(None) => Ok(0_i64),
+                Err(error) => Err(error.to_string()),
+            },
             other => Err(format!("unsupported batch kind: {other}")),
         };
         match result {

@@ -487,10 +487,7 @@ async fn folder_ancestor_ids(
     Ok(ids)
 }
 
-async fn node_scope(
-    conn: &mut PgConnection,
-    node: NodeRef,
-) -> Result<(Uuid, Uuid), MetadataError> {
+async fn node_scope(conn: &mut PgConnection, node: NodeRef) -> Result<(Uuid, Uuid), MetadataError> {
     let row = sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT tenant_id, space_id FROM node \
          WHERE id = $1 AND kind = $2 AND deleted_at IS NULL",
@@ -897,10 +894,12 @@ pub async fn delete_folder(
         ));
     }
 
-    sqlx::query("UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'folder'")
-        .bind(folder_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'folder'",
+    )
+    .bind(folder_id)
+    .execute(&mut *tx)
+    .await?;
     sync::append_folder_delete(&mut tx, tenant_id, space_id, folder_id).await?;
     audit::record(
         &mut tx,
@@ -1228,10 +1227,12 @@ pub async fn delete_file(
         return Err(MetadataError::Forbidden);
     }
     let file = fetch_file_conn(&mut tx, file_id).await?;
-    sqlx::query("UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'file'")
-        .bind(file_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE node SET deleted_at = now(), updated_at = now() WHERE id = $1 AND kind = 'file'",
+    )
+    .bind(file_id)
+    .execute(&mut *tx)
+    .await?;
     sync::append_file_delete(&mut tx, tenant_id, file.space_id, file_id).await?;
     quota::release_file_quota(&mut tx, tenant_id, file.space_id, file.size_bytes).await?;
     if let Some(blob_id) = file.blob_id {

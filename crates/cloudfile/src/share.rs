@@ -306,8 +306,7 @@ pub async fn create_share_link(
     let max_downloads = validate_limit("maxDownloads", options.max_downloads)?;
     let max_views = validate_limit("maxViews", options.max_views)?;
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -408,8 +407,7 @@ pub async fn list_share_links(
     node_id: Uuid,
 ) -> Result<Vec<ShareLink>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -452,14 +450,16 @@ pub async fn revoke_share_link(
     else {
         return Err(ShareError::NotFound);
     };
-    let node_info: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT space_id, kind FROM node WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(node_id)
-    .bind(tenant_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let kind = node_info.as_ref().map(|(_, k)| k.clone()).unwrap_or_default();
+    let node_info: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT space_id, kind FROM node WHERE id = $1 AND tenant_id = $2")
+            .bind(node_id)
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let kind = node_info
+        .as_ref()
+        .map(|(_, k)| k.clone())
+        .unwrap_or_default();
     if let Some((space_id, _)) = node_info {
         let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
             .await?
@@ -1386,8 +1386,7 @@ pub async fn list_node_grants(
     node_id: Uuid,
 ) -> Result<Vec<NodeGrantItem>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)

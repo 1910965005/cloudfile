@@ -231,12 +231,13 @@ pub async fn commit_upload_version(
             "target file moved to another space while upload was in progress".to_owned(),
         ));
     }
-    let previous_version_no: Option<i32> =
-        sqlx::query_scalar("SELECT current_version_no FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file'")
-            .bind(file_id)
-            .bind(tenant_id)
-            .fetch_one(&mut *conn)
-            .await?;
+    let previous_version_no: Option<i32> = sqlx::query_scalar(
+        "SELECT current_version_no FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'file'",
+    )
+    .bind(file_id)
+    .bind(tenant_id)
+    .fetch_one(&mut *conn)
+    .await?;
     let version_no: i32 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version_no), 0)::int + 1 FROM file_version \
          WHERE tenant_id = $1 AND node_id = $2",

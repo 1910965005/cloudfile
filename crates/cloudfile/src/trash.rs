@@ -783,13 +783,10 @@ pub async fn schedule_expired_trash(
     for (kind, node_id) in roots {
         let task = task::enqueue(
             pool,
-            NewTask::new(
-                "trash.purge",
-                json!({ "kind": kind, "nodeId": node_id }),
-            )
-            .queue("cleanup")
-            .reference("node", node_id)
-            .idempotency_key(format!("trash.purge.{node_id}")),
+            NewTask::new("trash.purge", json!({ "kind": kind, "nodeId": node_id }))
+                .queue("cleanup")
+                .reference("node", node_id)
+                .idempotency_key(format!("trash.purge.{node_id}")),
         )
         .await?;
         if task.is_some() {

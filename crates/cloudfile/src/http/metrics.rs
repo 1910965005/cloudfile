@@ -72,11 +72,10 @@ async fn collect_db_metrics(pool: &PgPool) -> Result<DbMetrics, sqlx::Error> {
     )
     .fetch_all(pool)
     .await?;
-    let trash_entries: i64 = sqlx::query_scalar(
-        "SELECT count(*)::bigint FROM node WHERE deleted_at IS NOT NULL",
-    )
-    .fetch_one(pool)
-    .await?;
+    let trash_entries: i64 =
+        sqlx::query_scalar("SELECT count(*)::bigint FROM node WHERE deleted_at IS NOT NULL")
+            .fetch_one(pool)
+            .await?;
     let trash_purged_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(released_bytes), 0)::bigint FROM trash_batch \
          WHERE kind IN ('purge', 'clear') AND status IN ('succeeded', 'partial')",
