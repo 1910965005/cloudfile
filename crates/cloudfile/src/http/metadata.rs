@@ -14,6 +14,7 @@ use crate::{
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
+    authz::GrantEffect,
     metadata::{self, DirectoryEntry, File, Folder, GranteeType},
     spaces::SpaceRole,
     state::AppState,
@@ -163,6 +164,9 @@ pub struct MoveRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SetGrantRequest {
     pub permission: String,
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 fn grantee_from_parts(grantee_type: &str) -> Result<GranteeType, ApiError> {
@@ -564,7 +568,22 @@ pub async fn set_grant(
     let grantee = grantee_from_parts(&grantee_type)?;
     let permission = SpaceRole::parse(&request.permission)
         .ok_or_else(|| ApiError::bad_request("permission must be viewer, editor or admin"))?;
-    metadata::set_grant(db, context.user.id, node, grantee, grantee_id, permission).await?;
+    let effect = match request.effect.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        None => GrantEffect::Allow,
+        Some(value) => GrantEffect::parse(value)
+            .ok_or_else(|| ApiError::bad_request("effect must be allow or deny"))?,
+    };
+    metadata::set_grant_with_options(
+        db,
+        context.user.id,
+        node,
+        grantee,
+        grantee_id,
+        permission,
+        effect,
+        request.expires_at,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

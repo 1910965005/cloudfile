@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod authz;
 pub mod auth;
 pub mod copy;
 pub mod copy_job;
@@ -131,6 +132,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/nodes/{node_id}/grants",
             get(share::list_node_grants),
+        )
+        .route(
+            "/api/v1/grants/bulk",
+            post(authz::bulk_set_grants).delete(authz::bulk_remove_grants),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/permissions/effective",
+            get(authz::get_effective_permission),
         )
         .route(
             "/api/v1/nodes/{node_id}/share-links",

@@ -1214,6 +1214,8 @@ pub struct ReceivedShareItem {
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub grantee_type: String,
     pub grantee_id: Uuid,
     pub updated_at: DateTime<Utc>,
@@ -1232,6 +1234,8 @@ pub struct OutgoingShareItem {
     pub grantee_id: Uuid,
     pub grantee_name: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1268,6 +1272,8 @@ pub struct NodeGrantItem {
     pub grantee_id: Uuid,
     pub grantee_name: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1285,7 +1291,7 @@ pub async fn list_received_shares(
                 n.parent_id, CASE WHEN n.kind = 'file' THEN n.size_bytes ELSE NULL::bigint END \
                     AS size_bytes, \
                 CASE WHEN n.kind = 'file' THEN n.content_type ELSE NULL::text END AS content_type, \
-                g.permission, g.grantee_type, g.grantee_id, n.updated_at \
+                g.permission, g.effect, g.expires_at, g.grantee_type, g.grantee_id, n.updated_at \
          FROM node_grant g \
          JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id AND n.deleted_at IS NULL \
          JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
@@ -1295,6 +1301,8 @@ pub async fn list_received_shares(
                  SELECT 1 FROM team_member tm \
                  WHERE tm.team_id = g.grantee_id AND tm.user_id = $1 \
                    AND tm.tenant_id = g.tenant_id))) \
+           AND g.effect = 'allow' \
+           AND (g.expires_at IS NULL OR g.expires_at > now()) \
            AND (n.parent_id IS NULL OR EXISTS ( \
                SELECT 1 FROM node pf \
                WHERE pf.id = n.parent_id AND pf.tenant_id = n.tenant_id \
@@ -1324,7 +1332,7 @@ pub async fn list_outgoing_shares(
                 CASE WHEN g.grantee_type = 'user' \
                      THEN (SELECT display_name FROM app_user WHERE id = g.grantee_id) \
                      ELSE (SELECT name FROM team WHERE id = g.grantee_id) END AS grantee_name, \
-                g.permission, g.created_at, g.updated_at \
+                g.permission, g.effect, g.expires_at, g.created_at, g.updated_at \
          FROM node_grant g \
          JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id AND n.deleted_at IS NULL \
          JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
@@ -1398,7 +1406,7 @@ pub async fn list_node_grants(
                 CASE WHEN g.grantee_type = 'user' \
                      THEN (SELECT display_name FROM app_user WHERE id = g.grantee_id) \
                      ELSE (SELECT name FROM team WHERE id = g.grantee_id) END AS grantee_name, \
-                g.permission, g.created_at, g.updated_at \
+                g.permission, g.effect, g.expires_at, g.created_at, g.updated_at \
          FROM node_grant g \
          JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id \
          WHERE g.tenant_id = $1 AND g.node_id = $2 \
