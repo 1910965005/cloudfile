@@ -172,7 +172,7 @@ jobs:
       - name: Update visual snapshots (PR labeled update-visual)
         if: ${{ contains(github.event.pull_request.labels.*.name, 'update-visual') }}
         working-directory: web
-        run: pnpm test:visual -- --update-snapshots
+        run: pnpm test:visual --update-snapshots
       - name: Upload visual snapshots (PR labeled update-visual)
         if: ${{ contains(github.event.pull_request.labels.*.name, 'update-visual') }}
         uses: actions/upload-artifact@v4
