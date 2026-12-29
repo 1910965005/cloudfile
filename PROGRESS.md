@@ -1,7 +1,7 @@
 # PROGRESS
 
 > 当前大阶段：F1 统一配置 schema
-> 基线版本：v0.5.9（已发布）
+> 基线版本：v0.5.13（已发布）
 > F1 版本规划：v0.5.10–v0.5.14（按批次使用；最终统一发布 v0.5.13；未使用版本保留）
 > 大阶段出口：批次 F1-A–F1-D 全部通过并完成 F1 验收；v0.6.0 留给统一节点模型
 > 最后更新：2026-12-29
@@ -40,9 +40,9 @@
 
 ## 批次 F1-D：文档、状态、版本与最终验收
 
-- [ ] D1 更新部署/运维/开发/安全/Wiki 文档与 F1 验收文档
-- [ ] D2 版本统一 0.5.13 与兼容性说明
-- [ ] D3 全量 CI、Release tag 验证与 PROGRESS/STATUS/Release Notes 回填
+- [x] D1 更新部署/运维/开发/安全/Wiki 文档与 F1 验收文档
+- [x] D2 版本统一 0.5.13 与兼容性说明
+- [x] D3 全量 CI、Release tag 验证与 PROGRESS/STATUS/Release Notes 回填
 
 ## F0 历史版本与 PR 规划（已完成）
 
@@ -55,6 +55,8 @@
 | F0-D2 | 当前源码镜像扫描门禁 | v0.5.8 |
 | F0-D3 | F0 文档、版本与最终验收 | v0.5.9 |
 | 备用 | 修复/追加 PR | v0.5.10 |
+
+> 实际发布：F1 统一发布 `v0.5.13`（PR #31–#34，Release run `52414375948`）；F1 预留 `v0.5.10`–`v0.5.12`/`v0.5.14` 未单独发布。
 
 > 实际发布：F0 统一发布 `v0.5.9`（PR #24–#29，Release run `52337521370`）；`v0.5.3`–`v0.5.8`、`v0.5.10` 未单独发布。
 
@@ -87,6 +89,7 @@
 
 ## 完成记录
 
+- 2026-12-29：F1-D（D1–D3）完成，PR #34/#35；版本统一升级为 `0.5.13`（crates/Cargo.lock/Web/OpenAPI/schema/生成模板），新增 F1 验收与配置参考文档，同步 STATUS/部署/运维/开发/安全/规划/Wiki/Release Notes 文档并记录严格配置校验兼容性说明；PR #34 全量 CI（Rust、OpenAPI/Web 含配置文档与模板 diff、边缘回归、供应链、当前源码/overlay/API 容器 config check/备份恢复演练）通过；创建并推送 `v0.5.13` tag，Release workflow run `52414375948` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F1-A–F1-D 全部完成。
 - 2026-12-29：F1-C（C1–C4）完成，PR #33；新增配置文档/`docs/configuration.md`、根 `.env.example`（dev）、`deploy/compose/.env.example`（prod）生成命令与 CI diff 检查；新增生产/开发/测试差异矩阵、schema 变量漂移与运行时直接读环境变量扫描测试；源码栈 API 容器内执行 `cloudfile config check`；OpenAPI/Web、Rust、边缘与当前源码/backup drill CI 全绿。
 - 2026-12-29：F1-B（B1–B4）完成，PR #32；API/Worker/DAV/Preview/Migrate/DB check/Admin reset 启动统一解析并严格校验配置；AppState/Worker/DAV/Preview 注入配置并移除请求/Worker 路径直接读环境变量；capabilities 从同一校验配置派生并保留 WebDAV readiness probe；更新 TOTP/API/版本/回收站等测试并全量 CI（含当前源码与备份恢复演练）通过。
 - 2026-12-29：F1-A（A1–A5）完成，PR #31；新增统一环境变量 schema（覆盖运行时/edge/compose/script/test/client 元数据）、纯 ConfigSource 解析与严格类型/范围/URL/跨字段校验、角色必填矩阵、secret 脱敏、未知变量 warning/`--strict` 与 `cloudfile config check/schema` 命令及单测/CLI 测试；清理未实现 sync/version 示例变量；Rust、OpenAPI/Web、边缘、供应链与当前源码/backup drill CI 全绿。
