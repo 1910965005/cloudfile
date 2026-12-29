@@ -11,7 +11,7 @@
 - **F3-D 扁平评论**：新增 `0024_node_comments.sql`；评论列表/创建/编辑/硬删除 API；viewer+ 可评论，作者可编辑/删除，空间 admin/owner/平台管理员可删除他人评论；审计保留 `comment.created/updated/deleted`。PR #45。
 - **F3-E 统一搜索与读取聚合**：新增 `0025_search_indexes.sql`；`/api/v1/search` 保留原参数/字段并追加 `scope/tagIds/favorite/hasComments` 与 `tags/favorite/commentCount/matchedFields/commentSnippet`；单 SQL CTE 合并名称/可见标签/评论命中并按 name>tag>comment 排序；文件/目录列表与详情支持 `include=tags,favorite,commentCount` 批量聚合。不做文件内容/OCR 全文检索。PR #46。
 - **F3-F 客户端/文档/验收**：Web 增加标签/收藏/评论/搜索筛选与摘要/`include` 列表详情；CLI 新增 `tags`/`favorites`/`comments` 与 `search` 扩展；OpenAPI/TS schema 重新生成；新增 [F3 验收](../f3-acceptance.md)，同步 API/架构/迁移/不变量/部署/运维/Wiki 文档；版本统一 `0.7.0`；`scripts/released-migrations.sha256` 追加 `0021`–`0025`。
-- **发布验证（待回填）**：v0.7.0 tag/Release workflow 完成后回填 CI 与 Release run ID、CLI 三平台归档/`SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release assets 与 HTTP/HTTPS Compose 冒烟结果。
+- **发布验证**：F3-A PR #42（merge `711f3de`）、F3-B PR #43（`8d94284`）、F3-C PR #44（`53ce02b`）、F3-D PR #45（`8c78bd3`）、F3-E PR #46（`379c1d4`）、F3-F PR #47（`7f1b55d`）全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复演练）通过；创建并推送 `v0.7.0` tag，Release workflow run `52467649714` 成功完成 CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）以及单实例 HTTP 与 HTTPS/Caddy Compose 冒烟。
 - **已知不包含**：文件内容/OCR 全文检索；标签/收藏/评论进入公共 `sync_change`；匿名/公开评论、提及/通知、评论回复树；共享收藏集合；评论软删除；M21-M23 组织/RBAC/Passkey。
 
 ## 0.16 v0.6.0 发布：F2 统一 node 模型（2026-12-29）

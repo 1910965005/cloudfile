@@ -10,9 +10,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.6.0` 已发布**（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.7.0` 已发布**（F3 标签/收藏/评论/统一搜索/统一权限增强 + F2 统一 node 模型 + F1 配置 schema + F0 数据安全网，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.7.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.7.0)（F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -85,6 +85,7 @@
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
 - **v0.5.9 已发布（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `cloudfile db check`、PostgreSQL 备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描；无新增迁移与 Web 界面变更。见 [F0 验收](../f0-acceptance.md)。
+- **v0.7.0 已发布（F3）**：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论（硬删除）、统一搜索（名称/可见标签/评论/收藏）与 `include` 聚合；迁移 `0021`–`0025`；详见 [F3 验收](../f3-acceptance.md) 与 [发布说明](Release-Notes.md)。
 - **v0.6.0 已发布（F2）**：统一 node 主表与引用/权限/回收站；`/api/v1` 多态路径与 `nodeType` 清理为 `nodeId` + `kind`；同步游标 v2；`0018`–`0020` 迁移；升级前停机备份，详见 [F2 验收](../f2-acceptance.md) 与 [API 契约](../api-contract.md) 第 13 节。
 - **v0.5.13 已发布（F1）**：统一配置 schema/严格启动校验/失败退出、capabilities 同源配置、配置文档与 `.env.example` 生成/CI 漂移检查、生产/开发/测试差异矩阵；无新增业务 API/数据库迁移/Web 界面变更。见 [配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
 - 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.6.0`，M21-M23 冻结能力勿用于生产
