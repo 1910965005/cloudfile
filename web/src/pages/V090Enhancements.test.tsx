@@ -109,7 +109,9 @@ describe("v0.9 public link management", () => {
         return jsonResponse(target);
       }
       if (method === "DELETE" && url.pathname === `/api/v1/share-links/${activeLinkId}`) {
-        links.find((item) => item.id === activeLinkId)!.revokedAt = "2026-01-04T00:00:00Z";
+        Object.assign(links.find((item) => item.id === activeLinkId)!, {
+          revokedAt: "2026-01-04T00:00:00Z",
+        });
         return emptyResponse();
       }
       if (method === "POST" && url.pathname === `/api/v1/share-links/${legacyLinkId}/rotate-token`) {
