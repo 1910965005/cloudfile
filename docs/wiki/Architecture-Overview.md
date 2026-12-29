@@ -2,7 +2,7 @@
 
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计 v0.9](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
-> 当前基线：架构 v0.9.1；`v0.5.9` 是当前生产支持版本，包含 v0.4 基线能力 + F0 迁移与数据安全网（迁移校验/升级测试、`db check`、备份恢复演练、`cargo deny`/镜像扫描）+ M18 Redis 共享限流 + M19 Nginx 分类边缘限速/显式受信代理/429 透传/Compose 启动基线 + M20 TOTP 安全中心（未创建 `v0.5.0` tag）。M21-M23 仍冻结；`v0.6.0` 统一节点模型未开始；M17 可观测性 A 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，F0 验收见 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
+> 当前基线：架构 v0.9.1；`v0.5.13` 是当前生产支持版本，包含 v0.4 基线能力 + F1 统一配置 schema（严格启动校验、capabilities 同源、生成配置文档/模板）+ F0 迁移与数据安全网（迁移校验/升级测试、`db check`、备份恢复演练、`cargo deny`/镜像扫描）+ M18 Redis 共享限流 + M19 Nginx 分类边缘限速/显式受信代理/429 透传/Compose 启动基线 + M20 TOTP 安全中心（未创建 `v0.5.0` tag）。M21-M23 仍冻结；`v0.6.0` 统一节点模型未开始；M17 可观测性 A 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，F1 验收见 [F1 验收](../f1-acceptance.md)、[配置参考](../configuration.md)，F0 验收见 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
 
 ## 1. 设计原则
 

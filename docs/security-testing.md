@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效；`v0.5.9` 生产安全回归基线（F0 迁移/不变量/备份恢复/供应链门禁 + M18 Redis 限流 + M19 边缘限速/真实 IP/SSE/WebDAV/分享回归 + M20 TOTP 安全测试）；状态见 [STATUS.md](STATUS.md) |
+| 状态 | 当前有效；`v0.5.13` 生产安全回归基线（F1 配置 schema/严格校验/secret 脱敏 + F0 迁移/不变量/备份恢复/供应链门禁 + M18 Redis 限流 + M19 边缘限速/真实 IP/SSE/WebDAV/分享回归 + M20 TOTP 安全测试）；状态见 [STATUS.md](STATUS.md) |
 | 范围 | HTTP API、认证/会话、租户与对象授权、公开分享与归档、Webhook 出站、审计导出、限流、WebDAV 路径、PWA 静态壳 |
 | 自动化入口 | `crates/cloudfile/tests/security_api.rs`、`migration_safety.rs`、`integrity_check.rs`、现有 `crates/cloudfile/tests/*`、`crates/cloudfile-dav`、`web/src/pwa.test.ts`、`scripts/test-backup-restore.sh` |
 | CI | GitHub Actions `Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates`、`Current-source Compose + overlays` 全量执行 |
@@ -54,6 +54,7 @@
 | 上传/预览边界 | 会话归属、分片校验、预签名、配额、未知/伪造类型、图片解码限制与预览字段 | `tests/upload.rs`、`tests/preview.rs`、`crates/cloudfile-preview/tests/preview_worker.rs` |
 | PWA 静态壳 | manifest 图标/启动项、Service Worker 不缓存 API/认证/WebDAV/指标/健康检查、仅生产注册、缓存名固定 | `web/src/pwa.test.ts` |
 | 迁移与升级安全 | 已发布迁移摘要不可变、连续编号、v0.5.2 种子升级到最新数据保留、新旧 schema 一致、迁移幂等、并发迁移锁 | `scripts/check-migrations.sh`、`tests/migration_safety.rs`、`tests/fixtures/v052_seed.sql` |
+| 配置与密钥安全 | 已声明变量非法启动失败、未知变量 warning/`--strict`、OIDC/TOTP/Redis 跨字段校验、secret Debug/错误/JSON 脱敏、运行时无直接环境变量读取、配置文档/示例生成漂移检查 | `crates/cloudfile/src/config/` 单测、`tests/config_cli.rs`、`tests/totp_config.rs`、CI 生成 diff、`scripts/smoke-current-compose.sh` |
 | 数据不变量 | 只读 `cloudfile db check` 检出孤儿分享/授权/DAV 锁、当前版本/blob 异常、配额漂移、过期上传、任务 lease、同步 seq、Webhook 状态、MFA challenge；error 阻断、warning 不阻断 | `tests/integrity_check.rs`、`scripts/smoke-current-compose.sh`、`scripts/test-backup-restore.sh` |
 | 备份与恢复演练 | 生产 Compose 备份生成 custom dump + SHA256 + manifest；清空 PostgreSQL 卷后校验恢复，验证登录、API Token、文件内容、公开分享与 `db check` | `scripts/backup-prod.sh`、`scripts/restore-prod.sh`、`scripts/test-backup-restore.sh`、CI |
 | 供应链与镜像 | `cargo deny` advisory/许可证/来源/重复版本策略；当前源码 `cloudfile`/`cloudfile-web` 镜像 HIGH/CRITICAL 可修复漏洞阻断，报告 artifact 留存 | `deny.toml`、CI `Supply chain gates`/`Current-source Compose + overlays`、[供应链门禁](supply-chain.md) |
@@ -78,7 +79,7 @@
 - **CSRF**：依赖 `Origin` 与 `Host`/`CLOUDFILE_WEB_BASE_URL` 比对、Cookie `SameSite=Lax` 与 HttpOnly；生产 `CLOUDFILE_WEB_BASE_URL` 必须与真实站点完全一致。跨站顶级导航未设独立 CSRF token；写接口均为 JSON/非简单请求并受 Origin 校验。
 - **公开响应与下载**：分享/文件解锁响应设置 `private, no-store`；下载使用 `attachment` 与安全 `Content-Disposition` 编码；预览仅服务端生成图片并带 `nosniff`。不要在反向代理层移除这些头或放宽缓存。
 - **PWA**：Service Worker 仅缓存静态壳；新增缓存逻辑必须同步更新 `web/src/pwa.test.ts`，不得缓存 `/api/`、`/dav/`、`/s/`（导航网络优先）、`/r/`、`/login`、`/device`、指标与健康检查。
-- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、SBOM/cosign 签名、GitHub Dependency Review、ClamAV 内容扫描与端到端加密；`cargo deny` 与当前源码镜像漏洞扫描已在 F0/v0.5.9 进入 CI，策略见 [供应链门禁](supply-chain.md)。`v0.5.2` 的 M18 Redis 限流、M19 边缘限速/429 透传/SSE/WebDAV/分享、当前源码栈与外部 overlay、M20 TOTP 重放/限流/越权/部署启动，以及 F0 迁移升级/不变量/备份恢复均有自动化回归。建议后续补外部渗透测试、SBOM/cosign 与运行时镜像扫描。
+- **未纳入自动化的项目**：Playwright 浏览器 E2E（已决定暂缓）、外部 DAST/模糊测试、SBOM/cosign 签名、GitHub Dependency Review、ClamAV 内容扫描与端到端加密；`cargo deny` 与当前源码镜像漏洞扫描已在 F0/v0.5.9 进入 CI，策略见 [供应链门禁](supply-chain.md)。`v0.5.2` 的 M18 Redis 限流、M19 边缘限速/429 透传/SSE/WebDAV/分享、当前源码栈与外部 overlay、M20 TOTP 重放/限流/越权/部署启动，以及 F0 迁移升级/不变量/备份恢复均有自动化回归。配置严格校验、secret 脱敏与生成文档漂移已在 F1/v0.5.13 进入 CI；建议后续补外部渗透测试、SBOM/cosign 与运行时镜像扫描。
 - **兼容性提示**：Content-Type 限制为可打印 ASCII 后，含控制字符或非 ASCII 的自定义 MIME 值会返回 400；如未来确需 RFC 2231 扩展参数，应引入结构化解析后再放开。
 
 ## 5. 运行方式

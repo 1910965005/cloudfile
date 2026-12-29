@@ -2,7 +2,7 @@
 
 详细发布产物、GHCR 镜像、Compose 模板、HTTPS/Caddy 与备份说明见 [生产部署与发布指南](../deployment.md)。本页给出最简操作路径。
 
-> 当前生产支持版本是 `v0.5.9`（F0 迁移与数据安全网 + M18 + M19 + M20；未创建 `v0.5.0` tag），生产 Compose 已向 API 注入 TOTP 配置，并支持分类 Nginx 边缘限速（默认关闭）、Redis/外部 DB/外部 S3 overlay 与 F0 备份恢复/完整性检查流程。M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
+> 当前生产支持版本是 `v0.5.13`（F1 统一配置 schema + F0 迁移与数据安全网 + M18 + M19 + M20；未创建 `v0.5.0` tag），生产 Compose 已向 API 注入 TOTP 配置，并支持分类 Nginx 边缘限速（默认关闭）、Redis/外部 DB/外部 S3 overlay、严格配置校验与 F0 备份恢复/完整性检查流程。M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
 
 ## 1. 部署形态
 
@@ -21,7 +21,7 @@
 - `ghcr.io/1910965005/cloudfile:<tag>`（api/worker/dav/preview-worker；内含 `cloudfile-cli`）
 - `ghcr.io/1910965005/cloudfile-web:<tag>`
 
-当前 `v0.5.9` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用（`v0.5.2` / `v0.5.1` / `v0.4.0` 为历史版本）。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
+当前 `v0.5.13` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用（`v0.5.9` / `v0.5.2` / `v0.5.1` / `v0.4.0` 为历史版本）。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
 
 ```bash
 cd deploy/compose
@@ -54,13 +54,15 @@ CLOUDFILE_WEB_BASE_URL=https://drive.example.com
 CLOUDFILE_COOKIE_SECURE=true
 ```
 
-`.env.example` 保留在 `deploy/compose/.env.example`；根 `.env.example` 仍是开发环境变量说明，保留不动。
+`.env.example` 保留在 `deploy/compose/.env.example`（prod profile）与根 `.env.example`（dev profile）；两者由配置 schema 生成并在 CI 检查漂移，完整说明见 [配置参考](../configuration.md)。
 
 ## 3. 环境变量要点
 
+> 完整变量表/默认值/范围/角色与生产/开发/测试差异矩阵见 [配置参考](../configuration.md)。启动时严格校验，非法已声明变量会聚合报错并退出；可用 `cloudfile config check --role api --json` 预检。
+
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.5.9`；对应 GHCR 镜像 tag |
+| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.5.13`；对应 GHCR 镜像 tag |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER/PASSWORD/DB`、`RUSTFS_ACCESS_KEY/SECRET_KEY` | 数据库/对象存储凭据，`init-prod-env.sh` 自动生成强随机值 |
 | `CLOUDFILE_WEB_BASE_URL` | 站点 URL；HTTP 默认 `http://localhost`，HTTPS 为 `https://<domain>` |
@@ -114,7 +116,7 @@ docker compose -f compose.yaml -f compose.http.yaml --env-file .env exec api \
   curl -fsS http://127.0.0.1:8080/metrics | head
 ```
 
-升级：升级前可运行 `bash ../../scripts/check-migrations.sh` 并完成备份；修改 `.env` 中 `CLOUDFILE_VERSION=vX.Y.Z`，然后 `docker compose ... pull && docker compose ... up -d`；数据库迁移由 API 启动自动幂等执行。升级后执行 `cloudfile db check`（详见 [数据不变量](../data-invariants.md)）。
+升级：升级前可运行 `bash ../../scripts/check-migrations.sh`、`cloudfile config check --role api --json` 并完成备份；修改 `.env` 中 `CLOUDFILE_VERSION=vX.Y.Z`，然后 `docker compose ... pull && docker compose ... up -d`；数据库迁移由 API 启动自动幂等执行。升级后执行 `cloudfile db check`（详见 [数据不变量](../data-invariants.md)）。
 
 备份 PostgreSQL（`v0.5.9` 起推荐脚本，生成 SHA256 与迁移版本 manifest）：
 

@@ -100,7 +100,7 @@ sudo docker compose logs --tail=100 api web-dev
 ### Q16：配额调整失败/页面没有空间列表
 - 确认使用的是管理员范围 Token/Cookie；`GET /api/v1/admin/spaces` 支持 `q/limit/offset`，列表只显示当前分页结果（默认最多 100/页面）。
 - 配额必须是 >=0 的安全整数（字节）；改小不会立即中断在途上传，但阻止后续新上传/复制。
-- `v0.5.9` 与 `v0.5.2` 一样使用 0001–0017 迁移（F0 未新增迁移；含 TOTP 与 MFA hardening）；API 启动日志应显示“database migrations are up to date”；升级前可运行 `bash scripts/check-migrations.sh` 与备份，升级后运行 `cloudfile db check`；配额使用率可超过 100%，页面按真实值显示。
+- `v0.5.13` 与 `v0.5.2` 一样使用 0001–0017 迁移（F0/F1 未新增迁移；含 TOTP 与 MFA hardening）；API 启动日志应显示“database migrations are up to date”；升级前可运行 `bash scripts/check-migrations.sh`、`cloudfile config check --role api --json` 与备份，升级后运行 `cloudfile db check`；配额使用率可超过 100%，页面按真实值显示。如果启动报配置错误，按错误中的变量名/范围修正，不要依赖旧版本静默回退。
 
 ### Q17：`/metrics` 经域名返回 404
 - 设计如此：Web Nginx 对 `/metrics` 默认返回 404，仅内网抓取 API `http://api:8080/metrics`（或容器内 `curl http://127.0.0.1:8080/metrics`）。不要把指标端点裸露公网。
@@ -131,7 +131,7 @@ sudo docker compose logs --tail=100 api web-dev
 - 公开分享仅只读，已支持密码/访问与下载次数/固定版本/统计/manifest；水印/二维码/访问分析图表未实现；跨租户内部共享未开放。
 - 文件请求管理 UI/审核、Webhook 管理 UI、站内/邮件/IM 通知渠道未实现；搜索为 metadata `LIKE` 并已启用 `pg_trgm` 索引，全文/标签/收藏未实现。
 - WebDAV 不支持 `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT；桌面客户端手工验收待补。
-- `v0.5.1` 起 M18 Redis 共享限流与 M20 TOTP 安全中心已发布；`v0.5.2` 起 M19 Nginx 边缘分类限速已发布但默认关闭；`v0.5.9` 起 F0 迁移校验/`cloudfile db check`/备份恢复脚本/供应链门禁已发布。开启边缘限速后若出现非预期 429，检查 `CLOUDFILE_EDGE_*` 阈值、受信代理配置与生成配置；边缘 429 为统一 JSON + `Retry-After`，API 自身 429 应保留原 body/`Retry-After`。状态见 [STATUS.md](../STATUS.md)。
+- `v0.5.1` 起 M18 Redis 共享限流与 M20 TOTP 安全中心已发布；`v0.5.2` 起 M19 Nginx 边缘分类限速已发布但默认关闭；`v0.5.9` 起 F0 迁移校验/`cloudfile db check`/备份恢复脚本/供应链门禁已发布；`v0.5.13` 起 F1 统一配置 schema/严格启动校验/生成配置文档已发布。开启边缘限速后若出现非预期 429，检查 `CLOUDFILE_EDGE_*` 阈值、受信代理配置与生成配置；边缘 429 为统一 JSON + `Retry-After`，API 自身 429 应保留原 body/`Retry-After`。状态见 [STATUS.md](../STATUS.md) 与 [配置参考](../configuration.md)。
 - 无内置支付/计费/套餐；无 S3/SFTP/FTP/SMB/NFS 网关；桌面端/OpenAPI SDK 发布待后续。
 - 复杂观测性（OTel/Grafana/告警模板）已取消；Playwright E2E 按决定暂缓。
 

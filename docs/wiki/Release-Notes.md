@@ -1,6 +1,17 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.5.9`（F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中；`v0.6.0` 统一节点模型尚未开始。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.5.13`（F1 统一配置 schema + F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中；`v0.6.0` 统一节点模型尚未开始。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.15 v0.5.13 发布：F1 统一配置 Schema（2026-12-29）
+
+- **版本策略**：F1 批次版本规划 `v0.5.10`–`v0.5.14`，最终统一发布 `v0.5.13`；`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag。无新增业务 API、数据库迁移或 Web 界面变更；新增本地运维命令 `cloudfile config check|schema|docs|example`。
+- **F1-A 配置 schema 与严格解析**：新增 `crates/cloudfile/src/config/schema.rs` 单一声明（覆盖运行时 API/Worker/DAV/Preview、edge/compose/script/test/client 变量元数据、默认值/范围/角色/secret）；纯 `ConfigSource` 解析器、角色必填矩阵与 OIDC/TOTP/Redis/URL/跨字段严格校验、聚合错误、未知 `CLOUDFILE_*` warning 与 `--strict`；secret 在 Debug/错误/JSON 中脱敏；清理未实现变量 `CLOUDFILE_SYNC_PULL_LIMIT`/`CLOUDFILE_SYNC_FALLBACK_POLL_SECONDS`/`CLOUDFILE_VERSION_MAX_TOTAL_BYTES_PER_FILE`。PR #31。
+- **F1-B 运行时接入与 capabilities 同源**：API/Worker/DAV/Preview/Migrate/DB check/Admin reset 入口统一解析配置并失败退出；AppState/Worker/DAV/Preview 注入配置，移除请求与 Worker 路径直接读环境变量；`/api/v1/system/capabilities` 的 WebDAV/TOTP/限流/Redis 字段从同一配置派生并保留 WebDAV readiness probe；`Config::test_default` 替代测试环境变量变更。PR #32。
+- **F1-C 文档/模板生成与漂移**：新增 `docs/configuration.md`（解析规则、生产/开发/测试差异矩阵、完整变量清单）；根 `.env.example`（dev profile）与 `deploy/compose/.env.example`（prod profile）由 schema 生成并在 CI 做 `git diff --exit-code`；Rust 测试扫描源码/Compose/edge 脚本变量登记与运行时直接环境变量读取；CI 在 backend 执行 `config check --role all --json`，源码栈 API 容器内执行 `config check --role api --json`。PR #33。
+- **F1-D 文档/状态/版本验收**：版本统一 `0.5.13`，新增 [F1 验收](../f1-acceptance.md) 与 [配置参考](../configuration.md)，同步 STATUS/部署/运维/开发/安全/规划/Wiki 文档。
+- **兼容性**：此前非法值静默回退/clamp 的部分变量现在启动失败（限流/上传下载/版本/回收站/预览/sync/DAV/session/share/TOTP window 等）；合法配置与默认值保持兼容，空字符串按未设置处理，`CLOUDFILE_DATABASE_URL` 优先于 `DATABASE_URL`；升级前可用 `cloudfile config check --role api --json` 自检。生产 `.env.example` 中 `CHANGE_ME*` 占位符必须替换。
+- **验证**：PR #31–#34；`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates` 与 `Current-source Compose + overlays`（含配置生成 diff、配置漂移测试、API 容器 `config check`、镜像扫描、overlay 冒烟、`db check` 与备份恢复演练）通过；Release workflow 发布验证在创建 `v0.5.13` tag 后回填。
+- **已知不包含**：配置热加载/配置中心/Secret Manager、运行时 `CLOUDFILE_ENV` profile 强制模式、edge 容器 Rust 解析（保留 shell 严格解析）；`v0.6.0` 统一节点模型、M21–M23、SBOM/cosign、外部 DAST、ClamAV 内容扫描与端到端加密。
 
 ## 0.14 v0.5.9 发布：F0 迁移与数据安全网（2026-12-29）
 
