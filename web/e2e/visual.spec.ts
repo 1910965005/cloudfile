@@ -287,7 +287,7 @@ test("favorites page light mobile 390", async ({ page }) => {
 
 test("details drawer light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
-  await page.getByRole("button", { name: "report.txt" }).click();
+  await page.getByRole("button", { name: "report.txt", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "文件详情" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("deterministic comment")).toBeVisible();
