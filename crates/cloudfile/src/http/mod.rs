@@ -6,6 +6,7 @@ pub mod copy_job;
 pub mod device_auth;
 pub mod download;
 pub mod error;
+pub mod favorites;
 pub mod file_request;
 pub mod metadata;
 pub mod metrics;
@@ -157,6 +158,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/nodes/{node_id}/tags",
             get(tags::get_node_tags).put(tags::set_node_tags),
+        )
+        .route("/api/v1/favorites", get(favorites::list_favorites))
+        .route(
+            "/api/v1/nodes/{node_id}/favorite",
+            put(favorites::set_favorite).delete(favorites::remove_favorite),
         )
         .route(
             "/api/v1/nodes/{node_id}/share-links",

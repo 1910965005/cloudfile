@@ -14,6 +14,7 @@ pub mod copy_job;
 pub mod db;
 pub mod device_auth;
 pub mod download;
+pub mod favorites;
 pub mod file_request;
 pub mod http;
 pub mod identity;
