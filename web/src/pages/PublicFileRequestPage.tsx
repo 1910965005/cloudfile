@@ -7,6 +7,7 @@ import {
   fetchPublicFileRequest,
   uploadPublicFileRequestBody,
 } from "../api/extras";
+import { PublicTopbar } from "../components/PublicTopbar";
 import { formatBytes, formatDate } from "../format";
 
 interface PublicFileRequestPageProps {
@@ -51,34 +52,40 @@ export function PublicFileRequestPage({ token }: PublicFileRequestPageProps) {
 
   if (requestQuery.isPending) {
     return (
-      <main className="public-share-shell">
-        <div className="route-loading">
-          <span className="spinner" aria-hidden="true" />
-          正在加载文件请求…
-        </div>
-      </main>
+      <div className="public-share-page">
+        <PublicTopbar label="公开文件请求" icon={<ArrowUpFromLine size={13} />} />
+        <main className="public-share-main">
+          <div className="route-loading" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            正在加载文件请求…
+          </div>
+        </main>
+      </div>
     );
   }
 
   if (requestQuery.isError || !requestQuery.data) {
     return (
-      <main className="public-share-shell">
-        <section className="public-share-card">
-          <p className="eyebrow">File request</p>
-          <h1>文件请求不可用</h1>
-          <p className="form-error">
-            {requestQuery.error?.message ?? "文件请求不存在、已撤销或已过期。"}
-          </p>
-          <button
-            className="button secondary"
-            type="button"
-            onClick={() => void requestQuery.refetch()}
-          >
-            <RefreshCw size={16} />
-            重试
-          </button>
-        </section>
-      </main>
+      <div className="public-share-page">
+        <PublicTopbar label="公开文件请求" icon={<ArrowUpFromLine size={13} />} />
+        <main className="public-share-main">
+          <section className="public-share-card" role="alert">
+            <p className="eyebrow">File request</p>
+            <h1>文件请求不可用</h1>
+            <p className="form-error">
+              {requestQuery.error?.message ?? "文件请求不存在、已撤销或已过期。"}
+            </p>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => void requestQuery.refetch()}
+            >
+              <RefreshCw size={16} />
+              重试
+            </button>
+          </section>
+        </main>
+      </div>
     );
   }
 
@@ -86,8 +93,10 @@ export function PublicFileRequestPage({ token }: PublicFileRequestPageProps) {
   const remainingFiles = Math.max(0, request.maxFiles - request.uploadedFiles);
 
   return (
-    <main className="public-share-shell">
-      <section className="public-share-card" aria-labelledby="file-request-title">
+    <div className="public-share-page">
+      <PublicTopbar label="公开文件请求" icon={<ArrowUpFromLine size={13} />} />
+      <main className="public-share-main">
+        <section className="public-share-card" aria-labelledby="file-request-title">
         <p className="eyebrow">File request</p>
         <h1 id="file-request-title">{request.title}</h1>
         {request.description ? <p className="page-desc">{request.description}</p> : null}
@@ -170,8 +179,9 @@ export function PublicFileRequestPage({ token }: PublicFileRequestPageProps) {
 
         <p className="settings-note">
           你只能向该请求对应的目录提交文件，无法浏览目录中的其他内容；上传会经过配额与安全检查。
-        </p>
-      </section>
-    </main>
+          </p>
+        </section>
+      </main>
+    </div>
   );
 }

@@ -119,12 +119,12 @@ export function AdminEmergencyPage() {
       <AdminNav />
 
       {statusQuery.isPending ? (
-        <div className="route-loading">
+        <div className="route-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           正在读取应急模式状态…
         </div>
       ) : statusQuery.isError ? (
-        <div className="empty-state">
+        <div className="empty-state" role="alert">
           <h2>无法读取应急模式状态</h2>
           <p className="form-error">{statusQuery.error.message}</p>
           <button className="button secondary" type="button" onClick={() => statusQuery.refetch()}>

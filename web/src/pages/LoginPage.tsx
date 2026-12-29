@@ -167,7 +167,7 @@ export function LoginPage() {
           )}
         </section>
 
-        <div className="login-compact-status" aria-label="服务状态">
+        <div className="login-compact-status" aria-label="服务状态" role="status" aria-live="polite">
           <span className="status-dot" data-tone={ready ? "online" : "pending"} />
           <span>{serverLabel}</span>
           <span className="status-sep">·</span>

@@ -102,7 +102,7 @@ export function DeviceAuthorizationPage() {
           </div>
 
           {authMe.isPending ? (
-            <div className="route-loading">
+            <div className="route-loading" aria-live="polite">
               <span className="spinner" aria-hidden="true" />
               正在读取登录状态…
             </div>
@@ -137,7 +137,7 @@ export function DeviceAuthorizationPage() {
           </form>
 
           {lookup.isFetching ? (
-            <div className="route-loading">
+            <div className="route-loading" aria-live="polite">
               <span className="spinner" aria-hidden="true" />
               正在查询授权请求…
             </div>

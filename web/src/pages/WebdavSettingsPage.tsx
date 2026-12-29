@@ -223,7 +223,7 @@ export function WebdavSettingsPage() {
           <p className="settings-note">正在读取部署 WebDAV 能力状态…</p>
         </article>
       ) : capabilitiesQuery.isError ? (
-        <article className="settings-card">
+        <article className="settings-card" role="alert">
           <div className="settings-card-head">
             <div className="settings-icon">
               <Server size={20} />
