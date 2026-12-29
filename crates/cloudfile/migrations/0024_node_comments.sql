@@ -5,10 +5,7 @@ CREATE TABLE node_comment (
     tenant_id UUID NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
     node_id UUID NOT NULL,
     author_id UUID NOT NULL,
-    body TEXT NOT NULL CHECK (
-        length(btrim(body)) BETWEEN 1 AND 4000
-        AND position(chr(0) in body) = 0
-    ),
+    body TEXT NOT NULL CHECK (length(btrim(body)) BETWEEN 1 AND 4000),
     edited_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
