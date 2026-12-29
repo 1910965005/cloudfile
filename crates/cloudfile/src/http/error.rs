@@ -514,6 +514,21 @@ impl From<WebhookError> for ApiError {
     }
 }
 
+impl From<crate::favorites::FavoriteError> for ApiError {
+    fn from(error: crate::favorites::FavoriteError) -> Self {
+        use crate::favorites::FavoriteError;
+        match error {
+            FavoriteError::Database(error) => {
+                tracing::error!(error = %error, "favorite database operation failed");
+                Self::internal("internal server error")
+            }
+            FavoriteError::Validation(message) => Self::bad_request(message),
+            FavoriteError::NotFound => Self::not_found("resource not found"),
+            FavoriteError::Forbidden => Self::forbidden("permission denied"),
+        }
+    }
+}
+
 impl From<crate::tags::TagError> for ApiError {
     fn from(error: crate::tags::TagError) -> Self {
         use crate::tags::TagError;
