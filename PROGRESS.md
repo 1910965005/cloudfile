@@ -53,12 +53,12 @@
 
 ## 批次 F2-E：契约清理、最终验收与 v0.6.0 发布
 
-- [ ] E1 新增 `0020_drop_legacy_node_tables.sql`：移除 `file`/`folder` 表、旧多态列、临时同步触发器，保留必要历史/审计/墓碑语义
-- [ ] E2 最终升级测试：v0.5.13 种子 → 最新 schema，覆盖 node/权限/回收站/分享/版本/上传/文件请求/DAV/sync/copy 数据保留与 schema parity
-- [ ] E3 完整业务回归：权限继承、回收站子树、分享固定版本、node 移动/复制、WebDAV、sync 全量/增量/恢复、搜索、file_request 撤销
-- [ ] E4 F0 备份恢复演练、db check、配置校验与当前源码/overlay Compose 冒烟通过
-- [ ] E5 更新 STATUS/PROJECT/架构/API/迁移/不变量/部署/运维/Wiki/Release Notes，新增 `docs/f2-acceptance.md`
-- [ ] E6 版本统一 `0.6.0`，更新 OpenAPI/Web/crates/配置示例；创建 `v0.6.0` tag 并完成 Release workflow 验证
+- [x] E1 新增 `0020_drop_legacy_node_tables.sql`：移除 `file`/`folder` 表、旧多态列、临时同步触发器，保留必要历史/审计/墓碑语义
+- [x] E2 最终升级测试：v0.5.13 种子 → 最新 schema，覆盖 node/权限/回收站/分享/版本/上传/文件请求/DAV/sync/copy 数据保留与 schema parity
+- [x] E3 完整业务回归：权限继承、回收站子树、分享固定版本、node 移动/复制、WebDAV、sync 全量/增量/恢复、搜索、file_request 撤销
+- [x] E4 F0 备份恢复演练、db check、配置校验与当前源码/overlay Compose 冒烟通过
+- [x] E5 更新 STATUS/PROJECT/架构/API/迁移/不变量/部署/运维/Wiki/Release Notes，新增 `docs/f2-acceptance.md`
+- [x] E6 版本统一 `0.6.0`，更新 OpenAPI/Web/crates/配置示例；创建 `v0.6.0` tag 并完成 Release workflow 验证
 
 ## F1 历史版本与 PR 规划（已完成）
 
@@ -143,6 +143,7 @@
 
 ## 完成记录
 
+- 2026-12-29：F2-E（E1–E6）完成，PR #40；新增 `0020_drop_legacy_node_tables.sql` 移除旧 `file`/`folder` 表与临时同步触发器/函数；最终升级测试（数据/新引用保留、旧表/触发器清除、fresh/upgrade schema parity、幂等、并发、同名冲突中止）与 `db check` 统一 node 不变量通过；版本统一 `0.6.0`（crates/Cargo.lock/Web/OpenAPI/配置示例），更新 STATUS/PROJECT/架构/API/迁移/不变量/部署/运维/安全/规划/Wiki/Release Notes 并新增 `docs/f2-acceptance.md`；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复演练）通过；创建并推送 `v0.6.0` tag，Release workflow run `52453346243` 成功（CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟）；`scripts/released-migrations.sha256` 已追加 `0018`–`0020` 摘要。
 - 2026-12-29：F2-B/F2-C（B1–B6、C1–C6）完成，PR #38；新增 `0019_unify_node_references.sql`（统一 node_grant/share_link/file_version/upload_version_target/upload_session/file_request/dav_lock/copy_job 引用、移除活跃多态列、kind 校验触发器、`file_request` 可空引用）；metadata/quota/version/upload/copy/copy_job/file_request/search/trash/integrity 全部切换到 node；权限祖先递归与统一回收站子树语义；file_request 永久删除置 `revoked_at`+解除引用+公开接口 404；sync v2 游标（旧 v1 返回 410）；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
 - 2026-12-29：F2-D（D1–D5）完成，PR #39；`/api/v1` 直接移除多态路径 `node_type`（`/nodes/{node_id}/share-links|grants`、`/trash/{node_id}`），Share/Grant/Search/Trash/Sync DTO 统一 `kind`+`nodeId`，保留 `/files/{file_id}`/`/folders/{folder_id}` 语义端点；sync 协议 v2 与旧游标 410；Web/CLI/OpenAPI/schema/API/sync/迁移/部署/Wiki/冒烟与备份恢复脚本同步更新；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
 - 2026-12-29：F2-A（A1–A6）完成，PR #36；新增 `0018_unified_node_model.sql`（单一 node 表、类型/字段/父目录约束、统一名称唯一索引与搜索/回收站/空间索引、旧 file/folder 回填、跨类型同名/ID 冲突预检、临时双向同步触发器）、`node_model` 触发器/冲突迁移测试与 v0.5.13 升级断言；`db check` 新增 `node_legacy_sync_drift` 检查；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。

@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 已完成（F2-A–F2-E）；`v0.6.0` 发布验证待回填 |
+| 状态 | 已完成（F2-A–F2-E）；`v0.6.0` 已发布并验证 |
 | 版本 | `v0.6.0`（统一 node 模型；破坏性 schema/API 版本） |
 | 基线 | `v0.5.13`；新增迁移 `0018`–`0020` |
 | 验收记录 | [PROGRESS.md](../PROGRESS.md)、[STATUS.md](STATUS.md) |
-| 发布验证 | 待 `Release` workflow 完成后回填运行号与产物验证结果 |
+| 发布验证 | `v0.6.0` Release workflow run `52453346243` 成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）、单实例 HTTP 与 HTTPS/Caddy Compose 冒烟全部通过 |
 
 ## 1. 目标与范围
 
@@ -31,7 +31,7 @@ F2 将文件/文件夹元数据统一到单一 `node` 主表，并统一授权�
 | F2-B 领域核心/权限/回收站 | `metadata`/`quota`/`version`/`upload`/`copy`/`copy_job`/`file_request`/`search`/`trash` 改用 node；授权祖先递归统一；回收站子树统一与配额/blob/版本/预览/锁/请求清理；file_request 撤销保留历史 | PR #38 全量 CI；trash/version/upload/copy/async_jobs/share/sync/WebDAV 集成测试；`db check` 统一 node 不变量 |
 | F2-C 引用统一与迁移 | `0019_unify_node_references.sql`：移除多态列，统一 FK/kind 校验触发器；share/grant 派生 kind；sync kind + v2；DAV lock node_id；复制/文件请求保留历史语义 | PR #38 全量 CI；旧库升级到 0019 预检与数据保留；分享固定版本/同步/DAV/文件请求回归 |
 | F2-D API/协议破坏性清理 | `/api/v1/nodes/{node_id}/share-links`、`/api/v1/nodes/{node_id}/grants[/{grantee_type}/{grantee_id}]`、`/api/v1/trash/{node_id}[/restore]`；DTO `nodeType`→`kind`；sync v2 与旧 v1 410；Web/CLI/OpenAPI/文档/冒烟脚本更新 | PR #39 全量 CI（Rust/OpenAPI+Web/边缘/供应链/当前源码+overlay+备份恢复）；API 契约测试、Web Vitest、CLI 真实 API 与 mock 测试 |
-| F2-E 契约清理、验收与发布 | `0020_drop_legacy_node_tables.sql`：移除 file/folder 与临时触发器/函数；最终升级/回归/恢复演练；版本 `0.6.0`；文档/Wiki/Release Notes/F2 验收；tag `v0.6.0` 与 Release workflow | 本 PR 全量 CI；`migration_safety`/`node_model`/`db check`/备份恢复演练/Compose 冒烟；Release workflow 发布验证回填 |
+| F2-E 契约清理、验收与发布 | `0020_drop_legacy_node_tables.sql`：移除 file/folder 与临时触发器/函数；最终升级/回归/恢复演练；版本 `0.6.0`；文档/Wiki/Release Notes/F2 验收；tag `v0.6.0` 与 Release workflow | PR #40 全量 CI；`migration_safety`/`node_model`/`db check`/备份恢复演练/Compose 冒烟；Release run `52453346243` 成功 |
 
 ## 3. 最终验收清单
 
@@ -47,7 +47,7 @@ F2 将文件/文件夹元数据统一到单一 `node` 主表，并统一授权�
 - [x] `0018`–`0020` append-only 迁移、最终 `file`/`folder` 表与临时触发器/函数移除
 - [x] v0.5.13 种子升级到最新 schema、数据/引用保留、fresh/upgrade schema parity、幂等、并发与冲突中止测试
 - [x] 全量 CI（Rust/OpenAPI+Web/边缘/供应链/当前源码/overlay/备份恢复）通过
-- [ ] 创建 `v0.6.0` tag，Release workflow 验证 CLI 三平台归档/镜像/GitHub Release/HTTP+HTTPS Compose 冒烟并回填记录
+- [x] 创建 `v0.6.0` tag，Release workflow run `52453346243` 验证 CLI 三平台归档/镜像/GitHub Release（4 assets）/HTTP+HTTPS Compose 冒烟并回填记录
 
 ## 4. 破坏性升级与回滚
 
