@@ -3654,3 +3654,21 @@ label > span {
     width: 100%;
   }
 }
+
+.public-links-table th,
+.public-links-table td {
+  white-space: nowrap;
+}
+
+.public-links-table td:first-child,
+.public-links-table .public-link-cell {
+  white-space: normal;
+}
+
+.public-links-table .public-link-url {
+  max-width: 230px;
+}
+
+.public-links-table .cell-stack {
+  gap: 2px;
+}
