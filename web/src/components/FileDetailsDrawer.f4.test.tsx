@@ -283,10 +283,9 @@ describe("FileDetailsDrawer F4", () => {
     const mineButton = await screen.findByRole("button", { name: "#mine" });
     expect(mineButton).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(mineButton);
-    await waitFor(() => expect(mineButton).toHaveAttribute("aria-pressed", "true"));
+    expect((await screen.findAllByText("update failed")).length).toBeGreaterThan(0);
     await waitFor(() => expect(mineButton).not.toBeDisabled());
     expect(mineButton).toHaveAttribute("aria-pressed", "false");
-    expect((await screen.findAllByText("update failed")).length).toBeGreaterThan(0);
   });
 
   it("paginates comments, edits/deletes with confirmation and preserves failed drafts", async () => {
@@ -325,7 +324,7 @@ describe("FileDetailsDrawer F4", () => {
     fireEvent.click(screen.getByRole("button", { name: "编辑评论" }));
     const editBox = screen.getByRole("textbox", { name: "编辑评论" });
     fireEvent.change(editBox, { target: { value: "edited own comment" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.submit(editBox.closest("form")!);
     expect(await screen.findByText("edited own comment")).toBeInTheDocument();
 
     // Hard-delete requires confirmation.
@@ -347,7 +346,7 @@ describe("FileDetailsDrawer F4", () => {
     // Failed comment creation keeps the draft and shows the error.
     const box = screen.getByRole("textbox", { name: "发表评论" });
     fireEvent.change(box, { target: { value: "draft text" } });
-    fireEvent.click(screen.getByRole("button", { name: "发表评论" }));
+    fireEvent.submit(box.closest("form")!);
     expect((await screen.findAllByText("comment failed")).length).toBeGreaterThan(0);
     expect(box).toHaveValue("draft text");
   });

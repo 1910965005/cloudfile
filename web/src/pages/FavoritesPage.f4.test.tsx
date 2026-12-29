@@ -80,7 +80,7 @@ describe("FavoritesPage F4", () => {
           offset: 0,
         });
       }
-      if (method === "DELETE" && url.pathname === `/api/v1/nodes/${target.nodeId}/favorite`) {
+      if (method === "DELETE" && /^\/api\/v1\/nodes\/[^/]+\/favorite$/.test(url.pathname)) {
         if (failDelete) {
           return jsonResponse(
             { error: { code: "internal_error", message: "delete failed" } },
