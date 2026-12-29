@@ -233,10 +233,10 @@ export function PublicLinksManager() {
               <tr>
                 <th>节点</th>
                 <th>链接</th>
-                <th>状态 / 保护</th>
+                <th>状态/保护</th>
                 <th>次数</th>
                 <th>版本</th>
-                <th>创建 / 最近访问</th>
+                <th>创建/访问</th>
                 <th>过期时间</th>
                 <th>操作</th>
               </tr>
@@ -323,16 +323,6 @@ export function PublicLinksManager() {
                       <td>{item.expiresAt ? formatDate(item.expiresAt) : "不过期"}</td>
                       <td>
                         <div className="row-actions public-link-actions">
-                          {item.token ? (
-                            <button
-                              className="button ghost compact"
-                              type="button"
-                              onClick={() => void copyLink(item.token!)}
-                            >
-                              <Copy size={14} />
-                              复制
-                            </button>
-                          ) : null}
                           <button
                             className="button ghost compact"
                             type="button"

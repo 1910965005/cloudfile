@@ -3655,20 +3655,75 @@ label > span {
   }
 }
 
-.public-links-table th,
-.public-links-table td {
-  white-space: nowrap;
+.public-links-table {
+  table-layout: fixed;
+  width: 100%;
 }
 
-.public-links-table td:first-child,
-.public-links-table .public-link-cell {
+.public-links-table th,
+.public-links-table td {
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 
-.public-links-table .public-link-url {
-  max-width: 230px;
+.public-links-table th:nth-child(1),
+.public-links-table td:nth-child(1) {
+  width: 16%;
+}
+
+.public-links-table th:nth-child(2),
+.public-links-table td:nth-child(2) {
+  width: 22%;
+}
+
+.public-links-table th:nth-child(3),
+.public-links-table td:nth-child(3) {
+  width: 10%;
+}
+
+.public-links-table th:nth-child(4),
+.public-links-table td:nth-child(4) {
+  width: 8%;
+}
+
+.public-links-table th:nth-child(5),
+.public-links-table td:nth-child(5) {
+  width: 8%;
+}
+
+.public-links-table th:nth-child(6),
+.public-links-table td:nth-child(6) {
+  width: 11%;
+}
+
+.public-links-table th:nth-child(7),
+.public-links-table td:nth-child(7) {
+  width: 9%;
+}
+
+.public-links-table th:nth-child(8),
+.public-links-table td:nth-child(8) {
+  width: 16%;
+}
+
+.public-link-cell {
+  min-width: 0;
+}
+
+.public-link-url {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .public-links-table .cell-stack {
   gap: 2px;
+}
+
+.public-links-table td:nth-child(4) .cell-stack,
+.public-links-table td:nth-child(3) .cell-stack {
+  white-space: nowrap;
 }
