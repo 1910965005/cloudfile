@@ -14,6 +14,7 @@ import { useToast } from "../app/ToastProvider";
 import { SectionError, SectionSkeleton } from "./AsyncState";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Pagination } from "./Pagination";
+import { UserAvatar, UserStatus } from "./UserAvatar";
 
 interface NodeCommentsSectionProps {
   nodeId: string;
@@ -191,12 +192,26 @@ export function NodeCommentsSection({ nodeId, canManageComments }: NodeCommentsS
               return (
                 <li key={comment.id} className="comment-item">
                   <div className="comment-meta">
-                    <span>
-                      <strong>{comment.authorName}</strong>
-                      {" · "}
-                      {new Date(comment.createdAt).toLocaleString("zh-CN")}
-                      {comment.editedAt ? "（已编辑）" : ""}
-                    </span>
+                    <UserAvatar
+                      user={{
+                        id: comment.authorId,
+                        displayName: comment.authorName,
+                        avatarUrl: comment.authorAvatarUrl,
+                      }}
+                      size="sm"
+                    />
+                    <div className="comment-meta-text">
+                      <span>
+                        <strong>{comment.authorName}</strong>
+                        {" · "}
+                        {new Date(comment.createdAt).toLocaleString("zh-CN")}
+                        {comment.editedAt ? "（已编辑）" : ""}
+                      </span>
+                      <UserStatus
+                        emoji={comment.authorStatusEmoji}
+                        text={comment.authorStatusText}
+                      />
+                    </div>
                   </div>
                   {editingId === comment.id ? (
                     <form onSubmit={(event) => submitEdit(comment.id, event)}>

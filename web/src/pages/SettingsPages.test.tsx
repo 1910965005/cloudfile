@@ -22,12 +22,26 @@ describe("settings navigation and subpages", () => {
       if (method === "GET" && url.pathname === "/api/v1/auth/sessions") {
         return jsonResponse([]);
       }
+      if (method === "GET" && url.pathname === "/api/v1/auth/me/storage") {
+        return jsonResponse({
+          spaceId: "space-1",
+          spaceName: "个人空间",
+          quotaBytes: 1000,
+          usedBytes: 100,
+          reservedBytes: 0,
+          remainingBytes: 900,
+          fileCount: 1,
+          folderCount: 1,
+          updatedAt: "2026-01-01T00:00:00Z",
+        });
+      }
       return undefined;
     });
 
     renderAppAt("/settings");
     expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "设置分类" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "个人空间用量" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "创建 Token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存偏好" })).not.toBeInTheDocument();
 

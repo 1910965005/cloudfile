@@ -3,6 +3,11 @@ import type { components } from "./schema";
 
 export type ApiTokenDto = components["schemas"]["ApiTokenDto"];
 export type ApiTokenCreatedResponse = components["schemas"]["ApiTokenCreatedResponse"];
+export type ApiTokenUpdateRequest = components["schemas"]["ApiTokenUpdateRequest"];
+export type ProfileUpdateRequest = components["schemas"]["ProfileUpdateRequest"];
+export type AvatarUploadRequest = components["schemas"]["AvatarUploadRequest"];
+export type PersonalStorageDto = components["schemas"]["PersonalStorageDto"];
+export type UserDto = components["schemas"]["UserDto"];
 export type AuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type TotpStatusResponse = components["schemas"]["TotpStatusResponse"];
 export type TotpSetupResponse = components["schemas"]["TotpSetupResponse"];
@@ -162,6 +167,65 @@ export async function revokeApiToken(tokenId: string): Promise<void> {
   if (!response.ok) {
     throw new Error(errorMessage(error, response.status, "撤销 API Token 失败"));
   }
+}
+
+export async function updateApiToken(
+  tokenId: string,
+  input: ApiTokenUpdateRequest,
+): Promise<ApiTokenDto> {
+  const { data, error, response } = await api.PATCH("/api/v1/auth/api-tokens/{token_id}", {
+    params: { path: { token_id: tokenId } },
+    body: input,
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "更新 API Token 失败"));
+  }
+  return data;
+}
+
+export async function purgeApiToken(tokenId: string): Promise<void> {
+  const { error, response } = await api.DELETE("/api/v1/auth/api-tokens/{token_id}/purge", {
+    params: { path: { token_id: tokenId } },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "删除 API Token 失败"));
+  }
+}
+
+export async function updateProfile(input: ProfileUpdateRequest): Promise<AuthMeResponse> {
+  const { data, error, response } = await api.PUT("/api/v1/auth/me/profile", {
+    body: input,
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "保存个人资料失败"));
+  }
+  return data;
+}
+
+export async function uploadAvatar(input: AvatarUploadRequest): Promise<AuthMeResponse> {
+  const { data, error, response } = await api.PUT("/api/v1/auth/me/avatar", {
+    body: input,
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "上传头像失败"));
+  }
+  return data;
+}
+
+export async function deleteAvatar(): Promise<AuthMeResponse> {
+  const { data, error, response } = await api.DELETE("/api/v1/auth/me/avatar");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "移除头像失败"));
+  }
+  return data;
+}
+
+export async function fetchPersonalStorage(): Promise<PersonalStorageDto> {
+  const { data, error, response } = await api.GET("/api/v1/auth/me/storage");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "个人空间用量请求失败"));
+  }
+  return data;
 }
 
 export type DeviceLookupResponse = components["schemas"]["DeviceLookupResponse"];

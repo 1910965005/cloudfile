@@ -28,6 +28,7 @@ import { fetchSpaces } from "../api/workspace";
 import { connectSyncEvents } from "../api/sync";
 import { BrandMark } from "../components/BrandMark";
 import { UploadManager } from "../components/UploadManager";
+import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { useTheme } from "../theme/ThemeProvider";
 import type { UploadQueueItem } from "../features/uploads/types";
@@ -315,14 +316,27 @@ export function AppShell() {
               </Link>
             ) : null}
             <div className="user-card">
-              <div className="avatar" aria-hidden="true">
-                {(user?.displayName ?? "U").slice(0, 1).toUpperCase()}
-              </div>
+              <UserAvatar
+                user={{
+                  id: user?.id,
+                  displayName: user?.displayName,
+                  avatarUrl: user?.avatarUrl,
+                }}
+                size="md"
+              />
               <div className="user-card-text">
                 <span className="user-card-name">{user?.displayName ?? "未登录"}</span>
-                <span className="user-card-meta">
-                  {authMe.data ? methodLabels[authMe.data.method] ?? authMe.data.method : ""}
-                </span>
+                {user?.statusEmoji || user?.statusText ? (
+                  <UserStatus
+                    emoji={user.statusEmoji}
+                    text={user.statusText}
+                    className="user-card-meta"
+                  />
+                ) : (
+                  <span className="user-card-meta">
+                    {authMe.data ? methodLabels[authMe.data.method] ?? authMe.data.method : ""}
+                  </span>
+                )}
               </div>
               <button
                 className="icon-button"

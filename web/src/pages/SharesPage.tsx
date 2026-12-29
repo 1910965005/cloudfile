@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Download,
   Folder,
-  Globe2,
   RefreshCw,
   Share2,
   Trash2,
@@ -13,13 +12,11 @@ import {
 import { useEffect, useState } from "react";
 
 import {
-  fetchMyPublicLinks,
   fetchOutgoingShares,
   fetchReceivedShares,
   fetchSpaceMembers,
   removeSpaceMember,
   revokeNodeGrant,
-  revokeShareLink,
   setNodeGrant,
   setSpaceMemberRole,
   type SpaceMemberDto,
@@ -33,6 +30,8 @@ import {
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DirectoryPicker, type DirectorySelection } from "../components/DirectoryPicker";
+import { PublicLinksManager } from "../components/PublicLinksManager";
+import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { formatDate } from "../format";
 
 type ShareTab = "received" | "outgoing" | "public";
@@ -55,10 +54,6 @@ function permissionLabel(permission: string): string {
   return roleLabels[permission] ?? permission;
 }
 
-function isExpired(expiresAt: string | null | undefined): boolean {
-  return Boolean(expiresAt && new Date(expiresAt).getTime() <= Date.now());
-}
-
 export function SharesPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -73,11 +68,6 @@ export function SharesPage() {
     granteeId: string;
     name: string;
     granteeName: string;
-  } | null>(null);
-  const [revokeLinkTarget, setRevokeLinkTarget] = useState<{
-    id: string;
-    name: string;
-    tokenPrefix: string;
   } | null>(null);
   const [grantNodeId, setGrantNodeId] = useState("");
   const [grantSelection, setGrantSelection] = useState<DirectorySelection | null>(null);
@@ -99,12 +89,6 @@ export function SharesPage() {
     enabled: activeTab === "outgoing",
     retry: false,
   });
-  const publicQuery = useQuery({
-    queryKey: ["shares", "public"],
-    queryFn: fetchMyPublicLinks,
-    enabled: activeTab === "public",
-    retry: false,
-  });
 
   const revokeGrantMutation = useMutation({
     mutationFn: (target: NonNullable<typeof revokeGrantTarget>) =>
@@ -119,16 +103,6 @@ export function SharesPage() {
       await queryClient.invalidateQueries({ queryKey: ["shares"] });
       await queryClient.invalidateQueries({ queryKey: ["entries"] });
       await queryClient.invalidateQueries({ queryKey: ["spaces"] });
-    },
-    onError: (error) => toast.notify(error.message, "error"),
-  });
-
-  const revokeLinkMutation = useMutation({
-    mutationFn: (linkId: string) => revokeShareLink(linkId),
-    onSuccess: async () => {
-      toast.notify("分享链接已撤销", "success");
-      setRevokeLinkTarget(null);
-      await queryClient.invalidateQueries({ queryKey: ["shares", "public"] });
     },
     onError: (error) => toast.notify(error.message, "error"),
   });
@@ -256,18 +230,21 @@ export function SharesPage() {
     void navigate({ to: "/shares", search: { tab } });
   }
 
+  const activeQuery =
+    activeTab === "received"
+      ? receivedQuery
+      : activeTab === "outgoing"
+        ? outgoingQuery
+        : undefined;
+
   function refreshActive() {
-    if (activeTab === "received") void receivedQuery.refetch();
-    else if (activeTab === "outgoing") void outgoingQuery.refetch();
-    else void publicQuery.refetch();
+    void activeQuery?.refetch();
+    if (activeTab === "public") {
+      void queryClient.invalidateQueries({ queryKey: ["shares", "public"] });
+    }
   }
 
-  const refreshing =
-    activeTab === "received"
-      ? receivedQuery.isFetching
-      : activeTab === "outgoing"
-        ? outgoingQuery.isFetching
-        : publicQuery.isFetching;
+  const refreshing = activeQuery?.isFetching ?? false;
 
   const sharedSpaces = (spacesQuery.data ?? []).filter(
     (space: SpaceDto) => space.kind === "team" || space.role !== "owner",
@@ -659,7 +636,25 @@ export function SharesPage() {
                       <tbody>
                         {(membersQuery.data ?? []).map((member: SpaceMemberDto) => (
                           <tr key={member.userId}>
-                            <td>{member.displayName}</td>
+                            <td>
+                              <div className="member-name-cell">
+                                <UserAvatar
+                                  user={{
+                                    id: member.userId,
+                                    displayName: member.displayName,
+                                    avatarUrl: member.avatarUrl,
+                                  }}
+                                  size="sm"
+                                />
+                                <div className="cell-stack">
+                                  <strong>{member.displayName}</strong>
+                                  <UserStatus
+                                    emoji={member.statusEmoji}
+                                    text={member.statusText}
+                                  />
+                                </div>
+                              </div>
+                            </td>
                             <td>{member.email ?? "—"}</td>
                             <td>
                               <select
@@ -705,111 +700,7 @@ export function SharesPage() {
           </article>
         </div>
       ) : (
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <Globe2 size={20} />
-            </div>
-            <div>
-              <h2>我的公开只读链接</h2>
-              <p>不显示明文 token；显示密码保护、访问/下载次数与固定版本；新链接请从文件/文件夹详情抽屉创建</p>
-            </div>
-          </div>
-          {publicQuery.isPending ? (
-            <p className="settings-note">正在加载公开链接…</p>
-          ) : publicQuery.isError ? (
-            <div className="empty-state compact-empty" role="alert">
-              <p className="form-error">{publicQuery.error.message}</p>
-              <button className="button secondary compact" type="button" onClick={() => publicQuery.refetch()}>
-                重试
-              </button>
-            </div>
-          ) : (publicQuery.data ?? []).length === 0 ? (
-            <p className="workspace-notice">尚未创建公开分享链接。</p>
-          ) : (
-            <div className="simple-table-wrap">
-              <table className="simple-table">
-                <thead>
-                  <tr>
-                    <th>节点</th>
-                    <th>类型</th>
-                    <th>前缀</th>
-                    <th>状态 / 保护</th>
-                    <th>次数</th>
-                    <th>版本</th>
-                    <th>创建 / 最近访问</th>
-                    <th>过期时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(publicQuery.data ?? []).map((item) => {
-                    const expired = isExpired(item.expiresAt);
-                    return (
-                      <tr key={item.id}>
-                        <td>{item.name}</td>
-                        <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
-                        <td>
-                          <code>{item.tokenPrefix}…</code>
-                        </td>
-                        <td>
-                          <div className="cell-stack">
-                            <span className={`status-pill ${expired ? "status-expired" : "status-active"}`}>
-                              {expired ? "已过期" : "有效"}
-                            </span>
-                            <span className="cell-muted">
-                              {item.passwordProtected ? "密码保护" : "无密码"}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <div className="cell-stack">
-                            <span>
-                              访问 {item.viewCount ?? 0}/{item.maxViews ?? "∞"}
-                            </span>
-                            <span className="cell-muted">
-                              下载 {item.downloadCount ?? 0}/{item.maxDownloads ?? "∞"}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          {item.pinnedVersionNo
-                            ? `固定 v${item.pinnedVersionNo}`
-                            : "跟随最新"}
-                        </td>
-                        <td>
-                          <div className="cell-stack">
-                            <span>{formatDate(item.createdAt)}</span>
-                            <span className="cell-muted">
-                              {item.lastAccessedAt ? formatDate(item.lastAccessedAt) : "尚未访问"}
-                            </span>
-                          </div>
-                        </td>
-                        <td>{item.expiresAt ? formatDate(item.expiresAt) : "不过期"}</td>
-                        <td>
-                          <button
-                            className="text-button danger-text"
-                            type="button"
-                            onClick={() =>
-                              setRevokeLinkTarget({
-                                id: item.id,
-                                name: item.name,
-                                tokenPrefix: item.tokenPrefix,
-                              })
-                            }
-                          >
-                            <Trash2 size={14} />
-                            撤销
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </article>
+        <PublicLinksManager />
       )}
 
       <ConfirmDialog
@@ -835,27 +726,6 @@ export function SharesPage() {
         }}
       />
 
-      <ConfirmDialog
-        open={Boolean(revokeLinkTarget)}
-        title="撤销分享链接"
-        description={
-          revokeLinkTarget ? (
-            <p>
-              确定撤销 <code>{revokeLinkTarget.tokenPrefix}…</code>（{revokeLinkTarget.name}）吗？已分享的链接将立即失效。
-            </p>
-          ) : null
-        }
-        confirmLabel="确认撤销"
-        tone="danger"
-        pending={revokeLinkMutation.isPending}
-        error={revokeLinkMutation.isError ? revokeLinkMutation.error.message : null}
-        onConfirm={() => {
-          if (revokeLinkTarget) revokeLinkMutation.mutate(revokeLinkTarget.id);
-        }}
-        onClose={() => {
-          if (!revokeLinkMutation.isPending) setRevokeLinkTarget(null);
-        }}
-      />
     </section>
   );
 }
