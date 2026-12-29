@@ -426,8 +426,10 @@ pub enum TagsAction {
     /// Update a tag definition.
     Update {
         tag_id: Uuid,
+        /// New tag name.
         #[arg(long)]
         name: Option<String>,
+        /// New #RRGGBB color; pass an empty string to clear the color.
         #[arg(long)]
         color: Option<String>,
     },
@@ -438,8 +440,10 @@ pub enum TagsAction {
     /// Replace node tag assignments for one or both groups.
     SetNode {
         target: String,
+        /// Comma-separated space tag IDs to replace the node's space tags.
         #[arg(long, value_delimiter = ',')]
         space_tags: Option<Vec<Uuid>>,
+        /// Comma-separated personal tag IDs; only your own tags are allowed.
         #[arg(long, value_delimiter = ',')]
         personal_tags: Option<Vec<Uuid>>,
     },
@@ -449,8 +453,10 @@ pub enum TagsAction {
 pub enum FavoritesAction {
     /// List favorites.
     List {
+        /// Page size (default 100).
         #[arg(long)]
         limit: Option<i64>,
+        /// Offset (default 0).
         #[arg(long)]
         offset: Option<i64>,
     },
@@ -465,8 +471,10 @@ pub enum CommentsAction {
     /// List comments on a node.
     List {
         target: String,
+        /// Page size (default 100).
         #[arg(long)]
         limit: Option<i64>,
+        /// Offset (default 0).
         #[arg(long)]
         offset: Option<i64>,
     },

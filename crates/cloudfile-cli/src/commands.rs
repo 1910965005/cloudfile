@@ -2982,25 +2982,47 @@ async fn cmd_search(
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned(),
+                    joined_strings(item, "matchedFields", ","),
+                    joined_tag_names(item, "tags", ","),
+                    bool_label(item, "favorite"),
+                    item.get("commentCount")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
+                    single_line(
+                        item.get("commentSnippet")
+                            .and_then(Value::as_str)
+                            .unwrap_or(""),
+                        80,
+                    ),
                 ]
             })
             .collect();
-        output.table(
-            &["TYPE", "NAME", "SIZE", "UPDATED", "SPACE", "PARENT", "ID"],
+        emit_table_or_empty(
+            output,
+            &[
+                "TYPE", "NAME", "SIZE", "UPDATED", "SPACE", "PARENT", "ID", "MATCHED", "TAGS",
+                "FAVORITE", "COMMENTS", "SNIPPET",
+            ],
             &rows,
+            "no matching results",
         );
     } else {
+        let mut printed = false;
         for item in value
             .get("items")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
         {
+            printed = true;
             output.line(format!(
                 "{} {}",
                 item.get("kind").and_then(Value::as_str).unwrap_or(""),
                 item.get("name").and_then(Value::as_str).unwrap_or(""),
             ));
+        }
+        if !printed {
+            output.line("no matching results");
         }
     }
     Ok(())
@@ -3020,7 +3042,7 @@ async fn cmd_tags(
             let value = client
                 .get_json(&format!("/api/v1/spaces/{space_id}/tags"))
                 .await?;
-            emit_tag_list(output, &value);
+            emit_tag_list(output, &value, output.detail);
         }
         TagsAction::CreateSpace { space, name, color } => {
             let space_id = resolve_default_space(client, config, Some(&space))
@@ -3036,7 +3058,7 @@ async fn cmd_tags(
         }
         TagsAction::ListPersonal => {
             let value = client.get_json("/api/v1/tags/personal").await?;
-            emit_tag_list(output, &value);
+            emit_tag_list(output, &value, output.detail);
         }
         TagsAction::CreatePersonal { name, color } => {
             let value = client
@@ -3082,13 +3104,18 @@ async fn cmd_tags(
             let value = client
                 .get_json(&format!("/api/v1/nodes/{}/tags", node.id))
                 .await?;
-            emit_node_tags(output, &value);
+            emit_node_tags(output, &value, output.detail);
         }
         TagsAction::SetNode {
             target,
             space_tags,
             personal_tags,
         } => {
+            if space_tags.is_none() && personal_tags.is_none() {
+                return Err(CliError::usage(
+                    "tags set-node requires --space-tags and/or --personal-tags",
+                ));
+            }
             let node = resolve_node_any(client, config, &target).await?;
             let mut body = serde_json::Map::new();
             if let Some(ids) = space_tags {
@@ -3109,13 +3136,69 @@ async fn cmd_tags(
                     &Value::Object(body),
                 )
                 .await?;
-            emit_node_tags(output, &value);
+            emit_node_tags(output, &value, output.detail);
         }
     }
     Ok(())
 }
 
-fn emit_tag_list(output: &Output, value: &Value) {
+fn single_line(value: &str, max_chars: usize) -> String {
+    let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.chars().count() <= max_chars {
+        return normalized;
+    }
+    let mut truncated: String = normalized
+        .chars()
+        .take(max_chars.saturating_sub(1))
+        .collect();
+    truncated.push('…');
+    truncated
+}
+
+fn joined_strings(value: &Value, key: &str, separator: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn joined_tag_names(value: &Value, key: &str, separator: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|tag| tag.get("name").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn bool_label(value: &Value, key: &str) -> String {
+    match value.get(key).and_then(Value::as_bool) {
+        Some(true) => "yes".to_owned(),
+        Some(false) => "no".to_owned(),
+        None => String::new(),
+    }
+}
+
+fn emit_table_or_empty(
+    output: &Output,
+    headers: &[&str],
+    rows: &[Vec<String>],
+    empty_message: &str,
+) {
+    if rows.is_empty() {
+        output.line(empty_message);
+    } else {
+        output.table(headers, rows);
+    }
+}
+
+fn emit_tag_list(output: &Output, value: &Value, detail: bool) {
     if output.json {
         output.print_json(value);
         return;
@@ -3125,7 +3208,7 @@ fn emit_tag_list(output: &Output, value: &Value) {
         .into_iter()
         .flatten()
         .map(|tag| {
-            vec![
+            let mut row = vec![
                 tag.get("id")
                     .and_then(Value::as_str)
                     .unwrap_or("")
@@ -3138,10 +3221,40 @@ fn emit_tag_list(output: &Output, value: &Value) {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned(),
-            ]
+            ];
+            if detail {
+                let scope = if tag.get("spaceId").and_then(Value::as_str).is_some() {
+                    "space"
+                } else {
+                    "personal"
+                };
+                row.push(scope.to_owned());
+                row.push(
+                    tag.get("spaceId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                );
+                row.push(
+                    tag.get("ownerUserId")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                );
+            }
+            row
         })
         .collect();
-    output.table(&["ID", "NAME", "COLOR"], &rows);
+    if detail {
+        emit_table_or_empty(
+            output,
+            &["ID", "NAME", "COLOR", "SCOPE", "SPACE", "OWNER"],
+            &rows,
+            "no tags",
+        );
+    } else {
+        emit_table_or_empty(output, &["ID", "NAME", "COLOR"], &rows, "no tags");
+    }
 }
 
 fn emit_created_tag(output: &Output, value: &Value) {
@@ -3156,9 +3269,36 @@ fn emit_created_tag(output: &Output, value: &Value) {
     ));
 }
 
-fn emit_node_tags(output: &Output, value: &Value) {
+fn emit_node_tags(output: &Output, value: &Value, detail: bool) {
     if output.json {
         output.print_json(value);
+        return;
+    }
+    if detail {
+        let rows: Vec<Vec<String>> = ["space", "personal"]
+            .iter()
+            .flat_map(|group| {
+                value
+                    .get(*group)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(move |tag| {
+                        vec![
+                            (*group).to_owned(),
+                            tag.get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            tag.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+            })
+            .collect();
+        emit_table_or_empty(output, &["GROUP", "NAME", "ID"], &rows, "(no tags)");
         return;
     }
     let names: Vec<&str> = ["space", "personal"]
@@ -3207,7 +3347,7 @@ async fn cmd_favorites(
                     .into_iter()
                     .flatten()
                     .map(|item| {
-                        vec![
+                        let mut row = vec![
                             item.get("kind")
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
@@ -3220,14 +3360,45 @@ async fn cmd_favorites(
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned(),
+                        ];
+                        if output.detail {
+                            row.push(
+                                item.get("favoritedAt")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                            );
+                            row.push(
+                                item.get("updatedAt")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                            );
+                        }
+                        row.push(
                             item.get("nodeId")
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned(),
-                        ]
+                        );
+                        row
                     })
                     .collect();
-                output.table(&["KIND", "NAME", "SPACE", "ID"], &rows);
+                if output.detail {
+                    emit_table_or_empty(
+                        output,
+                        &["KIND", "NAME", "SPACE", "FAVORITED", "UPDATED", "ID"],
+                        &rows,
+                        "no favorites",
+                    );
+                } else {
+                    emit_table_or_empty(
+                        output,
+                        &["KIND", "NAME", "SPACE", "ID"],
+                        &rows,
+                        "no favorites",
+                    );
+                }
             }
         }
         FavoritesAction::Add { target } => {
@@ -3291,7 +3462,7 @@ async fn cmd_comments(
                     .into_iter()
                     .flatten()
                     .map(|comment| {
-                        vec![
+                        let mut row = vec![
                             comment
                                 .get("id")
                                 .and_then(Value::as_str)
@@ -3307,15 +3478,43 @@ async fn cmd_comments(
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned(),
-                            comment
-                                .get("body")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                        ]
+                        ];
+                        if output.detail {
+                            row.push(
+                                comment
+                                    .get("editedAt")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                            );
+                            row.push(single_line(
+                                comment.get("body").and_then(Value::as_str).unwrap_or(""),
+                                240,
+                            ));
+                        } else {
+                            row.push(single_line(
+                                comment.get("body").and_then(Value::as_str).unwrap_or(""),
+                                80,
+                            ));
+                        }
+                        row
                     })
                     .collect();
-                output.table(&["ID", "AUTHOR", "CREATED", "BODY"], &rows);
+                if output.detail {
+                    emit_table_or_empty(
+                        output,
+                        &["ID", "AUTHOR", "CREATED", "EDITED", "BODY"],
+                        &rows,
+                        "no comments",
+                    );
+                } else {
+                    emit_table_or_empty(
+                        output,
+                        &["ID", "AUTHOR", "CREATED", "BODY"],
+                        &rows,
+                        "no comments",
+                    );
+                }
             }
         }
         CommentsAction::Create { target, body } => {
@@ -3363,7 +3562,7 @@ fn emit_comment(output: &Output, value: &Value) {
             .get("authorName")
             .and_then(Value::as_str)
             .unwrap_or(""),
-        value.get("body").and_then(Value::as_str).unwrap_or("")
+        single_line(value.get("body").and_then(Value::as_str).unwrap_or(""), 120)
     ));
 }
 
