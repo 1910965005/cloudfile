@@ -287,6 +287,20 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
 
     checker
         .check(
+            "node_tag_space_mismatch",
+            Severity::Error,
+            "space tags are assigned to nodes outside their owning space",
+            "SELECT nt.node_id::text || ':' || nt.tag_id::text, count(*) OVER() AS total \
+             FROM node_tag nt \
+             JOIN tag t ON t.id = nt.tag_id AND t.tenant_id = nt.tenant_id \
+             JOIN node n ON n.id = nt.node_id AND n.tenant_id = nt.tenant_id \
+             WHERE t.space_id IS NOT NULL AND t.space_id <> n.space_id \
+             ORDER BY nt.node_id, nt.tag_id LIMIT 5",
+        )
+        .await?;
+
+    checker
+        .check(
             "expired_node_grant",
             Severity::Warning,
             "expired node grants remain stored and are ignored by effective permission checks",

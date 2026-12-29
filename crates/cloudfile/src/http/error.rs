@@ -514,6 +514,22 @@ impl From<WebhookError> for ApiError {
     }
 }
 
+impl From<crate::tags::TagError> for ApiError {
+    fn from(error: crate::tags::TagError) -> Self {
+        use crate::tags::TagError;
+        match error {
+            TagError::Database(error) => {
+                tracing::error!(error = %error, "tag database operation failed");
+                Self::internal("internal server error")
+            }
+            TagError::Validation(message) => Self::bad_request(message),
+            TagError::NotFound => Self::not_found("resource not found"),
+            TagError::Forbidden => Self::forbidden("permission denied"),
+            TagError::Conflict(message) => Self::conflict(message),
+        }
+    }
+}
+
 impl From<crate::totp::TotpError> for ApiError {
     fn from(error: crate::totp::TotpError) -> Self {
         use crate::totp::TotpError;

@@ -29,6 +29,7 @@ pub mod share;
 pub mod spaces;
 pub mod state;
 pub mod sync;
+pub mod tags;
 pub mod task;
 pub mod totp;
 pub mod trash;

@@ -19,6 +19,7 @@ pub mod share;
 pub mod spaces;
 pub mod sync;
 pub mod system;
+pub mod tags;
 pub mod trash;
 pub mod upload;
 pub mod version;
@@ -140,6 +141,22 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/nodes/{node_id}/permissions/effective",
             get(authz::get_effective_permission),
+        )
+        .route(
+            "/api/v1/spaces/{space_id}/tags",
+            get(tags::list_space_tags).post(tags::create_space_tag),
+        )
+        .route(
+            "/api/v1/tags/personal",
+            get(tags::list_personal_tags).post(tags::create_personal_tag),
+        )
+        .route(
+            "/api/v1/tags/{tag_id}",
+            axum::routing::patch(tags::update_tag).delete(tags::delete_tag),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/tags",
+            get(tags::get_node_tags).put(tags::set_node_tags),
         )
         .route(
             "/api/v1/nodes/{node_id}/share-links",
