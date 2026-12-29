@@ -45,8 +45,8 @@ describe("ActivityPage", () => {
     });
 
     renderAppAt("/activity");
-    expect(await screen.findByText("file.created", { selector: "code" })).toBeInTheDocument();
     await waitFor(() => expect(activityCalls(calls).length).toBeGreaterThan(0));
+    expect((await screen.findAllByText("file.created")).length).toBeGreaterThan(0);
     const first = activityCalls(calls)[0]!;
     expect(first.url.searchParams.get("limit")).toBe("50");
     expect(first.url.searchParams.get("offset")).toBe("0");

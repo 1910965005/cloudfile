@@ -2069,7 +2069,7 @@ describe("App shell and routes", () => {
     expect(screen.getByText("Alice 的空间")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "打开" })).toHaveAttribute(
       "href",
-      "/files/space/019b0000-0000-7000-8000-000000000101/folder/019b0000-0000-7000-8000-000000000801",
+      "/files/space/019b0000-0000-7000-8000-000000000101/folder/019b0000-0000-7000-8000-000000000801?from=shares",
     );
     expect(screen.getByRole("link", { name: "共享" })).toBeInTheDocument();
   });

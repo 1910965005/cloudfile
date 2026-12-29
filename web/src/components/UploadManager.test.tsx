@@ -83,6 +83,6 @@ describe("UploadManager", () => {
       const create = calls.find((call) => call.method === "POST");
       expect(create?.body).toEqual({ name: "photos", parentId: null });
     });
-    expect(screen.getByText("正在整理文件夹…")).not.toBeInTheDocument();
+    expect(screen.queryByText("正在整理文件夹…")).not.toBeInTheDocument();
   });
 });

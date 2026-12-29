@@ -57,11 +57,11 @@ describe("share origin navigation", () => {
       expect(window.location.search).toContain("from=shares");
     });
 
-    const sharesLink = screen.getByRole("link", { name: "共享" });
-    const filesLink = screen.getByRole("link", { name: "文件" });
-    await waitFor(() => expect(sharesLink).toHaveClass("active"));
-    expect(filesLink).not.toHaveClass("active");
-    expect(screen.getByText("正在从“共享”页面浏览内容")).toBeInTheDocument();
+    expect(await screen.findByText("正在从“共享”页面浏览内容")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "共享" })).toHaveClass("active");
+      expect(screen.getByRole("link", { name: "文件" })).not.toHaveClass("active");
+    });
     expect(screen.getByRole("link", { name: "返回共享" })).toBeInTheDocument();
   });
 });

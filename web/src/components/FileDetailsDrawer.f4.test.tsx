@@ -246,7 +246,11 @@ describe("FileDetailsDrawer F4", () => {
     // Open the tags tab lazily so section content and focusable controls exist.
     fireEvent.click(within(dialog).getByRole("tab", { name: "标签" }));
     await within(dialog).findByRole("button", { name: "#beta" });
-    const focusable = within(dialog).getAllByRole("button");
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
     const last = focusable.at(-1)!;
     last.focus();
     fireEvent.keyDown(document, { key: "Tab" });
