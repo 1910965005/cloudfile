@@ -162,6 +162,12 @@ jobs:
       - name: Web build
         working-directory: web
         run: pnpm build
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Web visual regression
+        working-directory: web
+        run: pnpm test:visual
       - name: Validate low-memory development compose overlay
         run: |
           docker compose -f compose.yaml -f compose.lowmem.yaml config -q

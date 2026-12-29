@@ -587,3 +587,13 @@ web/src/
 - **契约漂移**：所有 Web API 变更先更新 Rust DTO/OpenAPI，再生成 TypeScript，运行 `contract-check` 与 Web 测试。
 - **部署 SPA fallback**：生产 Web 服务器需要将所有前端路由回退到 `index.html`；API 前缀 `/api`、`/healthz`、`/readyz` 不重写。
 - **测试与构建资源**：当前环境 2 核/磁盘有限，避免并行运行多个 Cargo/前端构建；大改动分小提交验证。
+
+
+## F4 Web 设计系统与交互优化（v0.8.0）
+
+- **设计语言**：WinUI 3 + OneDrive Web 参考的单一设计系统，彻底移除旧 Fluent/Material/Apple 多主题包与旧视觉样式。
+- **主题**：唯一一套语义 token（`web/src/theme/tokens.css`），只有 `light` / `dark` 两套颜色，保留 `system` 跟随系统；`data-mode` 驱动，`meta[name=theme-color]` 动态同步；默认跟随系统，持久化键 `cloudfile.appearance`。
+- **品牌与 PWA**：`BrandMark` 云文件 SVG 标记、`favicon.svg`、PNG PWA 图标、`manifest.webmanifest` 的 `theme_color=#0f6cbd` / `background_color=#f3f3f3`。
+- **布局与页面**：OneDrive 式侧栏/顶栏/命令栏/内容/详情抽屉；所有页面（文件、搜索、收藏、详情、共享、回收站、活动、设置、安全、WebDAV、管理后台、登录/MFA/设备、公开分享/文件请求）使用同一设计系统；移动端 360/390/768/桌面宽屏断点。
+- **交互质量**：共享 `api/http.ts` 请求层；区块级加载/错误/重试；收藏/标签/评论乐观更新与回滚；评论硬删除确认；详情抽屉 dialog 语义与焦点陷阱/恢复；分页组件统一 `20/50/100/200` 默认 `50`；搜索筛选仅写入 URL（不记分页）。
+- **测试**：独立组件/页面测试 + 共享 mock；最终发版前 Playwright 截图/视觉回归覆盖桌面 light/dark、平板 768、手机 390、搜索/收藏/详情。

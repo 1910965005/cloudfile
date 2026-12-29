@@ -953,3 +953,15 @@ F3 在 F2 单一 `node` 模型上先收敛授权内核，再交付协作增量�
 - **评论**：`node_comment` 扁平结构、纯文本校验、硬删除；作者可编辑/删除自己的评论，空间 admin/owner 或平台管理员可删除他人评论；审计保留 `comment.created/updated/deleted`。
 - **统一搜索与聚合**：`/api/v1/search` 在单 SQL CTE 中合并名称、可见标签与评论命中，按节点去重并排序（name > tag > comment，再按 updatedAt/nodeId）；标签摘要批量补查避免 N+1。文件/目录列表与详情通过 `include=tags,favorite,commentCount` 触发批量聚合；评论仅打开详情时按页加载。
 - **同步边界**：标签/收藏/评论不进入公共 `sync_change`，客户端通过独立 API/搜索/`include` 刷新；不做文件内容/OCR 全文检索，未来也不规划。
+
+
+## 33. v0.8.0 F4：Web 体验、单设计系统与 CLI 质量优化
+
+F4 不新增业务功能/API/数据库迁移，聚焦交付质量与界面统一：
+
+- **单一设计系统**：移除旧多主题包，改用 WinUI 3 + OneDrive 参考的语义 token（仅 light/dark 两套颜色 + system），`ThemeProvider` 管理模式/持久化/`theme-color`，基础样式重写并覆盖全站页面与响应式断点。
+- **前端请求与状态**：`api/http.ts` 统一 fetch/错误/204/AbortSignal；AsyncState/Pagination/FavoriteToggle 共享组件；F3 区块具备独立加载/错误/重试。
+- **乐观更新与可访问性**：收藏按节点、标签按 tag、评论按条目 pending/乐观更新与失败回滚；评论硬删除确认；详情抽屉拆分为基础详情/标签/评论区块并实现 dialog 语义、焦点陷阱/恢复、Escape、滚动锁与 ARIA 状态。
+- **分页与 URL 状态**：收藏/评论/搜索统一 20/50/100/200 默认 50；搜索仅将筛选条件同步 URL，不记录分页。
+- **CLI**：默认表格列稳定，F3 新字段仅在 `--detail` 展示；`--json` 完整原始响应；多行文本单行化、空结果提示、参数校验与 mock 测试。
+- **测试**：独立 Web 测试与共享 mock、CLI mock 测试；最终发版前引入 Playwright 截图/视觉回归作为发布门禁。
