@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | F1-A–F1-D 代码/CI 已完成；`v0.5.13` 发布验证待 tag 后回填 |
+| 状态 | 已完成（F1-A–F1-D）；`v0.5.13` 已发布并验证 |
 | 版本 | `v0.5.13`（F1 统一配置 schema） |
 | 基线 | 延续 F0 `v0.5.9`；无新增数据库迁移（仍为 `0001`–`0017`） |
 | 验收记录 | [PROGRESS.md](../PROGRESS.md)、[STATUS.md](STATUS.md) |
-| 发布验证 | 待创建 `v0.5.13` tag 后由 Release workflow 验证并回填记录 |
+| 发布验证 | `v0.5.13` Release run `52414375948` 成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）、单实例 HTTP 与 HTTPS/Caddy Compose 冒烟全部通过 |
 
 ## 1. 目标与范围
 
@@ -27,7 +27,7 @@ F1 在 F0 数据安全网之后、`v0.6.0` 统一节点模型之前统一服务�
 | F1-A 配置 schema 与严格解析 | `crates/cloudfile/src/config/schema.rs`、`ConfigSource`/类型解析/跨字段校验、`cloudfile config check/schema/docs/example`、[配置参考](configuration.md) | Rust 单测（默认值、非法 bool/int/range/URL/Redis/OIDC/TOTP、角色必填矩阵、secret 脱敏、未知变量 warning/`--strict`、schema 唯一性）；CLI 测试 `config_cli` |
 | F1-B 运行时接入与 capabilities | `AppState`/Worker/DAV/Preview 配置注入；无请求/Worker 路径直接读服务端 `CLOUDFILE_*`；capabilities 从配置派生 | Rust 全量测试；`totp_config`/`api` capabilities 配置测试；源码直接环境变量读取扫描；当前源码/overlay 冒烟 |
 | F1-C 文档/模板生成与漂移 | `docs/configuration.md` 生成、根 `.env.example`（dev）、`deploy/compose/.env.example`（prod）、生产/开发/测试矩阵、edge/compose 变量 schema 登记 | `OpenAPI contract + Web` 重新生成三份文件并 `git diff --exit-code`；Rust 测试扫描源码/Compose/edge 脚本变量声明；CLI backend `config check --role all --json`；源码栈 API 容器内 `config check --role api --json` |
-| F1-D 文档/状态/版本/验收 | 本文档、STATUS/PROJECT/部署/运维/开发/安全/Wiki/Release Notes 同步、版本统一 `0.5.13` | 全量 CI + `v0.5.13` Release workflow（tag 后回填） |
+| F1-D 文档/状态/版本/验收 | 本文档、STATUS/PROJECT/部署/运维/开发/安全/Wiki/Release Notes 同步、版本统一 `0.5.13` | 全量 CI + `v0.5.13` Release workflow（run `52414375948` 成功） |
 
 ## 3. 最终验收清单
 
@@ -40,7 +40,7 @@ F1 在 F0 数据安全网之后、`v0.6.0` 统一节点模型之前统一服务�
 - [x] 生产/开发/测试差异矩阵、解析规则、变量清单已生成并同步到文档/Wiki
 - [x] 版本号统一升为 `0.5.13`（Rust crates、Cargo.lock、Web、OpenAPI、Compose 示例）
 - [x] 全量 CI（Rust/契约/边缘/供应链/当前源码 overlay/备份恢复）通过
-- [ ] 创建 `v0.5.13` tag，Release workflow（CLI 三平台归档/镜像/GitHub Release/HTTP+HTTPS Compose 冒烟）成功并回填记录
+- [x] 创建 `v0.5.13` tag，Release workflow run `52414375948`（CLI 三平台归档/镜像/GitHub Release 4 assets/HTTP+HTTPS Compose 冒烟）成功并回填记录
 
 ## 4. 兼容性说明
 

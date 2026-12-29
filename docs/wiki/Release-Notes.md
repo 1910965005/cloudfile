@@ -10,7 +10,7 @@
 - **F1-C 文档/模板生成与漂移**：新增 `docs/configuration.md`（解析规则、生产/开发/测试差异矩阵、完整变量清单）；根 `.env.example`（dev profile）与 `deploy/compose/.env.example`（prod profile）由 schema 生成并在 CI 做 `git diff --exit-code`；Rust 测试扫描源码/Compose/edge 脚本变量登记与运行时直接环境变量读取；CI 在 backend 执行 `config check --role all --json`，源码栈 API 容器内执行 `config check --role api --json`。PR #33。
 - **F1-D 文档/状态/版本验收**：版本统一 `0.5.13`，新增 [F1 验收](../f1-acceptance.md) 与 [配置参考](../configuration.md)，同步 STATUS/部署/运维/开发/安全/规划/Wiki 文档。
 - **兼容性**：此前非法值静默回退/clamp 的部分变量现在启动失败（限流/上传下载/版本/回收站/预览/sync/DAV/session/share/TOTP window 等）；合法配置与默认值保持兼容，空字符串按未设置处理，`CLOUDFILE_DATABASE_URL` 优先于 `DATABASE_URL`；升级前可用 `cloudfile config check --role api --json` 自检。生产 `.env.example` 中 `CHANGE_ME*` 占位符必须替换。
-- **验证**：PR #31–#34；`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates` 与 `Current-source Compose + overlays`（含配置生成 diff、配置漂移测试、API 容器 `config check`、镜像扫描、overlay 冒烟、`db check` 与备份恢复演练）通过；Release workflow 发布验证在创建 `v0.5.13` tag 后回填。
+- **验证**：PR #31–#34；`Rust workspace + integration`、`OpenAPI contract + Web`、`Edge limits config + container regression`、`Supply chain gates` 与 `Current-source Compose + overlays`（含配置生成 diff、配置漂移测试、API 容器 `config check`、镜像扫描、overlay 冒烟、`db check` 与备份恢复演练）通过；创建并推送 `v0.5.13` tag，Release workflow run `52414375948` 成功完成 CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）以及单实例 HTTP 与 HTTPS/Caddy Compose 冒烟。
 - **已知不包含**：配置热加载/配置中心/Secret Manager、运行时 `CLOUDFILE_ENV` profile 强制模式、edge 容器 Rust 解析（保留 shell 严格解析）；`v0.6.0` 统一节点模型、M21–M23、SBOM/cosign、外部 DAST、ClamAV 内容扫描与端到端加密。
 
 ## 0.14 v0.5.9 发布：F0 迁移与数据安全网（2026-12-29）
