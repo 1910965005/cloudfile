@@ -510,7 +510,7 @@ async fn effective_role_conn(
     if access.kind != node.kind().as_str() {
         return Err(MetadataError::NotFound);
     }
-    access.effective_role.ok_or(MetadataError::Forbidden)
+    access.effective_role.ok_or(MetadataError::NotFound)
 }
 
 /// Evaluate the actor's unified effective access, including allow/deny grants,
