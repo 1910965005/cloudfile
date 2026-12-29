@@ -265,7 +265,7 @@ async function installMockApi(page: Page) {
     if (path === "/api/v1/system/info") {
       return json({
         name: "cloudfile",
-        version: "0.8.0",
+        version: "0.8.1",
         apiVersion: "v1",
         instanceId: "019b0000-0000-7000-8000-000000000900",
       });

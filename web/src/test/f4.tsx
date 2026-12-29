@@ -111,7 +111,7 @@ export function installF4Fetch(handler?: MockFetchHandler): MockRequest[] {
       if (path === "/api/v1/system/info") {
         return jsonResponse({
           name: "cloudfile",
-          version: "0.8.0",
+          version: "0.8.1",
           apiVersion: "v1",
           instanceId: "019b0000-0000-7000-8000-000000000900",
         });
