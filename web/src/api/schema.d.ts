@@ -1215,7 +1215,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search active file/folder metadata in spaces the caller belongs to. */
+        /**
+         * Search active file/folder metadata, tags and comments using unified node
+         *     authorization (space membership plus inherited/non-expired node grants).
+         */
         get: operations["searchFiles"];
         put?: never;
         post?: never;
@@ -2459,11 +2462,14 @@ export interface components {
             mode?: null | components["schemas"]["EmergencyModeDto"];
         };
         EntryDto: {
+            /** Format: int64 */
+            commentCount?: number | null;
             contentType?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
             createdBy?: string | null;
+            favorite?: boolean | null;
             /** Format: uuid */
             id: string;
             kind: string;
@@ -2474,6 +2480,7 @@ export interface components {
             sizeBytes?: number | null;
             /** Format: uuid */
             spaceId: string;
+            tags?: null | components["schemas"]["NodeTagsDto"];
             /** Format: date-time */
             updatedAt: string;
         };
@@ -2520,11 +2527,14 @@ export interface components {
         FileDto: {
             /** Format: uuid */
             blobId?: string | null;
+            /** Format: int64 */
+            commentCount?: number | null;
             contentType?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
             createdBy?: string | null;
+            favorite?: boolean | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -2534,6 +2544,7 @@ export interface components {
             sizeBytes: number;
             /** Format: uuid */
             spaceId: string;
+            tags?: null | components["schemas"]["NodeTagsDto"];
             /** Format: uuid */
             tenantId: string;
             /** Format: date-time */
@@ -2576,10 +2587,13 @@ export interface components {
             uploadedFiles: number;
         };
         FolderDto: {
+            /** Format: int64 */
+            commentCount?: number | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
             createdBy?: string | null;
+            favorite?: boolean | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -2587,6 +2601,7 @@ export interface components {
             parentId?: string | null;
             /** Format: uuid */
             spaceId: string;
+            tags?: null | components["schemas"]["NodeTagsDto"];
             /** Format: uuid */
             tenantId: string;
             /** Format: date-time */
@@ -2899,13 +2914,18 @@ export interface components {
             revokedCount: number;
         };
         SearchHitDto: {
+            /** Format: int64 */
+            commentCount: number;
+            commentSnippet?: string | null;
             contentType?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
             createdBy?: string | null;
             createdByName?: string | null;
+            favorite: boolean;
             kind: string;
+            matchedFields: string[];
             name: string;
             /** Format: uuid */
             nodeId: string;
@@ -2916,10 +2936,13 @@ export interface components {
             /** Format: uuid */
             spaceId: string;
             spaceName: string;
+            tags: components["schemas"]["TagDto"][];
             /** Format: date-time */
             updatedAt: string;
         };
         SearchQuery: {
+            favorite?: boolean | null;
+            hasComments?: boolean | null;
             /** @description `file` or `folder`. */
             kind?: string | null;
             /** Format: int64 */
@@ -2933,8 +2956,12 @@ export interface components {
             /** Format: uuid */
             ownerId?: string | null;
             q?: string | null;
+            /** @description `all` (default), `name`, `tag`, `comment` or `favorite`. */
+            scope?: string | null;
             /** Format: uuid */
             spaceId?: string | null;
+            /** @description Comma-separated tag UUID filter (all listed tags must match). */
+            tagIds?: string | null;
             /** Format: date-time */
             updatedAfter?: string | null;
             /** Format: date-time */
@@ -4821,7 +4848,10 @@ export interface operations {
     };
     getFile: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated: tags, favorite, commentCount */
+                include?: string;
+            };
             header?: never;
             path: {
                 /** @description File ID */
@@ -5401,7 +5431,10 @@ export interface operations {
     };
     getFolder: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated: tags, favorite, commentCount */
+                include?: string;
+            };
             header?: never;
             path: {
                 /** @description Folder ID */
@@ -5562,7 +5595,10 @@ export interface operations {
     };
     listFolderEntries: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated: tags, favorite, commentCount */
+                include?: string;
+            };
             header?: never;
             path: {
                 /** @description Folder ID */
@@ -6718,7 +6754,7 @@ export interface operations {
     searchFiles: {
         parameters: {
             query?: {
-                /** @description Name keyword (required, 1-200 chars) */
+                /** @description Keyword matched against visible names, tags and comments (required, 1-200 chars) */
                 q?: string;
                 /** @description Restrict to one space */
                 spaceId?: string;
@@ -6734,6 +6770,14 @@ export interface operations {
                 minSize?: number;
                 /** @description Maximum file size */
                 maxSize?: number;
+                /** @description all, name, tag, comment or favorite */
+                scope?: string;
+                /** @description Comma-separated tag IDs; all must match */
+                tagIds?: string;
+                /** @description Filter by caller favorite state */
+                favorite?: boolean;
+                /** @description Filter nodes with or without comments */
+                hasComments?: boolean;
                 /** @description Page size (1-200, default 50) */
                 limit?: number;
                 /** @description Offset (default 0) */
@@ -7045,6 +7089,8 @@ export interface operations {
             query?: {
                 /** @description Folder ID; omit for space root */
                 parent_id?: string;
+                /** @description Comma-separated: tags, favorite, commentCount */
+                include?: string;
             };
             header?: never;
             path: {

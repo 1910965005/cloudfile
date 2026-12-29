@@ -85,7 +85,7 @@ pub struct Tag {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct NodeTags {
     pub space: Vec<Tag>,
     pub personal: Vec<Tag>,
@@ -408,6 +408,67 @@ pub async fn get_node_tags(
     let tags = visible_node_tags_conn(&mut tx, actor_id, access.tenant_id, node_id).await?;
     tx.commit().await?;
     Ok(tags)
+}
+
+#[derive(FromRow)]
+struct NodeTagRow {
+    node_id: Uuid,
+    id: Uuid,
+    tenant_id: Uuid,
+    space_id: Option<Uuid>,
+    owner_user_id: Option<Uuid>,
+    name: String,
+    color: Option<String>,
+    created_by: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+/// Batch-load visible tags for many nodes in one query, grouped by node ID.
+pub async fn visible_tags_for_nodes_conn(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+    node_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, NodeTags>, sqlx::Error> {
+    if node_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, NodeTagRow>(
+        "SELECT nt.node_id, t.id, t.tenant_id, t.space_id, t.owner_user_id, \
+                t.name, t.color, t.created_by, t.created_at, t.updated_at \
+         FROM node_tag nt \
+         JOIN tag t ON t.id = nt.tag_id AND t.tenant_id = nt.tenant_id \
+         WHERE nt.tenant_id = $1 AND nt.node_id = ANY($2::uuid[]) \
+           AND (t.space_id IS NOT NULL OR t.owner_user_id = $3) \
+         ORDER BY nt.node_id, (t.owner_user_id IS NOT NULL), lower(t.name), t.id",
+    )
+    .bind(tenant_id)
+    .bind(node_ids)
+    .bind(actor_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut grouped: std::collections::HashMap<Uuid, NodeTags> = std::collections::HashMap::new();
+    for row in rows {
+        let tag = Tag {
+            id: row.id,
+            tenant_id: row.tenant_id,
+            space_id: row.space_id,
+            owner_user_id: row.owner_user_id,
+            name: row.name,
+            color: row.color,
+            created_by: row.created_by,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        };
+        let entry = grouped.entry(row.node_id).or_default();
+        if tag.space_id.is_some() {
+            entry.space.push(tag);
+        } else {
+            entry.personal.push(tag);
+        }
+    }
+    Ok(grouped)
 }
 
 /// Replace requested tag groups on a node. Omitting a group leaves it intact.
