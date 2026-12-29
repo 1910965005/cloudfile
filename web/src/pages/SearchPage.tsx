@@ -43,7 +43,7 @@ export function SearchPage() {
   }
 
   function openHit(hit: SearchHit) {
-    if (hit.nodeType === "folder") {
+    if (hit.kind === "folder") {
       void navigate({
         to: "/files/space/$spaceId/folder/$folderId",
         params: { spaceId: hit.spaceId, folderId: hit.nodeId },
@@ -67,14 +67,14 @@ export function SearchPage() {
 
   function hitTypeLabel(hit: SearchHit) {
     return describeEntryType({
-      kind: hit.nodeType,
+      kind: hit.kind,
       name: hit.name,
       contentType: hit.contentType,
     });
   }
 
   function HitIcon({ hit }: { hit: SearchHit }) {
-    if (hit.nodeType === "folder") return <Folder size={18} />;
+    if (hit.kind === "folder") return <Folder size={18} />;
     const type = hitTypeLabel(hit);
     if (type.startsWith("视频")) return <FileVideo size={18} />;
     if (type.startsWith("音乐")) return <FileAudio size={18} />;
@@ -162,10 +162,10 @@ export function SearchPage() {
             找到 {resultsQuery.data?.total ?? items.length} 个结果
           </div>
           {items.map((hit) => (
-            <div className="file-row search-hit-row" role="row" key={`${hit.nodeType}-${hit.nodeId}`}>
+            <div className="file-row search-hit-row" role="row" key={`${hit.kind}-${hit.nodeId}`}>
               <div className="file-name-cell">
                 <span
-                  className={`entry-icon ${hit.nodeType === "folder" ? "folder" : `search-${hit.nodeType}-icon`}`}
+                  className={`entry-icon ${hit.kind === "folder" ? "folder" : `search-${hit.kind}-icon`}`}
                   aria-hidden="true"
                 >
                   <HitIcon hit={hit} />
@@ -182,17 +182,17 @@ export function SearchPage() {
               <span className="file-meta">{hitTypeLabel(hit)}</span>
               <span className="file-meta">{hit.spaceName}</span>
               <span className="file-meta">
-                {hit.nodeType === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
+                {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
               </span>
               <span className="file-meta">{formatDate(hit.updatedAt)}</span>
               <div className="search-hit-actions">
                 <button
                   type="button"
                   className="button secondary compact"
-                  aria-label={hit.nodeType === "folder" ? `进入目录 ${hit.name}` : `查看文件详情 ${hit.name}`}
+                  aria-label={hit.kind === "folder" ? `进入目录 ${hit.name}` : `查看文件详情 ${hit.name}`}
                   onClick={() => openHit(hit)}
                 >
-                  {hit.nodeType === "folder" ? "进入" : "详情"}
+                  {hit.kind === "folder" ? "进入" : "详情"}
                 </button>
               </div>
             </div>

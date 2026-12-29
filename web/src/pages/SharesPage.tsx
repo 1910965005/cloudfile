@@ -68,7 +68,6 @@ export function SharesPage() {
     search.tab === "outgoing" || search.tab === "public" ? search.tab : "received";
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [revokeGrantTarget, setRevokeGrantTarget] = useState<{
-    nodeType: string;
     nodeId: string;
     granteeType: string;
     granteeId: string;
@@ -80,7 +79,6 @@ export function SharesPage() {
     name: string;
     tokenPrefix: string;
   } | null>(null);
-  const [grantNodeType, setGrantNodeType] = useState<"file" | "folder">("folder");
   const [grantNodeId, setGrantNodeId] = useState("");
   const [grantSelection, setGrantSelection] = useState<DirectorySelection | null>(null);
   const [grantPermission, setGrantPermission] = useState("viewer");
@@ -111,7 +109,6 @@ export function SharesPage() {
   const revokeGrantMutation = useMutation({
     mutationFn: (target: NonNullable<typeof revokeGrantTarget>) =>
       revokeNodeGrant(
-        target.nodeType,
         target.nodeId,
         target.granteeType,
         target.granteeId,
@@ -138,14 +135,12 @@ export function SharesPage() {
 
   const updateGrantMutation = useMutation({
     mutationFn: (input: {
-      nodeType: string;
       nodeId: string;
       granteeType: string;
       granteeId: string;
       permission: string;
     }) =>
       setNodeGrant(
-        input.nodeType,
         input.nodeId,
         input.granteeType,
         input.granteeId,
@@ -165,7 +160,6 @@ export function SharesPage() {
       if (!nodeId) throw new Error("请填写节点 ID");
       if (!grantSelection) throw new Error("请先查找并选择用户或团队");
       return setNodeGrant(
-        grantNodeType,
         nodeId,
         grantSelection.granteeType,
         grantSelection.granteeId,
@@ -391,16 +385,16 @@ export function SharesPage() {
                   </thead>
                   <tbody>
                     {(receivedQuery.data ?? []).map((item) => (
-                      <tr key={`${item.granteeType}-${item.granteeId}-${item.nodeType}-${item.nodeId}`}>
+                      <tr key={`${item.granteeType}-${item.granteeId}-${item.kind}-${item.nodeId}`}>
                         <td>
                           <div className="file-name-cell">
-                            <span className={`entry-icon ${item.nodeType === "folder" ? "folder" : "file"}`} aria-hidden="true">
-                              {item.nodeType === "folder" ? <Folder size={17} /> : "FILE"}
+                            <span className={`entry-icon ${item.kind === "folder" ? "folder" : "file"}`} aria-hidden="true">
+                              {item.kind === "folder" ? <Folder size={17} /> : "FILE"}
                             </span>
                             <span className="file-name">{item.name}</span>
                           </div>
                         </td>
-                        <td>{item.nodeType === "folder" ? "文件夹" : "文件"}</td>
+                        <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
                         <td>{item.spaceName}</td>
                         <td>
                           <span className="role-pill">{permissionLabel(item.permission)}</span>
@@ -408,7 +402,7 @@ export function SharesPage() {
                         <td>{item.granteeType === "team" ? "团队授权" : "用户授权"}</td>
                         <td>{formatDate(item.updatedAt)}</td>
                         <td>
-                          {item.nodeType === "folder" ? (
+                          {item.kind === "folder" ? (
                             <Link
                               className="button secondary compact"
                               to="/files/space/$spaceId/folder/$folderId"
@@ -452,16 +446,6 @@ export function SharesPage() {
             <div className="shares-add-form" aria-label="添加节点授权">
               <p className="field-label">添加节点授权</p>
               <div className="shares-add-grid">
-                <select
-                  aria-label="授权节点类型"
-                  value={grantNodeType}
-                  onChange={(event) =>
-                    setGrantNodeType(event.target.value as "file" | "folder")
-                  }
-                >
-                  <option value="folder">文件夹</option>
-                  <option value="file">文件</option>
-                </select>
                 <input
                   aria-label="授权节点 ID"
                   type="text"
@@ -527,7 +511,7 @@ export function SharesPage() {
                     {(outgoingQuery.data ?? []).map((item) => (
                       <tr key={item.grantId}>
                         <td>{item.name}</td>
-                        <td>{item.nodeType === "folder" ? "文件夹" : "文件"}</td>
+                        <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
                         <td>{item.spaceName}</td>
                         <td>
                           {item.granteeName ?? item.granteeId.slice(0, 8)} ·{" "}
@@ -540,7 +524,6 @@ export function SharesPage() {
                             disabled={updateGrantMutation.isPending}
                             onChange={(event) =>
                               updateGrantMutation.mutate({
-                                nodeType: item.nodeType,
                                 nodeId: item.nodeId,
                                 granteeType: item.granteeType,
                                 granteeId: item.granteeId,
@@ -560,7 +543,6 @@ export function SharesPage() {
                             type="button"
                             onClick={() =>
                               setRevokeGrantTarget({
-                                nodeType: item.nodeType,
                                 nodeId: item.nodeId,
                                 granteeType: item.granteeType,
                                 granteeId: item.granteeId,
@@ -764,7 +746,7 @@ export function SharesPage() {
                     return (
                       <tr key={item.id}>
                         <td>{item.name}</td>
-                        <td>{item.nodeType === "folder" ? "文件夹" : "文件"}</td>
+                        <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
                         <td>
                           <code>{item.tokenPrefix}…</code>
                         </td>

@@ -1043,7 +1043,7 @@ async fn upload_respects_inherited_folder_editor_grant(pool: PgPool) {
         &app,
         json_request(
             Method::PUT,
-            &format!("/api/v1/grants/folder/{folder_id}/user/{bob}"),
+            &format!("/api/v1/nodes/{folder_id}/grants/user/{bob}"),
             &alice_token,
             Some(json!({ "permission": "editor" })),
         ),

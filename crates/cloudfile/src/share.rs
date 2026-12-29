@@ -275,24 +275,17 @@ fn token_prefix(token: &str) -> String {
 async fn node_space_active(
     conn: &mut PgConnection,
     tenant_id: Option<Uuid>,
-    kind: &str,
     node_id: Uuid,
-) -> Result<Option<(Uuid, Uuid)>, ShareError> {
-    if !matches!(kind, "file" | "folder") {
-        return Err(ShareError::Validation(format!(
-            "node type must be file or folder, got {kind}"
-        )));
-    }
-    let row: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT tenant_id, space_id FROM node \
-         WHERE id = $1 AND kind = $2 AND deleted_at IS NULL \
+) -> Result<Option<(Uuid, Uuid, String)>, ShareError> {
+    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT tenant_id, space_id, kind FROM node \
+         WHERE id = $1 AND deleted_at IS NULL \
            AND (kind = 'file' OR staging_job_id IS NULL)",
     )
     .bind(node_id)
-    .bind(kind)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(row.filter(|(tenant, _)| tenant_id.is_none_or(|expected| expected == *tenant)))
+    Ok(row.filter(|(tenant, _, _)| tenant_id.is_none_or(|expected| expected == *tenant)))
 }
 
 /// Create a read-only share link for an active file/folder. Returns the record
@@ -300,7 +293,6 @@ async fn node_space_active(
 pub async fn create_share_link(
     pool: &PgPool,
     actor_id: Uuid,
-    kind: &str,
     node_id: Uuid,
     options: CreateShareLinkOptions,
 ) -> Result<(ShareLink, String), ShareError> {
@@ -315,7 +307,9 @@ pub async fn create_share_link(
     let max_downloads = validate_limit("maxDownloads", options.max_downloads)?;
     let max_views = validate_limit("maxViews", options.max_views)?;
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
+    let Some((tenant_id, space_id, kind)) =
+        node_space_active(&mut tx, None, node_id).await?
+    else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -393,7 +387,7 @@ pub async fn create_share_link(
             .actor(actor_id)
             .target("share_link", link.id)
             .metadata(json!({
-                "nodeType": kind,
+                "kind": kind,
                 "nodeId": node_id,
                 "tokenPrefix": prefix,
                 "expiresAt": options.expires_at,
@@ -412,11 +406,10 @@ pub async fn create_share_link(
 pub async fn list_share_links(
     pool: &PgPool,
     actor_id: Uuid,
-    kind: &str,
     node_id: Uuid,
 ) -> Result<Vec<ShareLink>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
+    let Some((tenant_id, space_id, _)) = node_space_active(&mut tx, None, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -500,7 +493,7 @@ pub async fn revoke_share_link(
             .tenant(tenant_id)
             .actor(actor_id)
             .target("share_link", link_id)
-            .metadata(json!({ "nodeType": kind, "nodeId": node_id })),
+            .metadata(json!({ "kind": kind, "nodeId": node_id })),
     )
     .await?;
     tx.commit().await?;
@@ -887,7 +880,7 @@ async fn load_public_file(
         &link,
         "share_link.downloaded",
         json!({
-            "nodeType": link.kind,
+            "kind": link.kind,
             "nodeId": resolved_file_id,
             "pinnedVersionId": link.pinned_version_id,
         }),
@@ -1160,7 +1153,7 @@ pub async fn resolve_public_download(
         &link,
         "share_link.downloaded",
         json!({
-            "nodeType": "folder",
+            "kind": "folder",
             "nodeId": target.1,
             "entryId": target.1,
             "format": archive_format.extension(),
@@ -1390,11 +1383,10 @@ pub async fn list_my_public_links(
 pub async fn list_node_grants(
     pool: &PgPool,
     actor_id: Uuid,
-    kind: &str,
     node_id: Uuid,
 ) -> Result<Vec<NodeGrantItem>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
+    let Some((tenant_id, space_id, _)) = node_space_active(&mut tx, None, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)

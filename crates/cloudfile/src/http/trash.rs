@@ -22,7 +22,7 @@ use crate::{
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashEntryDto {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -37,7 +37,7 @@ pub struct TrashEntryDto {
 impl From<TrashEntry> for TrashEntryDto {
     fn from(entry: TrashEntry) -> Self {
         Self {
-            node_type: entry.kind,
+            kind: entry.kind,
             node_id: entry.node_id,
             name: entry.name,
             space_id: entry.space_id,
@@ -77,13 +77,10 @@ pub async fn list_trash(
 /// Restore a trashed file or folder subtree.
 #[utoipa::path(
     post,
-    path = "/api/v1/trash/{node_type}/{node_id}/restore",
+    path = "/api/v1/trash/{node_id}/restore",
     tag = "trash",
     operation_id = "restoreTrashEntry",
-    params(
-        ("node_type" = String, Path, description = "Node type: file or folder"),
-        ("node_id" = Uuid, Path, description = "Trashed node ID")
-    ),
+    params(("node_id" = Uuid, Path, description = "Trashed node ID")),
     responses(
         (status = 204, description = "Restored"),
         (status = 409, description = "Parent deleted or name conflict", body = ErrorResponse),
@@ -93,33 +90,22 @@ pub async fn list_trash(
 pub async fn restore_trash_entry(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id)): Path<(String, Uuid)>,
+    Path(node_id): Path<Uuid>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    match node_type.as_str() {
-        "file" => trash::restore_file(db, context.user.id, node_id).await?,
-        "folder" => trash::restore_folder(db, context.user.id, node_id).await?,
-        other => {
-            return Err(ApiError::bad_request(format!(
-                "node type must be file or folder, got {other}"
-            )));
-        }
-    }
+    trash::restore_node(db, context.user.id, node_id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// Permanently delete a trashed file or folder subtree.
 #[utoipa::path(
     delete,
-    path = "/api/v1/trash/{node_type}/{node_id}",
+    path = "/api/v1/trash/{node_id}",
     tag = "trash",
     operation_id = "purgeTrashEntry",
-    params(
-        ("node_type" = String, Path, description = "Node type: file or folder"),
-        ("node_id" = Uuid, Path, description = "Trashed node ID")
-    ),
+    params(("node_id" = Uuid, Path, description = "Trashed node ID")),
     responses(
         (status = 204, description = "Permanently deleted"),
         (status = 404, description = "Trash entry not found", body = ErrorResponse)
@@ -128,19 +114,19 @@ pub async fn restore_trash_entry(
 pub async fn purge_trash_entry(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id)): Path<(String, Uuid)>,
+    Path(node_id): Path<Uuid>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    trash::purge_trash(db, context.user.id, &node_type, node_id).await?;
+    trash::purge_node(db, context.user.id, node_id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashEntryRef {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
 }
 
@@ -154,7 +140,7 @@ pub struct TrashBatchRequest {
 #[serde(rename_all = "camelCase")]
 pub struct TrashBatchItemDto {
     pub position: i32,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub status: String,
     pub error: Option<String>,
@@ -166,7 +152,7 @@ impl From<TrashBatchItem> for TrashBatchItemDto {
     fn from(item: TrashBatchItem) -> Self {
         Self {
             position: item.position,
-            node_type: item.kind,
+            kind: item.kind,
             node_id: item.node_id,
             status: item.status,
             error: item.error,
@@ -240,7 +226,7 @@ pub async fn purge_trash_batch(
     let entries = request
         .entries
         .into_iter()
-        .map(|entry| (entry.node_type, entry.node_id))
+        .map(|entry| (entry.kind, entry.node_id))
         .collect();
     let (batch, items) = trash_batch::create_batch(
         db,
@@ -280,7 +266,7 @@ pub async fn restore_trash_batch(
     let entries = request
         .entries
         .into_iter()
-        .map(|entry| (entry.node_type, entry.node_id))
+        .map(|entry| (entry.kind, entry.node_id))
         .collect();
     let (batch, items) = trash_batch::create_batch(
         db,

@@ -236,7 +236,7 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     let entries = json_body(response).await;
     let list = entries.as_array().expect("trash list");
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0]["nodeType"], "file");
+    assert_eq!(list[0]["kind"], "file");
     assert_eq!(list[0]["nodeId"], file.id.to_string());
     assert_eq!(list[0]["name"], "report.txt");
     assert!(list[0]["purgeAfter"].is_string());
@@ -257,7 +257,7 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
         &app,
         api_request(
             Method::POST,
-            &format!("/api/v1/trash/file/{}/restore", file.id),
+            &format!("/api/v1/trash/{}/restore", file.id),
             &alice_token,
         ),
     )
@@ -283,7 +283,7 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
         &app,
         api_request(
             Method::DELETE,
-            &format!("/api/v1/trash/file/{}", file.id),
+            &format!("/api/v1/trash/{}", file.id),
             &alice_token,
         ),
     )
@@ -381,14 +381,14 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     .await;
     let list = json_body(response).await;
     assert_eq!(list.as_array().expect("list").len(), 1);
-    assert_eq!(list[0]["nodeType"], "folder");
+    assert_eq!(list[0]["kind"], "folder");
     assert_eq!(list[0]["name"], "Docs");
 
     let response = send(
         &app,
         api_request(
             Method::POST,
-            &format!("/api/v1/trash/folder/{}/restore", folder.id),
+            &format!("/api/v1/trash/{}/restore", folder.id),
             &alice_token,
         ),
     )
@@ -415,7 +415,7 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
         &app,
         api_request(
             Method::DELETE,
-            &format!("/api/v1/trash/folder/{}", folder.id),
+            &format!("/api/v1/trash/{}", folder.id),
             &alice_token,
         ),
     )
@@ -543,7 +543,7 @@ async fn trash_rejects_cross_user_mutation_and_reports_empty(pool: PgPool) {
         &app,
         api_request(
             Method::POST,
-            &format!("/api/v1/trash/file/{}/restore", file.id),
+            &format!("/api/v1/trash/{}/restore", file.id),
             &bob_token,
         ),
     )
@@ -553,7 +553,7 @@ async fn trash_rejects_cross_user_mutation_and_reports_empty(pool: PgPool) {
         &app,
         api_request(
             Method::DELETE,
-            &format!("/api/v1/trash/file/{}", file.id),
+            &format!("/api/v1/trash/{}", file.id),
             &bob_token,
         ),
     )

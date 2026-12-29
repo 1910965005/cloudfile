@@ -24,7 +24,7 @@ type PendingBatchConfirm =
   | null;
 
 function entryKey(entry: TrashEntryDto) {
-  return `${entry.nodeType}:${entry.nodeId}`;
+  return `${entry.kind}:${entry.nodeId}`;
 }
 
 function batchStatusLabel(status: string) {
@@ -119,7 +119,7 @@ export function TrashPage() {
         return clearTrash();
       }
       const refs: TrashEntryRef[] = action.entries.map((entry) => ({
-        nodeType: entry.nodeType,
+        kind: entry.kind,
         nodeId: entry.nodeId,
       }));
       return purgeTrashBatch(refs);
@@ -145,7 +145,7 @@ export function TrashPage() {
   const restoreBatchMutation = useMutation({
     mutationFn: (entries: TrashEntryDto[]) =>
       restoreTrashBatch(
-        entries.map((entry) => ({ nodeType: entry.nodeType, nodeId: entry.nodeId })),
+        entries.map((entry) => ({ kind: entry.kind, nodeId: entry.nodeId })),
       ),
     onSuccess: async (batch) => {
       setSelected(new Set());
@@ -354,15 +354,15 @@ export function TrashPage() {
                     <td>
                       <div className="file-name-cell">
                         <span
-                          className={`entry-icon ${entry.nodeType === "folder" ? "folder" : "file"}`}
+                          className={`entry-icon ${entry.kind === "folder" ? "folder" : "file"}`}
                           aria-hidden="true"
                         >
-                          {entry.nodeType === "folder" ? <Folder size={18} /> : "FILE"}
+                          {entry.kind === "folder" ? <Folder size={18} /> : "FILE"}
                         </span>
                         <span className="file-name">{entry.name}</span>
                       </div>
                     </td>
-                    <td>{entry.nodeType === "folder" ? "文件夹" : "文件"}</td>
+                    <td>{entry.kind === "folder" ? "文件夹" : "文件"}</td>
                     <td>{entry.spaceName}</td>
                     <td>{entry.sizeBytes == null ? "—" : formatBytes(entry.sizeBytes)}</td>
                     <td>{formatDate(entry.deletedAt)}</td>

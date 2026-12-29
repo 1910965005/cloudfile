@@ -561,8 +561,8 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
             &alice_token,
             Some(json!({
                 "entries": [
-                    { "nodeType": "file", "nodeId": file1 },
-                    { "nodeType": "file", "nodeId": file2 },
+                    { "kind": "file", "nodeId": file1 },
+                    { "kind": "file", "nodeId": file2 },
                 ]
             })),
         ),
@@ -623,7 +623,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
             "/api/v1/trash/purge",
             &bob_token,
             Some(json!({
-                "entries": [{ "nodeType": "folder", "nodeId": folder.id }]
+                "entries": [{ "kind": "folder", "nodeId": folder.id }]
             })),
         ),
     )
@@ -649,7 +649,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
             "/api/v1/trash/restore",
             &alice_token,
             Some(json!({
-                "entries": [{ "nodeType": "folder", "nodeId": folder.id }]
+                "entries": [{ "kind": "folder", "nodeId": folder.id }]
             })),
         ),
     )
@@ -847,7 +847,7 @@ async fn folder_purge_detaches_upload_sessions_and_batch_purges(pool: PgPool) {
             "/api/v1/trash/purge",
             &alice_token,
             Some(json!({
-                "entries": [{ "nodeType": "folder", "nodeId": folder2.id }]
+                "entries": [{ "kind": "folder", "nodeId": folder2.id }]
             })),
         ),
     )

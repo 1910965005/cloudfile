@@ -486,7 +486,7 @@ async fn proxy_and_direct_downloads_support_range_permissions_and_audit(pool: Pg
         &app,
         json_request(
             Method::PUT,
-            &format!("/api/v1/grants/file/{file_id}/user/{bob}"),
+            &format!("/api/v1/nodes/{file_id}/grants/user/{bob}"),
             &alice_token,
             Some(json!({ "permission": "viewer" })),
         ),

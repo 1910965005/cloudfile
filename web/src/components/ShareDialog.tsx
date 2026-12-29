@@ -57,7 +57,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
 
   const linksQuery = useQuery({
     queryKey: ["share-links", nodeType, entry.id],
-    queryFn: () => fetchShareLinks(nodeType, entry.id),
+    queryFn: () => fetchShareLinks(entry.id),
     retry: false,
   });
 
@@ -70,7 +70,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
 
   const grantsQuery = useQuery({
     queryKey: ["node-grants", nodeType, entry.id],
-    queryFn: () => fetchNodeGrants(nodeType, entry.id),
+    queryFn: () => fetchNodeGrants(entry.id),
     retry: false,
   });
 
@@ -84,7 +84,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
         }
         expiresAt = parsed.toISOString();
       }
-      return createShareLink(nodeType, entry.id, {
+      return createShareLink(entry.id, {
         expiresAt,
         password: password.trim() ? password : null,
         maxDownloads: optionalPositiveInt(maxDownloads, "最大下载次数"),
@@ -129,7 +129,6 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
         throw new Error("请先查找并选择用户或团队");
       }
       return setNodeGrant(
-        nodeType,
         entry.id,
         grantSelection.granteeType,
         grantSelection.granteeId,
@@ -149,7 +148,6 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
   const updateGrantMutation = useMutation({
     mutationFn: (input: { granteeType: string; granteeId: string; permission: string }) =>
       setNodeGrant(
-        nodeType,
         entry.id,
         input.granteeType,
         input.granteeId,
@@ -165,7 +163,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
 
   const removeGrantMutation = useMutation({
     mutationFn: (input: { granteeType: string; granteeId: string }) =>
-      revokeNodeGrant(nodeType, entry.id, input.granteeType, input.granteeId),
+      revokeNodeGrant(entry.id, input.granteeType, input.granteeId),
     onSuccess: async () => {
       toast.notify("已移除共享授权", "success");
       await queryClient.invalidateQueries({ queryKey: ["node-grants", nodeType, entry.id] });

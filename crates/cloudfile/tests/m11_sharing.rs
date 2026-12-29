@@ -226,7 +226,7 @@ async fn share_password_limits_fixed_version_manifest_and_cookie(pool: PgPool) {
         &app,
         request(
             Method::POST,
-            &format!("/api/v1/nodes/file/{file_id}/share-links"),
+            &format!("/api/v1/nodes/{file_id}/share-links"),
             Some(&alice_token),
             Some(json!({
                 "password": "secret-pass",
@@ -483,7 +483,7 @@ async fn share_password_limits_fixed_version_manifest_and_cookie(pool: PgPool) {
         &app,
         request(
             Method::POST,
-            &format!("/api/v1/nodes/folder/{folder_id}/share-links"),
+            &format!("/api/v1/nodes/{folder_id}/share-links"),
             Some(&alice_token),
             Some(json!({})),
         ),
@@ -568,7 +568,7 @@ async fn share_password_limits_fixed_version_manifest_and_cookie(pool: PgPool) {
         &app,
         request(
             Method::POST,
-            &format!("/api/v1/nodes/folder/{folder_id}/share-links"),
+            &format!("/api/v1/nodes/{folder_id}/share-links"),
             Some(&alice_token),
             Some(json!({ "password": "folder-secret" })),
         ),

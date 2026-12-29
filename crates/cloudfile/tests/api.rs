@@ -233,7 +233,7 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/api/v1/folders/{folder_id}"]["patch"].is_object());
     assert!(spec["paths"]["/api/v1/files/{file_id}"]["get"].is_object());
     assert!(
-        spec["paths"]["/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}"]["put"]
+        spec["paths"]["/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}"]["put"]
             .is_object()
     );
     assert!(spec["paths"]["/api/v1/spaces/{space_id}/uploads"]["post"].is_object());
@@ -260,6 +260,10 @@ fn openapi_contract_contains_system_endpoints() {
     assert!(spec["paths"]["/api/v1/share-links/{link_id}"]["delete"].is_object());
     assert!(spec["paths"]["/api/v1/copy-jobs/{job_id}"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/trash/batches/{batch_id}"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/nodes/{node_id}/grants"]["get"].is_object());
+    assert!(spec["paths"]["/api/v1/nodes/{node_id}/share-links"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/trash/{node_id}/restore"]["post"].is_object());
+    assert!(spec["paths"]["/api/v1/trash/{node_id}"]["delete"].is_object());
     assert!(spec["paths"]["/api/v1/search"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/activity"]["get"].is_object());
     assert!(spec["paths"]["/api/v1/webhooks"]["post"].is_object());

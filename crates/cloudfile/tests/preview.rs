@@ -438,7 +438,7 @@ async fn preview_status_permissions_content_headers_and_delete_lifecycle(pool: P
         &app,
         json_request(
             Method::DELETE,
-            &format!("/api/v1/trash/file/{file_id}"),
+            &format!("/api/v1/trash/{file_id}"),
             &alice_token,
             None,
         ),

@@ -1112,7 +1112,7 @@ async fn cmd_rename(
     }
     if dry_run {
         let value = json!({
-            "dryRun": true, "action": "rename", "nodeType": node.kind.as_str(),
+            "dryRun": true, "action": "rename", "kind": node.kind.as_str(),
             "nodeId": node.id, "name": new_name,
         });
         output.emit_value(
@@ -1160,7 +1160,7 @@ async fn cmd_move(
     }
     if dry_run {
         let value = json!({
-            "dryRun": true, "action": "move", "nodeType": node.kind.as_str(),
+            "dryRun": true, "action": "move", "kind": node.kind.as_str(),
             "nodeId": node.id, "targetParentId": destination.folder_id,
         });
         output.emit_value(
@@ -1209,7 +1209,7 @@ async fn cmd_copy(
     let target_name = name.unwrap_or(&node.name);
     if dry_run {
         let value = json!({
-            "dryRun": true, "action": "copy", "nodeType": node.kind.as_str(),
+            "dryRun": true, "action": "copy", "kind": node.kind.as_str(),
             "nodeId": node.id, "targetSpaceId": destination.space_id,
             "targetParentId": destination.folder_id, "name": target_name,
             "conflictPolicy": conflict.as_str(),
@@ -2305,7 +2305,7 @@ async fn cmd_trash(
                     .flatten()
                     .map(|item| {
                         vec![
-                            item.get("nodeType")
+                            item.get("kind")
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
                                 .to_owned(),
@@ -2351,7 +2351,7 @@ async fn cmd_trash(
                 for item in value.as_array().into_iter().flatten() {
                     output.line(format!(
                         "{} {} {}",
-                        item.get("nodeType").and_then(Value::as_str).unwrap_or(""),
+                        item.get("kind").and_then(Value::as_str).unwrap_or(""),
                         item.get("nodeId").and_then(Value::as_str).unwrap_or(""),
                         item.get("name").and_then(Value::as_str).unwrap_or(""),
                     ));
@@ -2369,7 +2369,7 @@ async fn cmd_trash(
                 ));
             }
             if dry_run {
-                let value = json!({"dryRun": true, "action": "trash-purge", "nodeType": node_type.as_str(), "ids": ids});
+                let value = json!({"dryRun": true, "action": "trash-purge", "kind": node_type.as_str(), "ids": ids});
                 output.emit_value(
                     &value,
                     Some(format!(
@@ -2381,7 +2381,7 @@ async fn cmd_trash(
                 return Ok(());
             }
             let body = json!({
-                "entries": ids.iter().map(|id| json!({"nodeType": node_type.as_str(), "nodeId": id})).collect::<Vec<_>>()
+                "entries": ids.iter().map(|id| json!({"kind": node_type.as_str(), "nodeId": id})).collect::<Vec<_>>()
             });
             let batch = client.post_json("/api/v1/trash/purge", &body).await?;
             let batch = if wait {
@@ -2403,7 +2403,7 @@ async fn cmd_trash(
                 ));
             }
             if dry_run {
-                let value = json!({"dryRun": true, "action": "trash-restore", "nodeType": node_type.as_str(), "ids": ids});
+                let value = json!({"dryRun": true, "action": "trash-restore", "kind": node_type.as_str(), "ids": ids});
                 output.emit_value(
                     &value,
                     Some(format!(
@@ -2415,7 +2415,7 @@ async fn cmd_trash(
                 return Ok(());
             }
             let body = json!({
-                "entries": ids.iter().map(|id| json!({"nodeType": node_type.as_str(), "nodeId": id})).collect::<Vec<_>>()
+                "entries": ids.iter().map(|id| json!({"kind": node_type.as_str(), "nodeId": id})).collect::<Vec<_>>()
             });
             let batch = client.post_json("/api/v1/trash/restore", &body).await?;
             let batch = if wait {
@@ -2474,7 +2474,7 @@ async fn cmd_remove(
         let value = json!({
             "dryRun": true,
             "action": "remove",
-            "nodeType": node_type.as_str(),
+            "kind": node_type.as_str(),
             "targets": resolved.iter().map(|node| json!({"id": node.id, "name": node.name})).collect::<Vec<_>>(),
         });
         output.emit_value(
@@ -2529,7 +2529,7 @@ async fn cmd_restore_single(
     dry_run: bool,
 ) -> CliResult<()> {
     if dry_run {
-        let value = json!({"dryRun": true, "action": "restore", "nodeType": node_type.as_str(), "nodeId": id});
+        let value = json!({"dryRun": true, "action": "restore", "kind": node_type.as_str(), "nodeId": id});
         output.emit_value(
             &value,
             Some(format!(
@@ -2541,8 +2541,7 @@ async fn cmd_restore_single(
     }
     let value = client
         .post_empty(&format!(
-            "/api/v1/trash/{}/{id}/restore",
-            node_type.as_str()
+            "/api/v1/trash/{id}/restore"
         ))
         .await?;
     if output.json {
@@ -2588,7 +2587,7 @@ async fn cmd_share(
             };
             if dry_run {
                 let value = json!({
-                    "dryRun": true, "action": "share-create", "nodeType": node_type.as_str(),
+                    "dryRun": true, "action": "share-create", "kind": node_type.as_str(),
                     "nodeId": node.id, "expiresAt": expires, "passwordProtected": password.is_some(),
                     "maxViews": max_views, "maxDownloads": max_downloads,
                     "pinnedVersionId": pinned_version_id,
@@ -2612,11 +2611,7 @@ async fn cmd_share(
             });
             let created = client
                 .post_json(
-                    &format!(
-                        "/api/v1/nodes/{}/{}/share-links",
-                        node_type.as_str(),
-                        node.id
-                    ),
+                    &format!("/api/v1/nodes/{}/share-links", node.id),
                     &body,
                 )
                 .await?;
@@ -2647,11 +2642,7 @@ async fn cmd_share(
         ShareAction::List { node_type, target } => {
             let node = resolve_typed_node(client, config, &target, node_type).await?;
             let links = client
-                .get_json(&format!(
-                    "/api/v1/nodes/{}/{}/share-links",
-                    node_type.as_str(),
-                    node.id
-                ))
+                .get_json(&format!("/api/v1/nodes/{}/share-links", node.id))
                 .await?;
             if output.json {
                 output.print_json(&links);
@@ -2946,7 +2937,7 @@ async fn cmd_search(
             .flatten()
             .map(|item| {
                 vec![
-                    item.get("nodeType")
+                    item.get("kind")
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned(),
@@ -2989,7 +2980,7 @@ async fn cmd_search(
         {
             output.line(format!(
                 "{} {}",
-                item.get("nodeType").and_then(Value::as_str).unwrap_or(""),
+                item.get("kind").and_then(Value::as_str).unwrap_or(""),
                 item.get("name").and_then(Value::as_str).unwrap_or(""),
             ));
         }

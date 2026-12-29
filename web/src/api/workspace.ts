@@ -263,20 +263,17 @@ export async function fetchTrash(): Promise<TrashEntryDto[]> {
 }
 
 export async function restoreTrashEntry(entry: TrashEntryDto): Promise<void> {
-  const { error, response } = await api.POST(
-    "/api/v1/trash/{node_type}/{node_id}/restore",
-    {
-      params: { path: { node_type: entry.nodeType, node_id: entry.nodeId } },
-    },
-  );
+  const { error, response } = await api.POST("/api/v1/trash/{node_id}/restore", {
+    params: { path: { node_id: entry.nodeId } },
+  });
   if (!response.ok) {
     throw new Error(errorMessage(error, response.status, "恢复失败"));
   }
 }
 
 export async function purgeTrashEntry(entry: TrashEntryDto): Promise<void> {
-  const { error, response } = await api.DELETE("/api/v1/trash/{node_type}/{node_id}", {
-    params: { path: { node_type: entry.nodeType, node_id: entry.nodeId } },
+  const { error, response } = await api.DELETE("/api/v1/trash/{node_id}", {
+    params: { path: { node_id: entry.nodeId } },
   });
   if (!response.ok) {
     throw new Error(errorMessage(error, response.status, "永久删除失败"));

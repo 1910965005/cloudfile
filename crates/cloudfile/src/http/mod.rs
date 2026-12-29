@@ -129,11 +129,11 @@ pub fn router(state: AppState) -> Router {
             get(share::list_my_public_links),
         )
         .route(
-            "/api/v1/grants/{node_type}/{node_id}",
+            "/api/v1/nodes/{node_id}/grants",
             get(share::list_node_grants),
         )
         .route(
-            "/api/v1/nodes/{node_type}/{node_id}/share-links",
+            "/api/v1/nodes/{node_id}/share-links",
             get(share::list_share_links).post(share::create_share_link),
         )
         .route(
@@ -199,11 +199,11 @@ pub fn router(state: AppState) -> Router {
             get(trash::get_trash_batch),
         )
         .route(
-            "/api/v1/trash/{node_type}/{node_id}/restore",
+            "/api/v1/trash/{node_id}/restore",
             post(trash::restore_trash_entry),
         )
         .route(
-            "/api/v1/trash/{node_type}/{node_id}",
+            "/api/v1/trash/{node_id}",
             delete(trash::purge_trash_entry),
         )
         .route("/api/v1/spaces", get(spaces::list_spaces))
@@ -349,7 +349,7 @@ pub fn router(state: AppState) -> Router {
             get(preview::get_file_preview_status),
         )
         .route(
-            "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+            "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}",
             put(metadata::set_grant).delete(metadata::remove_grant),
         )
         .route("/api/v1/openapi.json", get(crate::openapi::openapi_json))
