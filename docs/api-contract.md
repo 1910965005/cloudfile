@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效接口契约规范；`v0.6.0` F2 统一 node 模型已对齐：多态节点路由与 `nodeType` 字段清理、同步游标升级为 `v2`；破坏性变更与升级步骤见第 13 节 |
+| 文档状态 | 当前有效接口契约规范；`v0.7.0` F3 已对齐：统一权限/批量授权、空间+个人标签、个人收藏、扁平评论、统一搜索与 `include` 聚合；`v0.6.0` F2 破坏性变更见第 13 节 |
 | 日期 | 2026-12-29 |
 | 架构版本 | v0.9 |
 | 规范来源 | Rust 路由/DTO + utoipa 生成的 [`openapi/openapi.json`](../openapi/openapi.json)；Web 类型由契约生成的 `web/src/api/schema.d.ts` |
@@ -28,7 +28,7 @@
 
 授权规则：
 
-- 空间角色：`viewer < editor < admin < owner`；节点授权只允许 `viewer/editor/admin`，沿文件夹子树继承并取最大值。
+- 空间角色：`viewer < editor < admin < owner`；节点授权只允许 `viewer/editor/admin`，沿文件夹子树继承取最大值；显式 `deny` 覆盖普通 allow 与空间 admin/editor/viewer（空间 owner 与平台管理员保留管理能力）；`expiresAt <= now()` 的 grant 保留但不参与判定。
 - 节点/空间写接口需要 `spaces:write`（若使用 API Token），读接口需要 `spaces:read`；缺少 scope 返回 `403 insufficient_scope`。
 - 平台管理接口路径为 `/api/v1/admin/...`，校验 `is_platform_admin` 并写审计。
 - 跨租户或无权资源统一返回 `404 not_found`（不暴露存在性）；明确权限不足可返回 `403 forbidden`。
@@ -97,7 +97,7 @@
 
 - 同步变更流：仅 opaque 游标 `v2:<generation>:<seq>`；旧 `v1` 游标返回 `410 sync_reset_required`，禁止 offset；返回 `hasMore`；过期/换代 `410 sync_reset_required`。
 - 共享列表、管理列表、搜索、活动：使用 `limit` + `offset`，其中 `limit` 必须有默认值与最大值（1–200，默认 50；搜索/活动按端点定义）；排序稳定（时间倒序 + ID/名称兜底）。
-- 搜索筛选：`q`（必填）、`spaceId`、`kind=file|folder`、`ownerId`、`updatedAfter/Before`、`minSize/maxSize`；仅搜索调用者成员或被授权空间内的元数据。
+- 搜索筛选：`q`（必填）、`spaceId`、`kind=file|folder`、`ownerId`、`updatedAfter/Before`、`minSize/maxSize`、`scope=all|name|tag|comment|favorite`、`tagIds`（全部匹配）、`favorite`、`hasComments`；统一搜索调用者可见节点（含继承 `node_grant`，排除 deny/过期/staging/回收站）的名称、可见空间/个人标签与评论正文；只检索元数据/标签/评论，不做文件内容全文检索。
 - 回收站批量：单批最多 200 条，逐项返回结果，不静默吞掉失败项。
 
 ## 5. 异步 job / batch 契约（M9）
@@ -183,6 +183,15 @@
 `GET/POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`、公开文件请求 3 个端点、
 公开分享端点（见 6.1）、
 `GET /api/v1/admin/ops/summary`、`GET /api/v1/admin/audit/export`（D2 审计导出）、`GET /api/v1/admin/spaces`、`GET/PUT /api/v1/admin/spaces/{space_id}/quota`、`GET /metrics`、`GET /api/v1/openapi.json`。
+
+### 9.6 F3 权限、标签、收藏、评论与统一搜索（v0.7.0）
+
+- 权限：`GET /api/v1/nodes/{node_id}/permissions/effective`；`POST/DELETE /api/v1/grants/bulk`（≤200 项，事务原子；`entries` 内 `nodeId/granteeType/granteeId/permission/effect/expiresAt`）；单节点 grant `PUT` 请求体追加可选 `effect`（`allow|deny`）与 `expiresAt`（RFC3339，未来时间）。
+- 标签：`GET/POST /api/v1/spaces/{space_id}/tags`、`GET/POST /api/v1/tags/personal`、`PATCH/DELETE /api/v1/tags/{tag_id}`、`GET/PUT /api/v1/nodes/{node_id}/tags`（`PUT` 体 `{spaceTagIds?, personalTagIds?}` 按组批量替换；viewer+ 读/个人标签，editor+ 建空间标签/分配空间标签，admin/owner 改删空间标签）。
+- 收藏：`GET /api/v1/favorites?limit=&offset=`、`PUT/DELETE /api/v1/nodes/{node_id}/favorite`（仅个人收藏；回收站/无权节点隐藏，restore 后恢复，purge 级联）。
+- 评论：`GET/POST /api/v1/nodes/{node_id}/comments`（`limit/offset`，创建体 `{body}` 1–4000 纯文本）、`PATCH/DELETE /api/v1/comments/{comment_id}`（仅作者可编辑；作者/空间 admin/owner/平台管理员可硬删除，审计 `comment.deleted`）。
+- 统一搜索：`GET /api/v1/search` 保留原参数/字段，响应追加 `tags[]`、`favorite`、`commentCount`、`matchedFields[]`（`name|spaceTag|personalTag|comment`）、可选 `commentSnippet`；排序名称命中优先于标签、标签优先于评论，同级 `updatedAt DESC, nodeId DESC`；评论/收藏/标签不写入公共 `sync_change`。
+- 读取聚合：`GET /api/v1/files/{file_id}`、`GET /api/v1/folders/{folder_id}`、`GET /api/v1/folders/{folder_id}/entries`、`GET /api/v1/spaces/{space_id}/entries` 支持 `include=tags,favorite,commentCount`（逗号分隔；省略时字段不序列化），后端按批聚合不逐行查询；评论正文按页加载 `/nodes/{node_id}/comments`。
 
 ## 10. 契约变更流程与兼容性
 

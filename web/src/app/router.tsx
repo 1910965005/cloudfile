@@ -19,6 +19,7 @@ import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
 import { AdminSecurityPage } from "../pages/AdminSecurityPage";
+import { FavoritesPage } from "../pages/FavoritesPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
 import { MfaPage } from "../pages/MfaPage";
@@ -223,6 +224,12 @@ const searchRoute = createRoute({
   component: SearchPage,
 });
 
+const favoritesRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "favorites",
+  component: FavoritesPage,
+});
+
 const activityRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "activity",
@@ -294,6 +301,7 @@ const routeTree = rootRoute.addChildren([
     securitySettingsRoute,
     webdavSettingsRoute,
     searchRoute,
+    favoritesRoute,
     activityRoute,
     sharesRoute,
     trashRoute,

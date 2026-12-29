@@ -1,5 +1,8 @@
 # 管理员手册
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
 
 > 当前生产基线为 `v0.6.0`。F2 统一 node 模型（单一 node 表、`0018`–`0020` 迁移、权限/回收站/引用统一、API `kind`+`nodeId` 与 sync v2）、F1 统一配置 schema、F0 数据安全网以及 M20 TOTP、M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线均已发布；`v0.6.0` 升级需停机备份后执行迁移，详见 [F2 验收](../f2-acceptance.md)；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。

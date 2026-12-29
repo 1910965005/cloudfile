@@ -1,5 +1,8 @@
 # 开发指南
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 ## 1. 环境与原则
 
 - **所有编译、测试、类型检查、镜像构建都在 GitHub Actions 执行**；本地宿主机只保留 Git、`gh`、Docker 和编辑器，不安装 Rust/Node/pnpm/PostgreSQL 客户端。

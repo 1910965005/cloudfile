@@ -226,7 +226,7 @@
 | `RUSTFS_ACCESS_KEY` | `—` | string | compose | no | RustFS access key for the production Compose stack |
 | `RUSTFS_SECRET_KEY` | `***` | secret | compose | yes | RustFS secret key for the production Compose stack |
 | `REDIS_PASSWORD` | `***` | secret | compose | yes | Redis password for the optional production Redis overlay |
-| `CLOUDFILE_VERSION` | `v0.6.0` | string | compose | no | Released image tag |
+| `CLOUDFILE_VERSION` | `v0.7.0` | string | compose | no | Released image tag |
 | `CLOUDFILE_IMAGE_REPO` | `ghcr.io/1910965005` | string | compose | no | Container image repository prefix |
 | `CLOUDFILE_HTTP_BIND` | `0.0.0.0` | string | compose | no | HTTP edge host bind address |
 | `CLOUDFILE_HTTP_PORT` | `80` | 1..=65535 | compose | no | HTTP edge published port |

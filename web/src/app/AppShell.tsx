@@ -12,6 +12,7 @@ import {
   Settings,
   Share2,
   Shield,
+  Star,
   Sun,
   Monitor,
   Trash2,
@@ -191,6 +192,14 @@ export function AppShell() {
             >
               <Search size={18} />
               <span>搜索</span>
+            </Link>
+            <Link
+              className={`side-link${pathname.startsWith("/favorites") ? " active" : ""}`}
+              to="/favorites"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Star size={18} />
+              <span>收藏</span>
             </Link>
             <Link
               className={`side-link${pathname.startsWith("/activity") ? " active" : ""}`}

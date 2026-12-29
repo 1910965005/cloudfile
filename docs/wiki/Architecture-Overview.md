@@ -1,5 +1,8 @@
 # 架构总览
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计 v0.9](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
 > 当前基线：架构 v0.9.1 + F2；`v0.6.0` 是当前生产支持版本，包含 v0.4 基线能力 + F2 统一 node 模型（单一 node 表、权限/回收站/引用统一、`/api/v1` `kind`+`nodeId`、sync v2）+ F1 统一配置 schema + F0 数据安全网 + M18/M19/M20（未创建 `v0.5.0` tag）。M21-M23 仍冻结；M17 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，F2 验收见 [F2 验收](../f2-acceptance.md)，F1 验收见 [F1 验收](../f1-acceptance.md)、[配置参考](../configuration.md)，F0 验收见 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
@@ -136,3 +139,8 @@ api
 - 策略性架构变化需更新 [架构设计](../architecture.md)、[决策记录](../decisions.md)、[设计与工程标准](../design-standards.md) 与本页/相关 Wiki 页面，并按约定创建 `arch-vX.Y` 标签。
 - 功能实现后同步更新 OpenAPI、API 契约、迁移说明、测试/CI 记录、运维/部署文档与 [发布说明](Release-Notes.md)；明确区分“已实现/规划中/待实施”，不得把规划能力描述为已上线。
 - 根目录与 `docs/` 不保留 `README.md`；项目说明维护在 [docs/PROJECT.md](../PROJECT.md)。
+
+
+## F3（v0.7.0）模块补充
+
+新增 `authz`（统一权限/deny/过期解释与可见节点 CTE）、`tags`（空间字典+个人标签+node_tag）、`favorites`、`comments` 模块，并重构 `http::search` 为名称/标签/评论统一搜索与批量聚合；`http::metadata` 支持 `include=tags,favorite,commentCount`。标签/收藏/评论与搜索索引通过 append-only 迁移 `0021`–`0025` 引入；公共同步流不承载标签/收藏/评论。不做文件内容/OCR 全文检索。

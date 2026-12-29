@@ -1,5 +1,8 @@
 # API 指南
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`）；Web 类型 `web/src/api/schema.d.ts` 由契约生成；跨模块统一约定与完整端点目录见 [API 契约与接口规范](../api-contract.md)。Base URL 开发为 `http://127.0.0.1:8080`，生产为同源 `https://<domain>`。
 
 > **v0.6.0 状态**：`v0.6.0` 已发布 F2 统一 node 模型：节点分享/授权/回收站接口改为 `/api/v1/nodes/{node_id}/share-links`、`/api/v1/nodes/{node_id}/grants[/{grantee_type}/{grantee_id}]`、`/api/v1/trash/{node_id}[/restore]`；DTO 使用 `kind` + `nodeId`（移除 `nodeType`）；同步游标升级 `v2`，旧 `v1` 返回 `410 sync_reset_required`。保留 `/api/v1/files/{file_id}`、`/api/v1/folders/{folder_id}` 等文件/目录语义端点。破坏性变更与升级步骤见 [API 契约](../api-contract.md) 第 13 节与 [F2 验收](../f2-acceptance.md)。M21/M22/M23 仍冻结。
@@ -174,3 +177,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 - 生成 Web 类型：`cd web && pnpm generate:api`
 - 当前无正式发布的多语言 SDK；可使用 OpenAPI Generator 或基于契约自建客户端。Rust CLI 首期已实现（`cloudfile cli`，见 [Rust CLI 使用指南](CLI-Guide.md)）；SDK 发布规划见 [项目详细规划](../project-planning.md)。
 - 更多细节：[API 契约与接口规范](../api-contract.md)、[共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md)。
+
+
+## F3 新端点（v0.7.0）
+
+- 权限：`GET /api/v1/nodes/{node_id}/permissions/effective`、`POST/DELETE /api/v1/grants/bulk`；单节点 grant `PUT` 体支持 `effect=allow|deny` 与 `expiresAt`。
+- 标签：`GET/POST /api/v1/spaces/{space_id}/tags`、`GET/POST /api/v1/tags/personal`、`PATCH/DELETE /api/v1/tags/{tag_id}`、`GET/PUT /api/v1/nodes/{node_id}/tags`。
+- 收藏：`GET /api/v1/favorites`、`PUT/DELETE /api/v1/nodes/{node_id}/favorite`。
+- 评论：`GET/POST /api/v1/nodes/{node_id}/comments`、`PATCH/DELETE /api/v1/comments/{comment_id}`。
+- 搜索：`GET /api/v1/search` 追加 `scope/tagIds/favorite/hasComments`，响应追加 `tags/favorite/commentCount/matchedFields/commentSnippet`。
+- 聚合：文件/目录详情与列表支持 `include=tags,favorite,commentCount`。

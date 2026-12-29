@@ -1,6 +1,18 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.6.0`（F2 统一 node 模型：单一 node 主表与引用统一、权限/回收站统一、`/api/v1` 破坏性清理、sync v2 游标；包含 F1 配置 schema、F0 数据安全网、M18/M19/M20；未创建 `v0.5.0` tag）。`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.7.0`（F3 后续功能：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论、统一搜索（名称/标签/评论/收藏）与 `include` 聚合；包含 `v0.6.0` F2 统一 node 模型、F1、F0、M18/M19/M20）。`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.17 v0.7.0 发布：F3 后续功能与统一权限增强（2026-12-29）
+
+- **版本策略**：F3 仅最终发布 `v0.7.0`，F3-A–F3-F 中间批次不单独打 tag，保留独立分支、PR 与 merge commit 供复核。`v0.7.0` 为增量版本，保持 `v0.6.0` 的单一 `node` 模型、`/api/v1` 路径与 sync v2 契约；新增 append-only 迁移 `0021`–`0025`。
+- **F3-A 权限内核与增强**：新增 `authz` 模块统一空间角色、祖先链 allow/deny、团队/用户 grant 与过期时间；显式 deny 覆盖普通 allow/空间 admin/editor/viewer（空间 owner 保留管理能力），过期 grant 保留行但忽略；单 grant 支持 `effect/expiresAt`；新增原子批量授权/撤销 `POST/DELETE /api/v1/grants/bulk`（≤200）；新增有效权限解释 `GET /api/v1/nodes/{node_id}/permissions/effective`；修复 `/api/v1/search` 纳入 `node_grant` 共享/继承节点并排除 deny/过期/staging/回收站。PR #42。
+- **F3-B 标签**：新增 `0022_tags.sql`（空间字典 + 个人标签 + `node_tag`）；空间/个人标签 CRUD、节点标签读取/批量替换 `PUT /api/v1/nodes/{node_id}/tags`；viewer+ 读/个人标签、editor+ 建空间标签/分配、admin/owner 改删；复制复制标签、移动保留、回收站/恢复/purge 语义与审计/`db check`。PR #43。
+- **F3-C 个人收藏**：新增 `0023_favorites.sql`；`GET /api/v1/favorites`、`PUT/DELETE /api/v1/nodes/{node_id}/favorite`；仅 viewer+ 活跃节点，回收站/无权隐藏，恢复可见，purge 级联。PR #44。
+- **F3-D 扁平评论**：新增 `0024_node_comments.sql`；评论列表/创建/编辑/硬删除 API；viewer+ 可评论，作者可编辑/删除，空间 admin/owner/平台管理员可删除他人评论；审计保留 `comment.created/updated/deleted`。PR #45。
+- **F3-E 统一搜索与读取聚合**：新增 `0025_search_indexes.sql`；`/api/v1/search` 保留原参数/字段并追加 `scope/tagIds/favorite/hasComments` 与 `tags/favorite/commentCount/matchedFields/commentSnippet`；单 SQL CTE 合并名称/可见标签/评论命中并按 name>tag>comment 排序；文件/目录列表与详情支持 `include=tags,favorite,commentCount` 批量聚合。不做文件内容/OCR 全文检索。PR #46。
+- **F3-F 客户端/文档/验收**：Web 增加标签/收藏/评论/搜索筛选与摘要/`include` 列表详情；CLI 新增 `tags`/`favorites`/`comments` 与 `search` 扩展；OpenAPI/TS schema 重新生成；新增 [F3 验收](../f3-acceptance.md)，同步 API/架构/迁移/不变量/部署/运维/Wiki 文档；版本统一 `0.7.0`；`scripts/released-migrations.sha256` 追加 `0021`–`0025`。
+- **发布验证（待回填）**：v0.7.0 tag/Release workflow 完成后回填 CI 与 Release run ID、CLI 三平台归档/`SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release assets 与 HTTP/HTTPS Compose 冒烟结果。
+- **已知不包含**：文件内容/OCR 全文检索；标签/收藏/评论进入公共 `sync_change`；匿名/公开评论、提及/通知、评论回复树；共享收藏集合；评论软删除；M21-M23 组织/RBAC/Passkey。
 
 ## 0.16 v0.6.0 发布：F2 统一 node 模型（2026-12-29）
 

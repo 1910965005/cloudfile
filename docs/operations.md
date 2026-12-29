@@ -163,3 +163,11 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。
+
+
+## 5.7 F3 运维要点（v0.7.0）
+
+- 新增 `db check` 检查：`node_tag_space_mismatch`、`orphan_node_comment`（错误级）与 `expired_node_grant`（警告级）；过期 grant 保留行但不参与权限判定，可观察后清理。
+- 标签/收藏/评论/搜索索引为新迁移 `0021`–`0025`；升级后运行 `cloudfile db check` 与冒烟。回收站恢复会恢复标签/收藏/评论可见性，purge 会级联删除赋值/收藏/评论；文件请求、分享与同步逻辑不变。
+- 审计可检索 `tag.created/updated/deleted`、`node.tags_updated`、`favorite.added/removed`、`comment.created/updated/deleted`；评论硬删除后正文不保留，仅审计元数据保留 `comment.deleted`。
+- 评论/收藏/标签不写入 `sync_change`，故障排查/一致性核对应通过领域 API 与 `db check`。

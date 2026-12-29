@@ -344,9 +344,32 @@ pub enum Command {
         #[arg(long)]
         max_size: Option<i64>,
         #[arg(long)]
+        scope: Option<String>,
+        #[arg(long)]
+        tag_ids: Option<String>,
+        #[arg(long)]
+        favorite: Option<bool>,
+        #[arg(long)]
+        has_comments: Option<bool>,
+        #[arg(long)]
         limit: Option<i64>,
         #[arg(long)]
         offset: Option<i64>,
+    },
+    /// Tags: space dictionary, personal tags and node tag assignments.
+    Tags {
+        #[command(subcommand)]
+        action: TagsAction,
+    },
+    /// Personal favorites (list/add/remove).
+    Favorites {
+        #[command(subcommand)]
+        action: FavoritesAction,
+    },
+    /// Flat node comments (list/create/edit/delete).
+    Comments {
+        #[command(subcommand)]
+        action: CommentsAction,
     },
     /// Show audit activity timeline.
     Activity {
@@ -379,6 +402,80 @@ pub enum Command {
         #[command(subcommand)]
         action: SyncAction,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TagsAction {
+    /// List the space tag dictionary.
+    ListSpace { space: String },
+    /// Create a space tag.
+    CreateSpace {
+        space: String,
+        name: String,
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// List current user's personal tags.
+    ListPersonal,
+    /// Create a personal tag.
+    CreatePersonal {
+        name: String,
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// Update a tag definition.
+    Update {
+        tag_id: Uuid,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// Delete a tag definition.
+    Delete { tag_id: Uuid },
+    /// Show tags assigned to a node.
+    GetNode { target: String },
+    /// Replace node tag assignments for one or both groups.
+    SetNode {
+        target: String,
+        #[arg(long, value_delimiter = ',')]
+        space_tags: Option<Vec<Uuid>>,
+        #[arg(long, value_delimiter = ',')]
+        personal_tags: Option<Vec<Uuid>>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FavoritesAction {
+    /// List favorites.
+    List {
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        offset: Option<i64>,
+    },
+    /// Add a file/folder to favorites.
+    Add { target: String },
+    /// Remove a file/folder from favorites.
+    Remove { target: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CommentsAction {
+    /// List comments on a node.
+    List {
+        target: String,
+        #[arg(long)]
+        limit: Option<i64>,
+        #[arg(long)]
+        offset: Option<i64>,
+    },
+    /// Create a comment.
+    Create { target: String, body: String },
+    /// Edit your comment.
+    Edit { comment_id: Uuid, body: String },
+    /// Hard-delete a comment.
+    Delete { comment_id: Uuid },
 }
 
 #[derive(Debug, Subcommand)]

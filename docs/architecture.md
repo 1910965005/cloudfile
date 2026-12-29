@@ -941,3 +941,15 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **权限与回收站**：节点有效权限以节点自身与 `parent_id` 祖先链上的 `node_grant` 最大值叠加空间成员基础角色；回收站以 `trash_batch` 对 node 子树统一软删除/恢复/永久删除，永久删除统一处理配额/版本/blob/预览/授权/分享/DAV 锁/上传会话与 file_request 撤销。
 - **API/协议**：HTTP 仍为 `/api/v1`（不新增 `/api/v2` 双路由）；移除多态路径中的 `node_type`（`/nodes/{node_id}/share-links`、`/nodes/{node_id}/grants`、`/trash/{node_id}`），DTO 统一 `kind` + `nodeId`；保留 `/files/{file_id}`、`/folders/{folder_id}` 等目录/文件专属语义端点。同步游标升级 `v2:<generation>:<seq>`，旧 `v1` 返回 `410 sync_reset_required`；快照/变更条目使用 `kind` + `nodeId`。
 - **升级与边界**：`v0.6.0` 需停机/协调升级，必须先备份数据库、对象存储与 TOTP 密钥；迁移预检在同目录跨类型同名、关键孤儿/跨租户/kind 不匹配时中止且不产生半成品；回滚为恢复备份 + `v0.5.13` 镜像。组织/多组织、OIDC RBAC、Passkey 仍冻结。验收与升级步骤见 [F2 验收](f2-acceptance.md)、[API 契约](api-contract.md) 第 13 节与 [数据库迁移规范](database-migrations.md)。
+
+
+## 32. v0.7.0 F3：统一权限增强、标签、收藏、评论与统一搜索
+
+F3 在 F2 单一 `node` 模型上先收敛授权内核，再交付协作增量：
+
+- **统一权限内核**：`authz` 模块集中计算空间基线角色、节点祖先链 allow/deny grant、团队/用户 grant 与 `expires_at`；显式 deny 覆盖普通授权（空间 owner/平台管理员保留管理能力）；搜索/列表复用 `ACCESSIBLE_NODES_CTE`，批量授权 `POST/DELETE /api/v1/grants/bulk` 在单事务内原子执行（≤200 项）。
+- **标签**：`tag` 区分空间字典（`space_id`）与个人标签（`owner_user_id`），`node_tag` 关联节点。空间 viewer+ 可读/打个人标签，editor+ 创建空间标签并分配，admin/owner 管理定义。复制节点时目标空间按名称复用/创建空间标签并复制操作者个人标签；移动保留；回收站隐藏/恢复保留/purge 级联。
+- **收藏**：`favorite(user_id, node_id)` 仅个人收藏，列表与搜索按统一权限及活跃节点过滤；回收站隐藏、恢复恢复、purge 级联。
+- **评论**：`node_comment` 扁平结构、纯文本校验、硬删除；作者可编辑/删除自己的评论，空间 admin/owner 或平台管理员可删除他人评论；审计保留 `comment.created/updated/deleted`。
+- **统一搜索与聚合**：`/api/v1/search` 在单 SQL CTE 中合并名称、可见标签与评论命中，按节点去重并排序（name > tag > comment，再按 updatedAt/nodeId）；标签摘要批量补查避免 N+1。文件/目录列表与详情通过 `include=tags,favorite,commentCount` 触发批量聚合；评论仅打开详情时按页加载。
+- **同步边界**：标签/收藏/评论不进入公共 `sync_change`，客户端通过独立 API/搜索/`include` 刷新；不做文件内容/OCR 全文检索，未来也不规划。

@@ -28,6 +28,14 @@ async function parseJson(response: Response): Promise<unknown> {
   }
 }
 
+export interface SearchHitTag {
+  id: string;
+  name: string;
+  color: string | null;
+  spaceId: string | null;
+  ownerUserId: string | null;
+}
+
 export interface SearchHit {
   kind: "file" | "folder";
   nodeId: string;
@@ -41,6 +49,11 @@ export interface SearchHit {
   createdByName: string | null;
   createdAt: string;
   updatedAt: string;
+  tags?: SearchHitTag[];
+  favorite?: boolean;
+  commentCount?: number;
+  matchedFields?: string[];
+  commentSnippet?: string | null;
 }
 
 export interface SearchResponse {
@@ -59,6 +72,10 @@ export async function searchFiles(input: {
   updatedBefore?: string | null;
   minSize?: number | null;
   maxSize?: number | null;
+  scope?: "all" | "name" | "tag" | "comment" | "favorite" | null;
+  tagIds?: string[] | null;
+  favorite?: boolean | null;
+  hasComments?: boolean | null;
   limit?: number;
   offset?: number;
 }): Promise<SearchResponse> {
@@ -71,6 +88,10 @@ export async function searchFiles(input: {
   if (input.updatedBefore) params.set("updatedBefore", input.updatedBefore);
   if (input.minSize != null) params.set("minSize", String(input.minSize));
   if (input.maxSize != null) params.set("maxSize", String(input.maxSize));
+  if (input.scope) params.set("scope", input.scope);
+  if (input.tagIds && input.tagIds.length > 0) params.set("tagIds", input.tagIds.join(","));
+  if (input.favorite != null) params.set("favorite", String(input.favorite));
+  if (input.hasComments != null) params.set("hasComments", String(input.hasComments));
   params.set("limit", String(input.limit ?? 50));
   params.set("offset", String(input.offset ?? 0));
   const response = await fetch(apiUrl(`/api/v1/search?${params.toString()}`));
