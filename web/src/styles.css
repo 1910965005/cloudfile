@@ -3009,6 +3009,61 @@ label > span {
   height: 26px;
 }
 
+/* F4-C search/favorites/list pages */
+.activity-list,
+.upload-list,
+.version-list,
+.share-link-list,
+.session-list,
+.file-request-list,
+.public-share-list,
+.comment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-page-input.compact-check,
+.compact-check {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: auto;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+}
+
+.favorites-row {
+  grid-template-columns: minmax(200px, 1fr) 80px 140px 90px 140px auto;
+}
+
+@media (max-width: 900px) {
+  .favorites-row {
+    grid-template-columns: minmax(160px, 1fr) 80px 140px auto;
+  }
+  .favorites-row > .file-meta:nth-child(4),
+  .favorites-row > .file-meta:nth-child(5) {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .favorites-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .favorites-row.file-row-head {
+    display: none;
+  }
+  .favorites-row > .file-meta {
+    display: none;
+  }
+  .favorites-row > .row-actions {
+    grid-column: 2;
+    border: 0;
+    padding: 0;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -3019,4 +3074,5 @@ label > span {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
 }

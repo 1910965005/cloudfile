@@ -114,9 +114,17 @@ export function ActivityPage() {
           正在加载活动记录…
         </div>
       ) : activityQuery.isError ? (
-        <div className="empty-state">
+        <div className="empty-state" role="alert">
           <h2>无法加载活动记录</h2>
           <p className="form-error">{activityQuery.error.message}</p>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => void activityQuery.refetch()}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            重试
+          </button>
         </div>
       ) : events.length === 0 ? (
         <div className="empty-state">
