@@ -1,6 +1,17 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.8.1`（Web 体验修复：全局字号/密度、详情抽屉二级 Tab、版本徽章修复、搜索/收藏视图切换与缩略图、活动分段加载、上传队列错误布局与目录上传、共享来源导航高亮、设置二级页；基于 `v0.8.0` F4 全站 Web/CLI 优化、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.9.0`（第二阶段增强：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 名称/有效期编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；基于 `v0.8.1`、`v0.8.0` F4、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.20 v0.9.0 发布：公开链接、API Token、个人资料/状态与配额增强（2026-12-29）
+
+- **版本策略**：第二阶段统一发布 `v0.9.0`；新增迁移 `0026_share_link_token.sql`、`0027_user_profile.sql`，旧 `0001`–`0025` 保持不变；无破坏性 API 变更，不新增加密密钥配置。
+- **公开链接管理（第 9 项）**：新链接 token 使用随机 UUIDv4 并直接保存在 `share_link.token`，所有者可再次查看/复制原链接；旧 hash-only 链接提示无法恢复并提供重新生成（`POST /api/v1/share-links/{link_id}/rotate-token`）；`PUT /api/v1/share-links/{link_id}` 原地编辑状态（撤销/恢复）、密码保护（设置/修改/移除）、访问/下载次数上限、固定版本和过期时间；`GET /api/v1/shares/public-links?includeRevoked=true` 展示已撤销链接；密码/状态/token 变更使访问会话立即失效。
+- **API Token 管理（第 10 项）**：`PATCH /api/v1/auth/api-tokens/{token_id}` 行内编辑名称和过期时间；`DELETE /api/v1/auth/api-tokens/{token_id}/purge` 永久删除已撤销或过期 Token（活跃 Token 返回 409，需先撤销）；Web 列表将已撤销 Token 默认折叠，可展开后删除。
+- **个人资料/头像/状态（第 12 项）**：`app_user` 增加头像对象元数据与状态字段；`PUT /api/v1/auth/me/profile` 编辑显示名称、状态 emoji/文字（邮箱只读）；`PUT/DELETE /api/v1/auth/me/avatar` 上传裁剪后的 PNG/JPEG/WebP 头像（≤1 MiB，S3 存储并清理旧对象）或移除头像；`GET /api/v1/users/{user_id}/avatar` 同租户读取；前端新增 Canvas 裁剪对话框（512×512 JPEG、圆形预览）、状态模板与自定义状态、内置颜色头像回退；头像/状态在侧边栏、账户页、评论作者、空间成员列表与用户选择器统一展示。
+- **个人配额统计（第 13 项）**：`GET /api/v1/auth/me/storage` 返回个人空间配额/已用/预留/剩余/文件数/文件夹数（仅统计个人空间，排除回收站与 staging）；设置概览新增“个人空间用量”卡片与进度条/重试。
+- **测试与验证**：新增迁移升级与公开链接/Token/资料/头像 HTTP 集成测试；Web 16 个测试文件/87 项 Vitest 通过；Playwright 视觉回归扩展至 13 张 Linux 基线（新增公开链接管理、API Token 管理、账户资料/状态）；PR #58（merge `4e60d38`）全量 CI run `52549273551` 通过。
+- **发布验证**：`v0.9.0` tag 指向 `4e60d38`，Release workflow run `52550845328`（attempt 1）成功完成 CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 4 assets 以及单实例 HTTP 与 HTTPS/Caddy Compose 冒烟。
+- **已知不包含**：公开链接加密存储/独立加密密钥（按确认直接保存 UUIDv4 原 token，数据库备份读取者可看到有效链接，依赖过期/撤销/次数控制风险）；旧 hash-only 链接无法恢复原 token；状态有效期/自动在线状态未实现；文件内容/OCR 全文检索；标签/收藏/评论进入公共 `sync_change`；M21-M23 组织/RBAC/Passkey 继续冻结。
 
 ## 0.19 v0.8.1 发布：Web 体验修复（2026-12-29）
 
