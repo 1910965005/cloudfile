@@ -36,6 +36,7 @@ docker compose ... exec -T api cloudfile db check --json
 
 | Code | 含义 | 修复建议 |
 | --- | --- | --- |
+| `node_legacy_sync_drift` | F2 过渡期 `node` 与旧 `file`/`folder` 同步行不一致或缺失 | 检查同步触发器/修复后重新同步；F2-E 0020 契约迁移移除旧表后移除本检查 |
 | `orphan_active_share_link_node` | 活跃分享链接指向不存在的文件/文件夹 | 撤销/清理链接，排查节点删除流程 |
 | `orphan_node_grant_node` | 节点授权指向不存在的节点 | 清理授权，排查节点清理事务 |
 | `orphan_node_grant_grantee` | 节点授权指向不存在或跨租户的用户/团队 | 清理授权，检查租户约束 |

@@ -1,12 +1,66 @@
 # PROGRESS
 
-> 当前大阶段：F1 统一配置 schema
+> 当前大阶段：F2 统一 node 模型
 > 基线版本：v0.5.13（已发布）
-> F1 版本规划：v0.5.10–v0.5.14（按批次使用；最终统一发布 v0.5.13；未使用版本保留）
-> 大阶段出口：批次 F1-A–F1-D 全部通过并完成 F1 验收；v0.6.0 留给统一节点模型
+> 版本规划：仅最终发布 `v0.6.0`；F2-A–F2-E 中间批次不单独打 tag
+> 大阶段出口：统一 node schema、权限/回收站/引用/API/Web/CLI 与升级测试全部通过并完成 `v0.6.0` 验收
 > 最后更新：2026-12-29
 
-## F1 版本与 PR 规划
+## F2 版本与 PR 规划
+
+| 批次 | PR 内容 | 版本 |
+| --- | --- | --- |
+| F2-A | 单一 node 表扩展/回填、临时双向触发器、迁移预检与升级测试 | 不单独发布 |
+| F2-B | 领域核心/权限/回收站统一切到 node | 不单独发布 |
+| F2-C | share/grant/sync/DAV/版本/上传/文件请求/复制统一 node 引用与 0019 迁移 | 不单独发布 |
+| F2-D | `/api/v1` 多态路由/字段破坏性清理、sync 协议、Web/CLI/OpenAPI/文档同步 | 不单独发布 |
+| F2-E | 0020 移除旧表/触发器、最终升级/恢复演练、文档、版本 v0.6.0 验收与 Release | v0.6.0 |
+
+## 批次 F2-A：node schema 扩展、回填与迁移安全网
+
+- [ ] A1 新增 `0018_unified_node_model.sql`：单一 `node` 主表、kind/字段约束、父节点 folder 约束、统一名称唯一索引、搜索/回收站/空间索引
+- [ ] A2 回填 file/folder 到 node（保留 UUID/parent/名称/时间/删除/回收站/staging/版本/blob 字段）
+- [ ] A3 迁移前预检：跨类型同名冲突、非法父子/租户/空间关系、关键多态孤儿引用；失败时明确报错且不产生半成品
+- [ ] A4 添加临时 file/folder ↔ node 双向同步触发器（带递归保护，仅供中间 PR 保持 CI/旧代码可用）
+- [ ] A5 扩展 v0.5.13 升级种子与测试：升级到最新 node 模型、数据/引用完整性、新旧 schema 一致、幂等、并发迁移、冲突失败用例
+- [ ] A6 `db check` 增加 node 与旧表临时同步一致性检查并更新文档
+
+## 批次 F2-B：领域核心、权限与回收站统一
+
+- [ ] B1 `metadata` 全面切到 `Node`/`NodeKind`：创建、读取、重命名、移动、列表、路径解析、统一名称冲突
+- [ ] B2 `quota`/`version`/`upload`/`copy`/`copy_job`/`file_request`/`search` 统一使用 node
+- [ ] B3 权限：`node_grant.node_id` + node 祖先链递归查询；移除 folder/file 双分支授权逻辑并保留团队/用户/空间角色语义
+- [ ] B4 回收站：统一 node 递归 subtree trash/restore/purge；配额/blob/版本/预览/grants/DAV/upload session 清理语义一致
+- [ ] B5 `file_request` 删除节点时改为撤销：保留请求/上传历史，置 `revoked_at`，解除节点引用，公开接口 404
+- [ ] B6 事件行为：`trash_file`/`trash_folder` 等统一为节点操作；`db check` 更新 node 不变量并覆盖异常注入测试
+
+## 批次 F2-C：统一引用迁移与模块切换
+
+- [ ] C1 新增 `0019_unify_node_references.sql`：`node_grant`、`share_link`、`file_version`、`upload_session`、`upload_version_target`、`file_request`、`dav_lock`、`sync_change`、`trash_batch_item`、`copy_job` 引用统一到 node
+- [ ] C2 迁移前校验跨租户/不存在/kind 不匹配引用；历史 tombstone 与已 purge 节点保留无硬外键的事件记录
+- [ ] C3 share/grant 查询 join node 并派生 kind；分享固定版本仅允许 file；node 删除级联/清理规则明确
+- [ ] C4 sync：snapshot/change 使用 node 单表；保留 tombstone kind；为破坏性协议升级准备 `v2` 游标与新字段
+- [ ] C5 DAV：`dav_lock.node_id` 统一引用 node（未知路径锁保留 `node_path`）；移动/重命名/删除/过期清理语义回归
+- [ ] C6 更新版本、上传、文件请求、复制、配额、搜索与相关 API/集成测试
+
+## 批次 F2-D：API 破坏性清理、协议与客户端同步
+
+- [ ] D1 直接修改 `/api/v1`（不新增 `/api/v2`）：移除 route 中的 `node_type`；`/nodes/{node_id}/share-links`、`/nodes/{node_id}/grants`、`/trash/{node_id}` 等统一为 node id
+- [ ] D2 DTO 统一 `nodeId` + `kind`，移除 `nodeType` 重复字段；保留 `/files/{id}`、`/folders/{id}` 等文件/目录专属操作端点
+- [ ] D3 sync 协议破坏性升级：`nodeId` + `kind` 字段、页面 token 和游标升级 `v2:<generation>:<seq>`；旧游标返回 `410 reset_required`
+- [ ] D4 更新 OpenAPI/TS schema/Web 调用与测试、CLI 命令与同步客户端、API 契约与 sync 协议文档
+- [ ] D5 文档明确列出 v0.6.0 全部破坏性变更、SQL 迁移前置检查和备份/停机恢复步骤
+
+## 批次 F2-E：契约清理、最终验收与 v0.6.0 发布
+
+- [ ] E1 新增 `0020_drop_legacy_node_tables.sql`：移除 `file`/`folder` 表、旧多态列、临时同步触发器，保留必要历史/审计/墓碑语义
+- [ ] E2 最终升级测试：v0.5.13 种子 → 最新 schema，覆盖 node/权限/回收站/分享/版本/上传/文件请求/DAV/sync/copy 数据保留与 schema parity
+- [ ] E3 完整业务回归：权限继承、回收站子树、分享固定版本、node 移动/复制、WebDAV、sync 全量/增量/恢复、搜索、file_request 撤销
+- [ ] E4 F0 备份恢复演练、db check、配置校验与当前源码/overlay Compose 冒烟通过
+- [ ] E5 更新 STATUS/PROJECT/架构/API/迁移/不变量/部署/运维/Wiki/Release Notes，新增 `docs/f2-acceptance.md`
+- [ ] E6 版本统一 `0.6.0`，更新 OpenAPI/Web/crates/配置示例；创建 `v0.6.0` tag 并完成 Release workflow 验证
+
+## F1 历史版本与 PR 规划（已完成）
 
 | 批次 | PR 内容 | 预留版本 |
 | --- | --- | --- |

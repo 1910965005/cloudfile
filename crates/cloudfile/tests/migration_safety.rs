@@ -94,6 +94,7 @@ async fn seed_is_preserved(pool: &PgPool) {
         ("blob", 3),
         ("folder", 2),
         ("file", 2),
+        ("node", 4),
         ("file_version", 2),
         ("upload_session", 1),
         ("quota_ledger", 1),
@@ -132,6 +133,46 @@ async fn seed_is_preserved(pool: &PgPool) {
     .await
     .expect("seeded file");
     assert_eq!(name, "report.txt");
+
+    let node_rows: Vec<(String, String, Option<uuid::Uuid>, Option<String>)> =
+        sqlx::query_as("SELECT id::text, kind, parent_id, name FROM node ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .expect("seeded nodes");
+    assert_eq!(node_rows.len(), 4);
+    let file_node = node_rows
+        .iter()
+        .find(|row| row.0 == "019b0000-0000-7000-8000-000000000061")
+        .expect("seeded file node");
+    assert_eq!(file_node.1, "file");
+    assert_eq!(
+        file_node.2.map(|value| value.to_string()).as_deref(),
+        Some("019b0000-0000-7000-8000-000000000041")
+    );
+    assert_eq!(file_node.3.as_deref(), Some("report.txt"));
+    let folder_node = node_rows
+        .iter()
+        .find(|row| row.0 == "019b0000-0000-7000-8000-000000000041")
+        .expect("seeded folder node");
+    assert_eq!(folder_node.1, "folder");
+    assert_eq!(folder_node.3.as_deref(), Some("Docs"));
+    let file_size: Option<i64> = sqlx::query_scalar(
+        "SELECT size_bytes FROM node WHERE id = '019b0000-0000-7000-8000-000000000061'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("seeded node size");
+    assert_eq!(file_size, Some(12));
+    let trashed_batch: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT trash_batch FROM node WHERE id = '019b0000-0000-7000-8000-000000000062'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("seeded trashed node batch");
+    assert_eq!(
+        trashed_batch.map(|value| value.to_string()).as_deref(),
+        Some("019b0000-0000-7000-8000-000000000094")
+    );
 
     let pinned: Option<uuid::Uuid> = sqlx::query_scalar(
         "SELECT pinned_version_id FROM share_link \

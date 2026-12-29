@@ -111,6 +111,59 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
 
     checker
         .check(
+            "node_legacy_sync_drift",
+            Severity::Error,
+            "unified node rows differ from or are missing legacy file/folder sync rows",
+            "SELECT id::text, count(*) OVER() AS total FROM ( \
+               SELECT f.id FROM file f \
+               LEFT JOIN node n ON n.id = f.id AND n.kind = 'file' \
+               WHERE n.id IS NULL \
+                  OR n.tenant_id IS DISTINCT FROM f.tenant_id \
+                  OR n.space_id IS DISTINCT FROM f.space_id \
+                  OR n.parent_id IS DISTINCT FROM f.parent_id \
+                  OR n.name IS DISTINCT FROM f.name \
+                  OR n.size_bytes IS DISTINCT FROM f.size_bytes \
+                  OR n.content_type IS DISTINCT FROM f.content_type \
+                  OR n.blob_id IS DISTINCT FROM f.blob_id \
+                  OR n.current_version_id IS DISTINCT FROM f.current_version_id \
+                  OR n.current_version_no IS DISTINCT FROM f.current_version_no \
+                  OR n.staging_job_id IS NOT NULL \
+                  OR n.created_by IS DISTINCT FROM f.created_by \
+                  OR n.created_at IS DISTINCT FROM f.created_at \
+                  OR n.updated_at IS DISTINCT FROM f.updated_at \
+                  OR n.deleted_at IS DISTINCT FROM f.deleted_at \
+                  OR n.deleted_by IS DISTINCT FROM f.deleted_by \
+                  OR n.trash_batch IS DISTINCT FROM f.trash_batch \
+               UNION ALL \
+               SELECT fo.id FROM folder fo \
+               LEFT JOIN node n ON n.id = fo.id AND n.kind = 'folder' \
+               WHERE n.id IS NULL \
+                  OR n.tenant_id IS DISTINCT FROM fo.tenant_id \
+                  OR n.space_id IS DISTINCT FROM fo.space_id \
+                  OR n.parent_id IS DISTINCT FROM fo.parent_id \
+                  OR n.name IS DISTINCT FROM fo.name \
+                  OR n.size_bytes IS NOT NULL \
+                  OR n.content_type IS NOT NULL \
+                  OR n.blob_id IS NOT NULL \
+                  OR n.current_version_id IS NOT NULL \
+                  OR n.current_version_no IS NOT NULL \
+                  OR n.staging_job_id IS DISTINCT FROM fo.staging_job_id \
+                  OR n.created_by IS DISTINCT FROM fo.created_by \
+                  OR n.created_at IS DISTINCT FROM fo.created_at \
+                  OR n.updated_at IS DISTINCT FROM fo.updated_at \
+                  OR n.deleted_at IS DISTINCT FROM fo.deleted_at \
+                  OR n.deleted_by IS DISTINCT FROM fo.deleted_by \
+                  OR n.trash_batch IS DISTINCT FROM fo.trash_batch \
+               UNION ALL \
+               SELECT n.id FROM node n \
+               WHERE (n.kind = 'file' AND NOT EXISTS (SELECT 1 FROM file f WHERE f.id = n.id)) \
+                  OR (n.kind = 'folder' AND NOT EXISTS (SELECT 1 FROM folder fo WHERE fo.id = n.id)) \
+             ) drift ORDER BY id LIMIT 5",
+        )
+        .await?;
+
+    checker
+        .check(
             "orphan_active_share_link_node",
             Severity::Error,
             "active public share links reference a missing file or folder",
