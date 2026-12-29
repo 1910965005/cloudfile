@@ -48,6 +48,7 @@ function searchCalls(calls: MockRequest[]) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.localStorage.clear();
   window.history.replaceState({}, "", "/");
 });
 
@@ -151,5 +152,34 @@ describe("SearchPage F4", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(await screen.findByText("report.txt")).toBeInTheDocument();
     expect(searchCalls(calls).length).toBeGreaterThan(before);
+  });
+
+  it("switches search results between list and grid views without writing view to the URL", async () => {
+    installF4Fetch(({ url, method }) => {
+      if (method === "GET" && url.pathname === `/api/v1/spaces/${mockSpace.id}/tags`) {
+        return jsonResponse([]);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/search") {
+        return jsonResponse({ items: [searchHit()], total: 1, limit: 50, offset: 0 });
+      }
+      return undefined;
+    });
+
+    renderAppAt("/search?q=needle");
+    expect(await screen.findByText("report.txt")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "搜索结果" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "网格视图" }));
+    expect(screen.getByRole("button", { name: "网格视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("搜索结果")).toHaveClass("file-grid");
+    expect(screen.getByText("report.txt")).toBeInTheDocument();
+    expect(screen.getByText("#alpha")).toBeInTheDocument();
+    expect(window.localStorage.getItem("cloudfile.files.view")).toBe("grid");
+    expect(window.location.search).toContain("q=needle");
+    expect(window.location.search).not.toContain("view=");
+
+    fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
+    expect(screen.getByRole("table", { name: "搜索结果" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("cloudfile.files.view")).toBe("list");
   });
 });

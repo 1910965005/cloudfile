@@ -13,6 +13,7 @@ import { RefreshCw } from "lucide-react";
 
 import { fetchAuthMe } from "../api/auth";
 import { fetchSpaces } from "../api/workspace";
+import { AccountSettingsPage } from "../pages/AccountSettingsPage";
 import { ActivityPage } from "../pages/ActivityPage";
 import { DeviceAuthorizationPage } from "../pages/DeviceAuthorizationPage";
 import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
@@ -27,7 +28,10 @@ import { PublicFileRequestPage } from "../pages/PublicFileRequestPage";
 import { PublicSharePage } from "../pages/PublicSharePage";
 import { SearchPage } from "../pages/SearchPage";
 import { SecurityPage } from "../pages/SecurityPage";
+import { SessionsSettingsPage } from "../pages/SessionsSettingsPage";
 import { SettingsPage } from "../pages/SettingsPage";
+import { TokensSettingsPage } from "../pages/TokensSettingsPage";
+import { UploadSettingsPage } from "../pages/UploadSettingsPage";
 import { SharesPage } from "../pages/SharesPage";
 import { TrashPage } from "../pages/TrashPage";
 import { WebdavSettingsPage } from "../pages/WebdavSettingsPage";
@@ -218,6 +222,30 @@ const webdavSettingsRoute = createRoute({
   component: WebdavSettingsPage,
 });
 
+const accountSettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/account",
+  component: AccountSettingsPage,
+});
+
+const sessionsSettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/sessions",
+  component: SessionsSettingsPage,
+});
+
+const tokensSettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/tokens",
+  component: TokensSettingsPage,
+});
+
+const uploadsSettingsRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "settings/uploads",
+  component: UploadSettingsPage,
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "search",
@@ -300,6 +328,10 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     securitySettingsRoute,
     webdavSettingsRoute,
+    accountSettingsRoute,
+    sessionsSettingsRoute,
+    tokensSettingsRoute,
+    uploadsSettingsRoute,
     searchRoute,
     favoritesRoute,
     activityRoute,

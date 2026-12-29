@@ -8,8 +8,6 @@ import {
   Eye,
   Folder,
   FolderPlus,
-  LayoutGrid,
-  List,
   RefreshCw,
   Search,
   Upload,
@@ -41,6 +39,7 @@ import {
 } from "../api/f3";
 import { resolveFolderPath } from "../api/extras";
 import { useAppShellActions } from "../app/AppShellContext";
+import { prepareUploadDataTransfer } from "../features/uploads/directory-upload";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FavoriteToggle } from "../components/FavoriteToggle";
@@ -48,6 +47,7 @@ import { FileActionMenu } from "../components/FileActionMenu";
 import { CopyDialog } from "../components/CopyDialog";
 import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { FileViewToggle } from "../components/FileViewToggle";
 import { BatchMoveDialog } from "../components/BatchMoveDialog";
 import { MoveDialog } from "../components/MoveDialog";
 import { PreviewDialog } from "../components/PreviewDialog";
@@ -58,20 +58,15 @@ import { FileRequestDialog } from "../components/FileRequestDialog";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableImage } from "../preview-utils";
+import {
+  type FileViewMode,
+  readFileViewMode,
+  writeFileViewMode,
+} from "../features/files/view-mode";
 
-type ViewMode = "list" | "grid";
+type ViewMode = FileViewMode;
 type SortKey = "name" | "size" | "updatedAt";
 type SortOrder = "asc" | "desc";
-
-const VIEW_PREFERENCE_KEY = "cloudfile.files.view";
-
-function readStoredView(): ViewMode {
-  try {
-    return window.localStorage.getItem(VIEW_PREFERENCE_KEY) === "grid" ? "grid" : "list";
-  } catch {
-    return "list";
-  }
-}
 
 function readInitialUrlState(): {
   view: ViewMode;
@@ -82,7 +77,7 @@ function readInitialUrlState(): {
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get("view");
   const view: ViewMode =
-    viewParam === "grid" ? "grid" : viewParam === "list" ? "list" : readStoredView();
+    viewParam === "grid" ? "grid" : viewParam === "list" ? "list" : readFileViewMode();
   const sortParam = params.get("sort");
   const sort: SortKey =
     sortParam === "size" || sortParam === "updatedAt" || sortParam === "updated"
@@ -99,14 +94,17 @@ export function FilesPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { spaceId?: string; folderId?: string };
-  const search = useSearch({ strict: false }) as { file?: string };
+  const routeSearch = useSearch({ strict: false }) as { file?: string; from?: string };
   const spaceId = params.spaceId ?? "";
   const folderId = params.folderId ?? null;
   const requestedFileId =
-    typeof search.file === "string"
-      ? search.file
+    typeof routeSearch.file === "string"
+      ? routeSearch.file
       : new URLSearchParams(window.location.search).get("file");
-  const { openUpload, enqueueFiles } = useAppShellActions();
+  const fromShares =
+    routeSearch.from === "shares" ||
+    new URLSearchParams(window.location.search).get("from") === "shares";
+  const { openUpload, enqueueItems } = useAppShellActions();
 
   const initial = useMemo(readInitialUrlState, []);
   const [view, setView] = useState<ViewMode>(initial.view);
@@ -137,21 +135,18 @@ export function FilesPage() {
   const dragDepth = useRef(0);
 
   useEffect(() => {
-    const search = new URLSearchParams();
-    if (view !== "list") search.set("view", view);
-    if (sort !== "name") search.set("sort", sort);
-    if (order !== "asc") search.set("order", order);
-    if (query.trim()) search.set("q", query.trim());
-    if (requestedFileId) search.set("file", requestedFileId);
-    const suffix = search.toString();
+    const params = new URLSearchParams();
+    if (view !== "list") params.set("view", view);
+    if (sort !== "name") params.set("sort", sort);
+    if (order !== "asc") params.set("order", order);
+    if (query.trim()) params.set("q", query.trim());
+    if (requestedFileId) params.set("file", requestedFileId);
+    if (fromShares) params.set("from", "shares");
+    const suffix = params.toString();
     const next = `${window.location.pathname}${suffix ? `?${suffix}` : ""}`;
     window.history.replaceState(window.history.state, "", next);
-    try {
-      window.localStorage.setItem(VIEW_PREFERENCE_KEY, view);
-    } catch {
-      // Ignore storage failures.
-    }
-  }, [view, sort, order, query, requestedFileId]);
+    writeFileViewMode(view);
+  }, [view, sort, order, query, requestedFileId, fromShares]);
 
   // Reset transient state when switching directories.
   useEffect(() => {
@@ -202,7 +197,11 @@ export function FilesPage() {
     setLocationError(null);
     if (normalized === "/") {
       setEditingLocation(false);
-      void navigate({ to: "/files/space/$spaceId", params: { spaceId } });
+      void navigate({
+        to: "/files/space/$spaceId",
+        params: { spaceId },
+        search: fromShares ? { from: "shares" } : {},
+      });
       return;
     }
     if (normalized.split("/").some((segment) => segment === "." || segment === "..")) {
@@ -216,6 +215,7 @@ export function FilesPage() {
       void navigate({
         to: "/files/space/$spaceId/folder/$folderId",
         params: { spaceId, folderId: folder.id },
+        search: fromShares ? { from: "shares" } : {},
       });
     } catch (error) {
       setLocationError(error instanceof Error ? error.message : "目录路径不存在或无权访问");
@@ -426,17 +426,39 @@ export function FilesPage() {
     }
   }
 
-  function handleDrop(event: ReactDragEvent<HTMLElement>) {
-    if (!canEdit) return;
+  async function handleDrop(event: ReactDragEvent<HTMLElement>) {
+    if (!canEdit || !spaceId) return;
     event.preventDefault();
     dragDepth.current = 0;
     setDragActive(false);
-    const files = Array.from(event.dataTransfer.files ?? []);
-    if (files.length === 0) return;
-    if (enqueueFiles(files)) {
-      toast.notify(`已添加 ${files.length} 个文件到上传队列`, "success");
-    } else {
-      toast.notify("当前目录不可上传", "error");
+    const dataTransfer = event.dataTransfer;
+    try {
+      const result = await prepareUploadDataTransfer(spaceId, folderId, dataTransfer);
+      if (result.errors.length > 0) {
+        toast.notify(result.errors.slice(0, 3).join("；"), "error");
+      }
+      if (result.items.length > 0) {
+        if (enqueueItems(result.items)) {
+          toast.notify(`已添加 ${result.items.length} 个文件到上传队列`, "success");
+        } else {
+          toast.notify("当前目录不可上传", "error");
+        }
+      }
+      if (result.folderCount > 0) {
+        void queryClient.invalidateQueries({ queryKey: ["entries", spaceId, folderId] });
+        if (result.items.length === 0 && result.errors.length === 0) {
+          toast.notify(`已创建 ${result.folderCount} 个空文件夹`, "success");
+        }
+      }
+      if (
+        result.items.length === 0 &&
+        result.folderCount === 0 &&
+        result.errors.length === 0
+      ) {
+        toast.notify("未发现可上传的文件或文件夹", "error");
+      }
+    } catch (error) {
+      toast.notify(error instanceof Error ? error.message : "读取拖放内容失败", "error");
     }
   }
 
@@ -574,7 +596,12 @@ export function FilesPage() {
             <span className="location-current">当前位于</span>
             <nav className="breadcrumbs location-breadcrumbs" aria-label="目录路径">
               {currentSpace ? (
-                <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                <Link
+                  className="crumb"
+                  to="/files/space/$spaceId"
+                  params={{ spaceId }}
+                  search={fromShares ? { from: "shares" } : {}}
+                >
                   {currentSpace.name}
                 </Link>
               ) : (
@@ -585,7 +612,12 @@ export function FilesPage() {
               {currentSpace ? (
                 <span className="crumb-wrap">
                   <ChevronRight size={14} aria-hidden="true" />
-                  <Link className="crumb" to="/files/space/$spaceId" params={{ spaceId }}>
+                  <Link
+                    className="crumb"
+                    to="/files/space/$spaceId"
+                    params={{ spaceId }}
+                    search={fromShares ? { from: "shares" } : {}}
+                  >
                     /
                   </Link>
                 </span>
@@ -597,6 +629,7 @@ export function FilesPage() {
                     className="crumb"
                     to="/files/space/$spaceId/folder/$folderId"
                     params={{ spaceId, folderId: folder.id }}
+                    search={fromShares ? { from: "shares" } : {}}
                   >
                     {folder.name}
                   </Link>
@@ -624,6 +657,15 @@ export function FilesPage() {
           </span>
         ) : null}
       </div>
+
+      {fromShares ? (
+        <div className="workspace-notice share-origin-notice">
+          <span>正在从“共享”页面浏览内容</span>
+          <Link to="/shares" search={{ tab: "received" }}>
+            返回共享
+          </Link>
+        </div>
+      ) : null}
 
       {selectedEntries.length > 0 ? (
         <div className="batch-bar" role="region" aria-label="批量操作">
@@ -760,26 +802,7 @@ export function FilesPage() {
           >
             {order === "asc" ? "升序" : "降序"}
           </button>
-          <div className="view-switch" role="group" aria-label="视图切换">
-            <button
-              type="button"
-              className={view === "list" ? "active" : ""}
-              aria-label="列表视图"
-              aria-pressed={view === "list"}
-              onClick={() => handleSelectView("list")}
-            >
-              <List size={17} />
-            </button>
-            <button
-              type="button"
-              className={view === "grid" ? "active" : ""}
-              aria-label="网格视图"
-              aria-pressed={view === "grid"}
-              onClick={() => handleSelectView("grid")}
-            >
-              <LayoutGrid size={17} />
-            </button>
-          </div>
+          <FileViewToggle value={view} onChange={handleSelectView} />
         </div>
       </div>
 
@@ -857,6 +880,7 @@ export function FilesPage() {
                     className="file-name folder-link"
                     to="/files/space/$spaceId/folder/$folderId"
                     params={{ spaceId, folderId: entry.id }}
+                    search={fromShares ? { from: "shares" } : {}}
                   >
                     {entry.name}
                   </Link>
@@ -968,6 +992,7 @@ export function FilesPage() {
                     className="folder-link"
                     to="/files/space/$spaceId/folder/$folderId"
                     params={{ spaceId, folderId: entry.id }}
+                    search={fromShares ? { from: "shares" } : {}}
                   >
                     {entry.name}
                   </Link>

@@ -13,6 +13,7 @@ import {
   setupTotp,
 } from "../api/auth";
 import { fetchCapabilities } from "../api/system";
+import { SettingsNav } from "../components/SettingsNav";
 import { formatDate } from "../format";
 
 export function SecurityPage() {
@@ -73,6 +74,7 @@ export function SecurityPage() {
 
   return (
     <section className="page-stack" aria-labelledby="security-title">
+      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Security</p>

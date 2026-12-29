@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { fetchAuthMe } from "../api/auth";
 import { Activity, RefreshCw } from "lucide-react";
 import { useState } from "react";
@@ -38,15 +38,26 @@ function describeAction(action: string) {
 
 export function ActivityPage() {
   const [action, setAction] = useState("");
+  const [pageSize, setPageSize] = useState(50);
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe, retry: false });
   const isPlatformAdmin = authMe.data?.user.isPlatformAdmin === true;
   const exportSuffix = action ? `&action=${encodeURIComponent(action)}` : "";
-  const activityQuery = useQuery({
-    queryKey: ["activity", action],
-    queryFn: () => fetchActivity({ limit: 100, action: action || null }),
+  const activityQuery = useInfiniteQuery({
+    queryKey: ["activity", action, pageSize],
+    queryFn: ({ pageParam }) =>
+      fetchActivity({
+        limit: pageSize,
+        offset: pageParam,
+        action: action || null,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      if (lastPage.length < pageSize) return undefined;
+      return allPages.reduce((total, page) => total + page.length, 0);
+    },
     retry: false,
   });
-  const events = activityQuery.data ?? [];
+  const events = activityQuery.data?.pages.flat() ?? [];
 
   return (
     <section className="page-stack" aria-labelledby="activity-title">
@@ -106,6 +117,20 @@ export function ActivityPage() {
             ))}
           </select>
         </label>
+        <label>
+          <span>每页数量</span>
+          <select
+            aria-label="活动每页数量"
+            value={pageSize}
+            onChange={(event) => setPageSize(Number(event.target.value))}
+          >
+            {[20, 50, 100, 200].map((size) => (
+              <option key={size} value={size}>
+                {size} 条
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {activityQuery.isPending ? (
@@ -135,26 +160,43 @@ export function ActivityPage() {
           <p>执行上传、共享、版本或回收站操作后会出现在这里。</p>
         </div>
       ) : (
-        <ol className="activity-list">
-          {events.map((event) => (
-            <li className="activity-item" key={event.id}>
-              <div className="activity-item-head">
-                <strong>{describeAction(event.action)}</strong>
-                <span className="cell-muted">{formatDate(event.createdAt)}</span>
-              </div>
-              <div className="activity-item-meta">
-                <span>操作人：{event.actorName ?? "系统/匿名"}</span>
-                {event.targetType ? (
-                  <span>
-                    对象：{event.targetType}
-                    {event.targetId ? ` · ${event.targetId}` : ""}
-                  </span>
-                ) : null}
-                <code>{event.action}</code>
-              </div>
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="activity-list">
+            {events.map((event) => (
+              <li className="activity-item" key={event.id}>
+                <div className="activity-item-head">
+                  <strong>{describeAction(event.action)}</strong>
+                  <span className="cell-muted">{formatDate(event.createdAt)}</span>
+                </div>
+                <div className="activity-item-meta">
+                  <span>操作人：{event.actorName ?? "系统/匿名"}</span>
+                  {event.targetType ? (
+                    <span>
+                      对象：{event.targetType}
+                      {event.targetId ? ` · ${event.targetId}` : ""}
+                    </span>
+                  ) : null}
+                  <code>{event.action}</code>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="activity-footer">
+            <span className="cell-muted">已显示 {events.length} 条，默认每次加载 {pageSize} 条</span>
+            {activityQuery.hasNextPage ? (
+              <button
+                className="button secondary"
+                type="button"
+                onClick={() => void activityQuery.fetchNextPage()}
+                disabled={activityQuery.isFetchingNextPage}
+              >
+                {activityQuery.isFetchingNextPage ? "加载中…" : "加载更多"}
+              </button>
+            ) : (
+              <span className="cell-muted">已加载全部记录</span>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

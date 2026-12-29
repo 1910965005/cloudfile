@@ -196,8 +196,42 @@ async function installMockApi(page: Page) {
     if (path === `/api/v1/nodes/${fileId}/comments`) {
       return json({ items: comments, total: comments.length, limit: 50, offset: 0 });
     }
+    if (path === "/api/v1/activity") {
+      return json(
+        Array.from({ length: 12 }, (_, index) => ({
+          id: `019b0000-0000-7000-8000-${String(800 + index).padStart(12, "0")}`,
+          action: index % 2 === 0 ? "file.created" : "file.updated",
+          actorUserId: userId,
+          actorName: "Mock User",
+          targetType: "file",
+          targetId: fileId,
+          metadata: null,
+          createdAt: now,
+        })),
+      );
+    }
+    if (path === "/api/v1/auth/sessions") return json([]);
+    if (path === "/api/v1/auth/api-tokens") return json([]);
     if (path === `/api/v1/files/${fileId}/versions`) {
       return json([
+        {
+          id: "019b0000-0000-7000-8000-000000000702",
+          fileId,
+          versionNo: 2,
+          blobId: null,
+          sizeBytes: 2048,
+          contentType: "text/plain",
+          checksumAlgorithm: null,
+          checksumValue: null,
+          createdBy: userId,
+          createdByName: "Mock User",
+          createdAt: now,
+          source: "upload",
+          restoredFromVersionId: null,
+          isPinned: false,
+          label: null,
+          isCurrent: true,
+        },
         {
           id: "019b0000-0000-7000-8000-000000000701",
           fileId,
@@ -214,7 +248,7 @@ async function installMockApi(page: Page) {
           restoredFromVersionId: null,
           isPinned: false,
           label: null,
-          isCurrent: true,
+          isCurrent: false,
         },
       ]);
     }
@@ -231,7 +265,7 @@ async function installMockApi(page: Page) {
     if (path === "/api/v1/system/info") {
       return json({
         name: "cloudfile",
-        version: "0.8.0",
+        version: "0.8.1",
         apiVersion: "v1",
         instanceId: "019b0000-0000-7000-8000-000000000900",
       });
@@ -286,12 +320,46 @@ test("favorites page light mobile 390", async ({ page }) => {
   await expect(page).toHaveScreenshot("favorites-mobile.png", { fullPage: true });
 });
 
+test("search page grid desktop", async ({ page }) => {
+  await page.goto("/search?q=report");
+  await expect(page.getByText("report.txt")).toBeVisible();
+  await page.getByRole("button", { name: "网格视图" }).click();
+  await expect(page.getByLabel("搜索结果")).toHaveClass(/file-grid/);
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("search-grid-light.png", { fullPage: true });
+});
+
+test("activity page light desktop", async ({ page }) => {
+  await page.goto("/activity");
+  await expect(page.locator(".activity-item").first()).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("activity-light.png", { fullPage: true });
+});
+
+test("settings overview light desktop", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("settings-light.png", { fullPage: true });
+});
+
 test("details drawer light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
   await page.getByRole("button", { name: "report.txt", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "文件详情" });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "评论" }).click();
   await expect(dialog.getByText("deterministic comment")).toBeVisible();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("details-light.png", { fullPage: true });
+});
+
+test("details versions tab light desktop", async ({ page }) => {
+  await page.goto(`/files/space/${spaceId}`);
+  await page.getByRole("button", { name: "report.txt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "文件详情" });
+  await dialog.getByRole("tab", { name: "版本历史" }).click();
+  await expect(dialog.getByText("当前 v2")).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("details-versions-light.png", { fullPage: true });
 });

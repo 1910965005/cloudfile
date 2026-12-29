@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { File, Folder, RefreshCw, Star } from "lucide-react";
+import { Folder, RefreshCw, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -12,7 +12,10 @@ import {
 import { useToast } from "../app/ToastProvider";
 import { SectionError } from "../components/AsyncState";
 import { FavoriteToggle } from "../components/FavoriteToggle";
+import { FileThumbnail } from "../components/FileThumbnail";
+import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
+import { useFileViewMode } from "../features/files/view-mode";
 import { formatBytes, formatDate } from "../format";
 
 export function FavoritesPage() {
@@ -21,6 +24,7 @@ export function FavoritesPage() {
   const toast = useToast();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [view, setView] = useFileViewMode();
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
 
   const favoritesQuery = useQuery({
@@ -108,15 +112,18 @@ export function FavoritesPage() {
           <h1 id="favorites-title">我的收藏</h1>
           <p className="page-desc">收藏文件与文件夹；回收站或无权访问的节点会自动隐藏。</p>
         </div>
-        <button
-          className="button secondary"
-          type="button"
-          onClick={() => void favoritesQuery.refetch()}
-          disabled={favoritesQuery.isFetching}
-        >
-          <RefreshCw size={16} className={favoritesQuery.isFetching ? "spin" : ""} />
-          刷新
-        </button>
+        <div className="page-header-actions">
+          <FileViewToggle value={view} onChange={setView} />
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() => void favoritesQuery.refetch()}
+            disabled={favoritesQuery.isFetching}
+          >
+            <RefreshCw size={16} className={favoritesQuery.isFetching ? "spin" : ""} />
+            刷新
+          </button>
+        </div>
       </header>
 
       {favoritesQuery.isPending ? (
@@ -142,67 +149,135 @@ export function FavoritesPage() {
         </div>
       ) : (
         <>
-          <div className="file-table" role="table" aria-label="收藏列表">
-            <div className="file-row favorites-row file-row-head" role="row">
-              <span>名称</span>
-              <span>类型</span>
-              <span>空间</span>
-              <span>大小</span>
-              <span>收藏时间</span>
-              <span className="actions-col">操作</span>
-            </div>
-            {items.map((item) => {
-              const pending = pendingIds.has(item.nodeId);
-              return (
-                <div
-                  className="file-row favorites-row"
-                  role="row"
-                  key={`${item.kind}-${item.nodeId}`}
-                  aria-busy={pending || undefined}
-                >
-                  <div className="file-name-cell">
-                    <span
-                      className={`entry-icon ${item.kind === "folder" ? "folder" : "file"}`}
-                      aria-hidden="true"
-                    >
-                      {item.kind === "folder" ? <Folder size={18} /> : <File size={18} />}
+          {view === "list" ? (
+            <div className="file-table" role="table" aria-label="收藏列表">
+              <div className="file-row favorites-row file-row-head" role="row">
+                <span>名称</span>
+                <span>类型</span>
+                <span>空间</span>
+                <span>大小</span>
+                <span>收藏时间</span>
+                <span className="actions-col">操作</span>
+              </div>
+              {items.map((item) => {
+                const pending = pendingIds.has(item.nodeId);
+                return (
+                  <div
+                    className="file-row favorites-row"
+                    role="row"
+                    key={`${item.kind}-${item.nodeId}`}
+                    aria-busy={pending || undefined}
+                  >
+                    <div className="file-name-cell">
+                      {item.kind === "folder" ? (
+                        <span className="entry-icon folder" aria-hidden="true">
+                          <Folder size={20} />
+                        </span>
+                      ) : (
+                        <FileThumbnail
+                          fileId={item.nodeId}
+                          name={item.name}
+                          contentType={item.contentType}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="file-name folder-link file-name-button"
+                        title={item.name}
+                        onClick={() => openFavorite(item)}
+                      >
+                        {item.name}
+                      </button>
+                    </div>
+                    <span className="file-meta">{item.kind === "folder" ? "文件夹" : "文件"}</span>
+                    <span className="file-meta">{item.spaceName}</span>
+                    <span className="file-meta">
+                      {item.kind === "folder" ? "—" : formatBytes(item.sizeBytes ?? 0)}
                     </span>
-                    <button
-                      type="button"
-                      className="file-name folder-link file-name-button"
-                      title={item.name}
-                      onClick={() => openFavorite(item)}
-                    >
-                      {item.name}
-                    </button>
+                    <span className="file-meta">{formatDate(item.favoritedAt)}</span>
+                    <div className="row-actions actions-col">
+                      <FavoriteToggle
+                        favorite
+                        pending={pending}
+                        onToggle={() => removeMutation.mutate(item)}
+                        label={item.name}
+                        compact
+                      />
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        disabled={pending}
+                        onClick={() => removeMutation.mutate(item)}
+                      >
+                        {pending ? "处理中…" : "取消收藏"}
+                      </button>
+                    </div>
                   </div>
-                  <span className="file-meta">{item.kind === "folder" ? "文件夹" : "文件"}</span>
-                  <span className="file-meta">{item.spaceName}</span>
-                  <span className="file-meta">
-                    {item.kind === "folder" ? "—" : formatBytes(item.sizeBytes ?? 0)}
-                  </span>
-                  <span className="file-meta">{formatDate(item.favoritedAt)}</span>
-                  <div className="row-actions actions-col">
-                    <FavoriteToggle
-                      favorite
-                      pending={pending}
-                      onToggle={() => removeMutation.mutate(item)}
-                      label={item.name}
-                      compact
-                    />
-                    <button
-                      type="button"
-                      className="button secondary compact"
-                      disabled={pending}
-                      onClick={() => removeMutation.mutate(item)}
-                    >
-                      {pending ? "处理中…" : "取消收藏"}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="file-grid favorites-grid" aria-label="收藏列表">
+              {items.map((item) => {
+                const pending = pendingIds.has(item.nodeId);
+                return (
+                  <article
+                    className="file-card favorite-card"
+                    key={`${item.kind}-${item.nodeId}`}
+                    aria-busy={pending || undefined}
+                  >
+                    <div className="file-card-preview">
+                      {item.kind === "folder" ? (
+                        <span className="entry-icon folder large" aria-hidden="true">
+                          <Folder size={28} />
+                        </span>
+                      ) : (
+                        <FileThumbnail
+                          fileId={item.nodeId}
+                          name={item.name}
+                          contentType={item.contentType}
+                        />
+                      )}
+                    </div>
+                    <div className="file-card-name">
+                      <button
+                        type="button"
+                        className="folder-link file-name-button"
+                        title={item.name}
+                        onClick={() => openFavorite(item)}
+                      >
+                        {item.name}
+                      </button>
+                    </div>
+                    <div className="file-card-meta">
+                      {item.kind === "folder" ? "文件夹" : "文件"} · {item.spaceName}
+                    </div>
+                    <div className="file-card-meta">
+                      {item.kind === "folder" ? "—" : formatBytes(item.sizeBytes ?? 0)} · 收藏于{" "}
+                      {formatDate(item.favoritedAt)}
+                    </div>
+                    <div className="file-card-actions">
+                      <FavoriteToggle
+                        favorite
+                        pending={pending}
+                        onToggle={() => removeMutation.mutate(item)}
+                        label={item.name}
+                        compact
+                      />
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        disabled={pending}
+                        onClick={() => removeMutation.mutate(item)}
+                      >
+                        {pending ? "处理中…" : "取消收藏"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
           <Pagination
             total={favoritesQuery.data?.total ?? 0}
             page={page}
