@@ -53,14 +53,13 @@ export interface CreateShareLinkInput {
 }
 
 export async function createShareLink(
-  nodeType: "file" | "folder",
   nodeId: string,
   input: CreateShareLinkInput,
 ): Promise<CreatedShareLinkResponse> {
   const { data, error, response } = await api.POST(
-    "/api/v1/nodes/{node_type}/{node_id}/share-links",
+    "/api/v1/nodes/{node_id}/share-links",
     {
-      params: { path: { node_type: nodeType, node_id: nodeId } },
+      params: { path: { node_id: nodeId } },
       body: {
         expiresAt: input.expiresAt ?? null,
         password: input.password ?? null,
@@ -76,14 +75,10 @@ export async function createShareLink(
   return data;
 }
 
-export async function fetchShareLinks(
-  nodeType: "file" | "folder",
-  nodeId: string,
-): Promise<ShareLinkDto[]> {
-  const { data, error, response } = await api.GET(
-    "/api/v1/nodes/{node_type}/{node_id}/share-links",
-    { params: { path: { node_type: nodeType, node_id: nodeId } } },
-  );
+export async function fetchShareLinks(nodeId: string): Promise<ShareLinkDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/nodes/{node_id}/share-links", {
+    params: { path: { node_id: nodeId } },
+  });
   if (!response.ok || !data) {
     throw new Error(errorMessage(error, response.status, "分享链接列表请求失败"));
   }
@@ -200,17 +195,15 @@ export async function fetchMyPublicLinks(): Promise<PublicLinkItemDto[]> {
 }
 
 export async function revokeNodeGrant(
-  nodeType: string,
   nodeId: string,
   granteeType: string,
   granteeId: string,
 ): Promise<void> {
   const { error, response } = await api.DELETE(
-    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}",
     {
       params: {
         path: {
-          node_type: nodeType,
           node_id: nodeId,
           grantee_type: granteeType,
           grantee_id: granteeId,
@@ -223,12 +216,9 @@ export async function revokeNodeGrant(
   }
 }
 
-export async function fetchNodeGrants(
-  nodeType: string,
-  nodeId: string,
-): Promise<NodeGrantDto[]> {
-  const { data, error, response } = await api.GET("/api/v1/grants/{node_type}/{node_id}", {
-    params: { path: { node_type: nodeType, node_id: nodeId } },
+export async function fetchNodeGrants(nodeId: string): Promise<NodeGrantDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/nodes/{node_id}/grants", {
+    params: { path: { node_id: nodeId } },
   });
   if (!response.ok || !data) {
     throw new Error(errorMessage(error, response.status, "节点授权列表请求失败"));
@@ -237,18 +227,16 @@ export async function fetchNodeGrants(
 }
 
 export async function setNodeGrant(
-  nodeType: string,
   nodeId: string,
   granteeType: string,
   granteeId: string,
   permission: string,
 ): Promise<void> {
   const { error, response } = await api.PUT(
-    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}",
     {
       params: {
         path: {
-          node_type: nodeType,
           node_id: nodeId,
           grantee_type: granteeType,
           grantee_id: granteeId,

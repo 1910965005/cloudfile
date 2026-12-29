@@ -19,7 +19,7 @@
 | v0.4 | 2026-12-24 | 确定技术选型：Rust 后端（Axum/Tokio/SQLx/aws-sdk-s3）、自建 PostgreSQL 任务表、utoipa 生成 OpenAPI 契约、React + TypeScript SPA、Rust Worker/CLI、后续 Tauri 2 桌面端及配套工程规范 |
 | v0.5 | 2026-12-24 | 以已交付的阶段 0-6 为基线重新规划：记录实现收敛决策 P1-P7，明确阶段 7-12（预览缩略图、生产加固、SPA 包化、协作与回收站、高级传输与内容服务、客户端生态）的架构范围与验收门槛；详细任务拆分见 `docs/roadmap.md` |
 | v0.6 | 2026-12-24 | 完成阶段 7 预览首期交付并新增 Web 界面架构：Nextcloud 式一站式应用壳、稳定 ID 目录路由、Proton Drive 视觉 + OneDrive 文件交互、浅色/深色/自动三模式与 Windows Fluent 默认模块化主题（预留 Material 3 / Apple HIG）、WebDAV 独立协议边界；Web 详细需求与开发指南见 `docs/web-ui-guide.md` |
-| v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v1:<generation>:<seq>`、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
+| v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v2:<generation>:<seq>`（v0.6.0 起；旧 v1 返回 410 reset）、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
 | v0.9.1 | 2026-12-26 | 将 CLI 从服务端二进制剥离为独立 crate/二进制 `cloudfile-cli`（`cloudfile cli` 自动发现并转交）；落地 CLI-1 ~ CLI-5 首期：配置/profile/临时 Token、脚本约定与退出码、完整 API 对齐命令、proxy/direct/CRC64NVME/分片并发/续传传输引擎、基于快照+游标的本地 pull/push/status/watch 同步引擎、真实 API 集成测试与三平台构建支持 |
 | v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程（M11 已于 2026-12-26 首期落地） |
 
@@ -559,7 +559,7 @@
 10. **阶段 9：Web 界面全面优化与 upload-core 包化**
     按 `docs/web-ui-guide.md` 实施 Nextcloud 式应用壳、稳定 ID 路由、Proton Drive 视觉 + OneDrive 文件交互、Windows Fluent 默认主题与模块化主题系统；抽离 upload-core 独立包与 IndexedDB 持久化，逐步补充设置/管理后台/团队/授权/Token/配额/审计界面。
 11. **阶段 10：变更流与增量同步协议**
-    持久化 `sync_change` + `space_sync_state`、事务内序号与 `pg_notify`、快照+增量拉取 API、opaque 游标 `v1:<generation>:<seq>`、PostgreSQL LISTEN/NOTIFY + SSE 通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机。详细设计见 `docs/sync-protocol.md`。
+    持久化 `sync_change` + `space_sync_state`、事务内序号与 `pg_notify`、快照+增量拉取 API、opaque 游标 `v2:<generation>:<seq>`（v0.6.0 起；旧 v1 返回 410 reset）、PostgreSQL LISTEN/NOTIFY + SSE 通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机。详细设计见 `docs/sync-protocol.md`。
 12. **阶段 11：协作与文件生命周期**
     回收站（延迟清理/恢复）、文件版本、复制、公开分享链接与协作 UI；跨租户共享按专项评估。
 13. **阶段 12：高级传输与内容服务**
@@ -707,13 +707,13 @@ Web 端采用 Nextcloud 式一站式应用布局，登录后默认进入文件�
 ### 18.2 核心数据与事务
 
 - `space_sync_state(space_id, generation, base_seq, last_seq, pruned_through_seq, snapshot_ready_at, updated_at)` 维护空间级同步代数与进度。
-- `sync_change(space_id, seq, generation, tenant_id, node_type, node_id, operation, payload, created_at)` 为 append-only 变更日志；`operation` 为 `upsert` 或 `delete`（墓碑）；payload 为紧凑节点元数据，不包含文件字节/预览内容。
+- `sync_change(space_id, seq, generation, tenant_id, kind, node_id, operation, payload, created_at)` 为 append-only 变更日志；`operation` 为 `upsert` 或 `delete`（墓碑）；payload 为紧凑节点元数据，不包含文件字节/预览内容。
 - 文件/文件夹创建、重命名、移动、删除、上传提交等写操作必须在**同一事务**调用统一 `append_space_change`：更新 `space_sync_state.last_seq` 行锁分配序号、插入 `sync_change`、执行事务性 `pg_notify('cloudfile_sync', {spaceId, seq})`。行锁保证同空间提交顺序与 seq 顺序一致，避免游标漏事件；事务回滚不产生变更或通知。
 - 权限/空间成员变化通过独立 access 提示 + 刷新 `/spaces` 处理；未来共享给非成员的授权视图需独立用户/授权同步流，禁止向无权空间泄露元数据。
 
 ### 18.3 游标、快照与拉取
 
-- 游标 opaque：`v1:<generation>:<seq>`，按空间独立保存。
+- 游标 opaque：`v2:<generation>:<seq>`，按空间独立保存。
 - 新客户端先取一致快照（首期可在 REPEATABLE READ 中读取业务表与 `last_seq`；大规模时使用 `sync_snapshot_entry` 物化投影），得到 snapshot cursor；之后通过 `GET /api/v1/spaces/{space_id}/changes?cursor=&limit=` 按 `(space_id, seq)` 无 offset 分页增量拉取。
 - 游标 generation 不匹配、`seq < pruned_through_seq` 或日志已过期时返回 `410 sync_reset_required`，客户端清空本地空间缓存并重新 snapshot。
 

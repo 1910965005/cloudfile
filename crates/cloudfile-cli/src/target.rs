@@ -594,8 +594,8 @@ mod tests {
             (None, "123e4567-e89b-12d3-a456-426614174000")
         );
         assert_eq!(
-            query_string(&[("cursor", "v1:2:3".to_owned()), ("limit", "10".to_owned())]),
-            "?cursor=v1%3A2%3A3&limit=10"
+            query_string(&[("cursor", "v2:2:3".to_owned()), ("limit", "10".to_owned())]),
+            "?cursor=v2%3A2%3A3&limit=10"
         );
     }
 }

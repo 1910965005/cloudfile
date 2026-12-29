@@ -2829,7 +2829,7 @@
         }
       }
     },
-    "/api/v1/grants/{node_type}/{node_id}": {
+    "/api/v1/nodes/{node_id}/grants": {
       "get": {
         "tags": [
           "shares"
@@ -2837,15 +2837,6 @@
         "summary": "List grants on a node (space owner/admin).",
         "operationId": "listNodeGrants",
         "parameters": [
-          {
-            "name": "node_type",
-            "in": "path",
-            "description": "Node type: file or folder",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "node_id",
             "in": "path",
@@ -2894,27 +2885,18 @@
         }
       }
     },
-    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}": {
+    "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}": {
       "put": {
         "tags": [
           "metadata"
         ],
-        "summary": "Grant or replace viewer/editor/admin access on a folder or file.",
+        "summary": "Grant or replace viewer/editor/admin access on a node.",
         "operationId": "setNodeGrant",
         "parameters": [
           {
-            "name": "node_type",
-            "in": "path",
-            "description": "folder or file",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "node_id",
             "in": "path",
-            "description": "Folder or file ID",
+            "description": "Node ID",
             "required": true,
             "schema": {
               "type": "string",
@@ -2971,22 +2953,13 @@
         "tags": [
           "metadata"
         ],
-        "summary": "Remove an explicit grant from a folder or file.",
+        "summary": "Remove an explicit grant from a node.",
         "operationId": "removeNodeGrant",
         "parameters": [
           {
-            "name": "node_type",
-            "in": "path",
-            "description": "folder or file",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "node_id",
             "in": "path",
-            "description": "Folder or file ID",
+            "description": "Node ID",
             "required": true,
             "schema": {
               "type": "string",
@@ -3030,7 +3003,7 @@
         }
       }
     },
-    "/api/v1/nodes/{node_type}/{node_id}/share-links": {
+    "/api/v1/nodes/{node_id}/share-links": {
       "get": {
         "tags": [
           "shares"
@@ -3038,15 +3011,6 @@
         "summary": "List active share links for a node.",
         "operationId": "listShareLinks",
         "parameters": [
-          {
-            "name": "node_type",
-            "in": "path",
-            "description": "Node type: file or folder",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "node_id",
             "in": "path",
@@ -3101,15 +3065,6 @@
         "summary": "Create a read-only public share link for an active file or folder.",
         "operationId": "createShareLink",
         "parameters": [
-          {
-            "name": "node_type",
-            "in": "path",
-            "description": "Node type: file or folder",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "node_id",
             "in": "path",
@@ -4235,7 +4190,7 @@
           {
             "name": "cursor",
             "in": "query",
-            "description": "Opaque cursor v1:<generation>:<seq>",
+            "description": "Opaque cursor v2:<generation>:<seq>",
             "required": true,
             "schema": {
               "type": "string"
@@ -5451,7 +5406,7 @@
         }
       }
     },
-    "/api/v1/trash/{node_type}/{node_id}": {
+    "/api/v1/trash/{node_id}": {
       "delete": {
         "tags": [
           "trash"
@@ -5459,15 +5414,6 @@
         "summary": "Permanently delete a trashed file or folder subtree.",
         "operationId": "purgeTrashEntry",
         "parameters": [
-          {
-            "name": "node_type",
-            "in": "path",
-            "description": "Node type: file or folder",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "node_id",
             "in": "path",
@@ -5496,7 +5442,7 @@
         }
       }
     },
-    "/api/v1/trash/{node_type}/{node_id}/restore": {
+    "/api/v1/trash/{node_id}/restore": {
       "post": {
         "tags": [
           "trash"
@@ -5504,15 +5450,6 @@
         "summary": "Restore a trashed file or folder subtree.",
         "operationId": "restoreTrashEntry",
         "parameters": [
-          {
-            "name": "node_type",
-            "in": "path",
-            "description": "Node type: file or folder",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "node_id",
             "in": "path",
@@ -7975,7 +7912,7 @@
         "type": "object",
         "required": [
           "id",
-          "nodeType",
+          "kind",
           "nodeId",
           "granteeType",
           "granteeId",
@@ -8005,12 +7942,12 @@
             "type": "string",
             "format": "uuid"
           },
+          "kind": {
+            "type": "string"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "permission": {
             "type": "string"
@@ -8073,7 +8010,7 @@
         "type": "object",
         "required": [
           "grantId",
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "spaceId",
@@ -8106,15 +8043,15 @@
           "granteeType": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "parentId": {
             "type": [
@@ -8429,7 +8366,7 @@
         "type": "object",
         "required": [
           "id",
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "tokenPrefix",
@@ -8459,6 +8396,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "kind": {
+            "type": "string"
+          },
           "lastAccessedAt": {
             "type": [
               "string",
@@ -8486,9 +8426,6 @@
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "passwordProtected": {
             "type": "boolean"
@@ -8603,7 +8540,7 @@
       "PublicShareDto": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "updatedAt",
@@ -8616,15 +8553,15 @@
               "null"
             ]
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "passwordProtected": {
             "type": "boolean"
@@ -8646,7 +8583,7 @@
         "type": "object",
         "required": [
           "id",
-          "nodeType",
+          "kind",
           "name",
           "updatedAt"
         ],
@@ -8661,10 +8598,10 @@
             "type": "string",
             "format": "uuid"
           },
-          "name": {
+          "kind": {
             "type": "string"
           },
-          "nodeType": {
+          "name": {
             "type": "string"
           },
           "sizeBytes": {
@@ -8742,7 +8679,7 @@
       "ReceivedShareDto": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "spaceId",
@@ -8766,15 +8703,15 @@
           "granteeType": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "parentId": {
             "type": [
@@ -8844,7 +8781,7 @@
       "SearchHitDto": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "spaceId",
@@ -8876,15 +8813,15 @@
               "null"
             ]
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "parentId": {
             "type": [
@@ -9077,7 +9014,7 @@
         "type": "object",
         "required": [
           "id",
-          "nodeType",
+          "kind",
           "nodeId",
           "tokenPrefix",
           "permission",
@@ -9106,6 +9043,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "kind": {
+            "type": "string"
+          },
           "lastAccessedAt": {
             "type": [
               "string",
@@ -9130,9 +9070,6 @@
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "passwordProtected": {
             "type": "boolean"
@@ -9313,17 +9250,17 @@
         "type": "object",
         "required": [
           "seq",
-          "nodeType",
+          "kind",
           "nodeId",
           "operation"
         ],
         "properties": {
+          "kind": {
+            "type": "string"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "operation": {
             "type": "string"
@@ -9440,17 +9377,17 @@
       "SyncSnapshotEntryDto": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId",
           "payload"
         ],
         "properties": {
+          "kind": {
+            "type": "string"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "payload": {
             "$ref": "#/components/schemas/SyncNodeStateDto"
@@ -9769,7 +9706,7 @@
         "type": "object",
         "required": [
           "position",
-          "nodeType",
+          "kind",
           "nodeId",
           "status",
           "releasedBytes",
@@ -9782,12 +9719,12 @@
               "null"
             ]
           },
+          "kind": {
+            "type": "string"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "position": {
             "type": "integer",
@@ -9823,7 +9760,7 @@
       "TrashEntryDto": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId",
           "name",
           "spaceId",
@@ -9842,15 +9779,15 @@
             "type": "string",
             "format": "date-time"
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           },
           "parentId": {
             "type": [
@@ -9882,16 +9819,16 @@
       "TrashEntryRef": {
         "type": "object",
         "required": [
-          "nodeType",
+          "kind",
           "nodeId"
         ],
         "properties": {
+          "kind": {
+            "type": "string"
+          },
           "nodeId": {
             "type": "string",
             "format": "uuid"
-          },
-          "nodeType": {
-            "type": "string"
           }
         }
       },

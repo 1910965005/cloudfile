@@ -351,7 +351,7 @@ async fn spaces_and_metadata_api_flow_with_grants_and_scopes(pool: PgPool) {
         &app,
         api_request(
             Method::POST,
-            &format!("/api/v1/trash/folder/{docs_id}/restore"),
+            &format!("/api/v1/trash/{docs_id}/restore"),
             &alice_token,
             None,
         ),
@@ -385,7 +385,7 @@ async fn spaces_and_metadata_api_flow_with_grants_and_scopes(pool: PgPool) {
 
     // Alice grants viewer on Documents; Bob can read inherited entries but
     // cannot mutate or list the space root.
-    let grant_uri = format!("/api/v1/grants/folder/{docs_id}/user/{}", bob);
+    let grant_uri = format!("/api/v1/nodes/{docs_id}/grants/user/{}", bob);
     let response = send(
         &app,
         api_request(

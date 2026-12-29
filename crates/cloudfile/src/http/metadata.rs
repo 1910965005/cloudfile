@@ -14,7 +14,7 @@ use crate::{
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
-    metadata::{self, DirectoryEntry, File, Folder, GranteeType, NodeRef},
+    metadata::{self, DirectoryEntry, File, Folder, GranteeType},
     spaces::SpaceRole,
     state::AppState,
     trash,
@@ -163,14 +163,6 @@ pub struct MoveRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SetGrantRequest {
     pub permission: String,
-}
-
-fn node_from_parts(node_type: &str, node_id: Uuid) -> Result<NodeRef, ApiError> {
-    match node_type {
-        "folder" => Ok(NodeRef::Folder(node_id)),
-        "file" => Ok(NodeRef::File(node_id)),
-        _ => Err(ApiError::bad_request("node type must be folder or file")),
-    }
 }
 
 fn grantee_from_parts(grantee_type: &str) -> Result<GranteeType, ApiError> {
@@ -542,15 +534,14 @@ pub async fn delete_file(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Grant or replace viewer/editor/admin access on a folder or file.
+/// Grant or replace viewer/editor/admin access on a node.
 #[utoipa::path(
     put,
-    path = "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    path = "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}",
     tag = "metadata",
     operation_id = "setNodeGrant",
     params(
-        ("node_type" = String, Path, description = "folder or file"),
-        ("node_id" = Uuid, Path, description = "Folder or file ID"),
+        ("node_id" = Uuid, Path, description = "Node ID"),
         ("grantee_type" = String, Path, description = "user or team"),
         ("grantee_id" = Uuid, Path, description = "User or team ID")
     ),
@@ -563,13 +554,13 @@ pub async fn delete_file(
 pub async fn set_grant(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id, grantee_type, grantee_id)): Path<(String, Uuid, String, Uuid)>,
+    Path((node_id, grantee_type, grantee_id)): Path<(Uuid, String, Uuid)>,
     Json(request): Json<SetGrantRequest>,
 ) -> Result<StatusCode, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let node = node_from_parts(&node_type, node_id)?;
+    let node = metadata::resolve_node_ref(db, node_id).await?;
     let grantee = grantee_from_parts(&grantee_type)?;
     let permission = SpaceRole::parse(&request.permission)
         .ok_or_else(|| ApiError::bad_request("permission must be viewer, editor or admin"))?;
@@ -577,15 +568,14 @@ pub async fn set_grant(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Remove an explicit grant from a folder or file.
+/// Remove an explicit grant from a node.
 #[utoipa::path(
     delete,
-    path = "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}",
+    path = "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}",
     tag = "metadata",
     operation_id = "removeNodeGrant",
     params(
-        ("node_type" = String, Path, description = "folder or file"),
-        ("node_id" = Uuid, Path, description = "Folder or file ID"),
+        ("node_id" = Uuid, Path, description = "Node ID"),
         ("grantee_type" = String, Path, description = "user or team"),
         ("grantee_id" = Uuid, Path, description = "User or team ID")
     ),
@@ -597,12 +587,12 @@ pub async fn set_grant(
 pub async fn remove_grant(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id, grantee_type, grantee_id)): Path<(String, Uuid, String, Uuid)>,
+    Path((node_id, grantee_type, grantee_id)): Path<(Uuid, String, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let node = node_from_parts(&node_type, node_id)?;
+    let node = metadata::resolve_node_ref(db, node_id).await?;
     let grantee = grantee_from_parts(&grantee_type)?;
     metadata::remove_grant(db, context.user.id, node, grantee, grantee_id).await?;
     Ok(StatusCode::NO_CONTENT)

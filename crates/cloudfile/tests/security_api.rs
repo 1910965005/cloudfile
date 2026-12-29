@@ -725,7 +725,7 @@ async fn cross_tenant_and_cross_user_object_access_is_denied(pool: PgPool) {
             ),
             (
                 Method::POST,
-                format!("/api/v1/nodes/file/{file_id}/share-links"),
+                format!("/api/v1/nodes/{file_id}/share-links"),
                 Some(json!({})),
             ),
             (
@@ -733,7 +733,7 @@ async fn cross_tenant_and_cross_user_object_access_is_denied(pool: PgPool) {
                 format!("/api/v1/spaces/{alice_space}/sync/snapshot"),
                 None,
             ),
-            (Method::GET, format!("/api/v1/grants/file/{file_id}"), None),
+            (Method::GET, format!("/api/v1/nodes/{file_id}/grants"), None),
         ];
         for (method, uri, body) in checks {
             let response = send(
@@ -932,7 +932,7 @@ async fn share_archive_traversal_names_and_password_rate_limits(pool: PgPool) {
         &app,
         api_request(
             Method::POST,
-            &format!("/api/v1/nodes/folder/{docs_id}/share-links"),
+            &format!("/api/v1/nodes/{docs_id}/share-links"),
             Some(&alice_token),
             Some(json!({ "password": "correct-horse" })),
         ),

@@ -71,7 +71,7 @@ impl From<SyncNodePayload> for SyncNodeStateDto {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSnapshotEntryDto {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub payload: SyncNodeStateDto,
 }
@@ -90,7 +90,7 @@ pub struct SyncSnapshotResponse {
 #[serde(rename_all = "camelCase")]
 pub struct SyncChangeDto {
     pub seq: i64,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub operation: String,
     pub payload: Option<SyncNodeStateDto>,
@@ -107,7 +107,7 @@ impl From<SyncChange> for SyncChangeDto {
         };
         Self {
             seq: change.seq,
-            node_type: change.kind,
+            kind: change.kind,
             node_id: change.node_id,
             operation: change.operation,
             payload,
@@ -191,7 +191,7 @@ pub async fn get_sync_snapshot(
             .entries
             .into_iter()
             .map(|entry| SyncSnapshotEntryDto {
-                node_type: entry.kind,
+                kind: entry.kind,
                 node_id: entry.node_id,
                 payload: SyncNodeStateDto::from(entry.payload),
             })
@@ -208,7 +208,7 @@ pub async fn get_sync_snapshot(
     operation_id = "getSyncChanges",
     params(
         ("space_id" = Uuid, Path, description = "Space ID"),
-        ("cursor" = String, Query, description = "Opaque cursor v1:<generation>:<seq>"),
+        ("cursor" = String, Query, description = "Opaque cursor v2:<generation>:<seq>"),
         ("limit" = Option<i64>, Query, description = "Page size (1-1000)")
     ),
     responses(

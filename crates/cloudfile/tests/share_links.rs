@@ -209,7 +209,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         &app,
         json_request(
             Method::POST,
-            &format!("/api/v1/nodes/file/{}/share-links", file.id),
+            &format!("/api/v1/nodes/{}/share-links", file.id),
             Some(&alice_token),
             Some(json!({})),
         ),
@@ -220,7 +220,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     let token = created["token"].as_str().expect("token").to_owned();
     assert!(token.starts_with("cfsh_"));
     let link_id = created["link"]["id"].as_str().expect("link id").to_owned();
-    assert_eq!(created["link"]["nodeType"], "file");
+    assert_eq!(created["link"]["kind"], "file");
     assert_eq!(created["link"]["permission"], "read");
     let hash: String = sqlx::query_scalar("SELECT token_hash FROM share_link WHERE id = $1")
         .bind(Uuid::parse_str(&link_id).expect("link uuid"))
@@ -235,7 +235,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         &app,
         json_request(
             Method::POST,
-            &format!("/api/v1/nodes/file/{}/share-links", file.id),
+            &format!("/api/v1/nodes/{}/share-links", file.id),
             Some(&bob_token),
             Some(json!({})),
         ),
@@ -248,7 +248,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         &app,
         json_request(
             Method::GET,
-            &format!("/api/v1/nodes/file/{}/share-links", file.id),
+            &format!("/api/v1/nodes/{}/share-links", file.id),
             Some(&alice_token),
             None,
         ),
@@ -273,7 +273,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let meta = json_body(response).await;
-    assert_eq!(meta["nodeType"], "file");
+    assert_eq!(meta["kind"], "file");
     assert_eq!(meta["name"], "hello.txt");
     assert_eq!(meta["sizeBytes"], 11);
 
@@ -303,7 +303,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         &app,
         json_request(
             Method::POST,
-            &format!("/api/v1/nodes/file/{}/share-links", file.id),
+            &format!("/api/v1/nodes/{}/share-links", file.id),
             Some(&alice_token),
             Some(json!({ "expiresAt": future.to_rfc3339() })),
         ),
@@ -419,7 +419,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         &app,
         json_request(
             Method::POST,
-            &format!("/api/v1/nodes/folder/{}/share-links", folder.id),
+            &format!("/api/v1/nodes/{}/share-links", folder.id),
             Some(&alice_token),
             Some(json!({})),
         ),
@@ -440,7 +440,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json_body(response).await["nodeType"], "folder");
+    assert_eq!(json_body(response).await["kind"], "folder");
 
     let response = send(
         &app,

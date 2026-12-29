@@ -32,7 +32,8 @@ pub const STATE_FILE_NAME: &str = ".cloudfile-sync.json";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncedNode {
-    pub node_type: String,
+    #[serde(alias = "nodeType")]
+    pub kind: String,
     pub name: String,
     pub parent_id: Option<Uuid>,
     pub size_bytes: Option<i64>,
@@ -43,10 +44,10 @@ pub struct SyncedNode {
 
 impl SyncedNode {
     fn is_folder(&self) -> bool {
-        self.node_type == "folder"
+        self.kind == "folder"
     }
 
-    fn from_payload(node_type: &str, payload: &Value) -> CliResult<Self> {
+    fn from_payload(kind: &str, payload: &Value) -> CliResult<Self> {
         let parent_id = payload
             .get("parentId")
             .and_then(Value::as_str)
@@ -64,7 +65,7 @@ impl SyncedNode {
             })
             .transpose()?;
         Ok(Self {
-            node_type: node_type.to_owned(),
+            kind: kind.to_owned(),
             name: expect_string(payload, "name")?.to_owned(),
             parent_id,
             size_bytes: payload.get("sizeBytes").and_then(Value::as_i64),
@@ -277,16 +278,9 @@ fn is_reset_error(error: &CliError) -> bool {
         || message.contains("cursor reset")
 }
 
-fn parse_sync_node(
-    node_type: &str,
-    node_id: &str,
-    payload: &Value,
-) -> CliResult<(String, SyncedNode)> {
+fn parse_sync_node(kind: &str, node_id: &str, payload: &Value) -> CliResult<(String, SyncedNode)> {
     Uuid::parse_str(node_id).map_err(|_| CliError::general("sync entry has invalid nodeId"))?;
-    Ok((
-        node_id.to_owned(),
-        SyncedNode::from_payload(node_type, payload)?,
-    ))
+    Ok((node_id.to_owned(), SyncedNode::from_payload(kind, payload)?))
 }
 
 async fn fetch_snapshot(
@@ -320,12 +314,12 @@ async fn fetch_snapshot(
             .into_iter()
             .flatten()
         {
-            let node_type = expect_string(entry, "nodeType")?;
+            let kind = expect_string(entry, "kind")?;
             let node_id = expect_string(entry, "nodeId")?;
             let payload = entry
                 .get("payload")
                 .ok_or_else(|| CliError::general("snapshot entry is missing payload"))?;
-            let (key, node) = parse_sync_node(node_type, node_id, payload)?;
+            let (key, node) = parse_sync_node(kind, node_id, payload)?;
             nodes.insert(key, node);
         }
         match value
@@ -374,7 +368,7 @@ async fn apply_changes(
             .flatten()
         {
             let operation = expect_string(change, "operation")?;
-            let node_type = expect_string(change, "nodeType")?;
+            let kind = expect_string(change, "kind")?;
             let node_id = expect_string(change, "nodeId")?;
             match operation {
                 "delete" => {
@@ -382,7 +376,7 @@ async fn apply_changes(
                 }
                 "upsert" => {
                     if let Some(payload) = change.get("payload").filter(|value| !value.is_null()) {
-                        let (key, node) = parse_sync_node(node_type, node_id, payload)?;
+                        let (key, node) = parse_sync_node(kind, node_id, payload)?;
                         nodes.insert(key, node);
                     }
                 }
@@ -796,7 +790,7 @@ pub async fn push(
         working_nodes.insert(
             key.clone(),
             SyncedNode {
-                node_type: "folder".to_owned(),
+                kind: "folder".to_owned(),
                 name: name.to_owned(),
                 parent_id: parent_uuid,
                 size_bytes: None,
@@ -810,7 +804,7 @@ pub async fn push(
             (
                 key,
                 SyncedNode {
-                    node_type: "folder".to_owned(),
+                    kind: "folder".to_owned(),
                     name: name.to_owned(),
                     parent_id: parent_uuid,
                     size_bytes: None,
@@ -942,7 +936,7 @@ pub async fn push(
             let Some((current_id, current_node)) = remote_map.get(rel) else {
                 continue;
             };
-            if current_id != id || current_node.node_type != prev_node.node_type {
+            if current_id != id || current_node.kind != prev_node.kind {
                 continue;
             }
             let Ok(uuid) = Uuid::parse_str(current_id) else {

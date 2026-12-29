@@ -44,7 +44,7 @@ export function PublicSharePage({ token }: { token: string }) {
     unlockMutation.mutate();
   }
 
-  const isFolder = shareQuery.data?.nodeType === "folder";
+  const isFolder = shareQuery.data?.kind === "folder";
   const currentFolderId = crumbs.length > 0 ? crumbs[crumbs.length - 1]!.id : null;
   const entriesQuery = useQuery({
     queryKey: ["public-share-entries", token, currentFolderId],
@@ -224,7 +224,7 @@ export function PublicSharePage({ token }: { token: string }) {
                 ) : (
                   <div className="public-share-list">
                     {(entriesQuery.data ?? []).map((entry) =>
-                      entry.nodeType === "folder" ? (
+                      entry.kind === "folder" ? (
                         <div className="public-share-row" key={entry.id}>
                           <span className="entry-icon folder" aria-hidden="true">
                             <Folder size={18} />

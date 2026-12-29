@@ -29,7 +29,7 @@ async function parseJson(response: Response): Promise<unknown> {
 }
 
 export interface SearchHit {
-  nodeType: "file" | "folder";
+  kind: "file" | "folder";
   nodeId: string;
   name: string;
   spaceId: string;
@@ -194,7 +194,7 @@ export async function uploadPublicFileRequestBody(
 export interface FileRequestDto {
   id: string;
   spaceId: string;
-  folderId: string;
+  folderId?: string | null;
   tokenPrefix: string;
   title: string;
   description: string;

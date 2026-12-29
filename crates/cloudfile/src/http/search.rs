@@ -42,7 +42,7 @@ pub struct SearchQuery {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHitDto {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -67,7 +67,7 @@ pub struct SearchResponse {
 
 #[derive(FromRow)]
 struct SearchRow {
-    node_type: String,
+    kind: String,
     node_id: Uuid,
     name: String,
     space_id: Uuid,
@@ -181,7 +181,7 @@ pub async fn search_metadata(
     let pattern = format!("%{}%", escape_like(&keyword.to_lowercase()));
     let rows = sqlx::query_as::<_, SearchRow>(
         "WITH hits AS ( \
-             SELECT n.kind AS node_type, n.id AS node_id, n.name, n.space_id, \
+             SELECT n.kind, n.id AS node_id, n.name, n.space_id, \
                     s.name AS space_name, n.parent_id, n.size_bytes, n.content_type, \
                     n.created_by, u.display_name AS created_by_name, n.created_at, n.updated_at \
              FROM node n \
@@ -199,7 +199,7 @@ pub async fn search_metadata(
                AND ($9::bigint IS NULL OR (n.kind = 'file' AND n.size_bytes >= $9)) \
                AND ($10::bigint IS NULL OR (n.kind = 'file' AND n.size_bytes <= $10)) \
          ) \
-         SELECT node_type, node_id, name, space_id, space_name, parent_id, size_bytes, \
+         SELECT kind, node_id, name, space_id, space_name, parent_id, size_bytes, \
                 content_type, created_by, created_by_name, created_at, updated_at, \
                 count(*) OVER() AS total_count \
          FROM hits ORDER BY updated_at DESC, node_id DESC LIMIT $11 OFFSET $12",
@@ -223,7 +223,7 @@ pub async fn search_metadata(
     let items = rows
         .into_iter()
         .map(|row| SearchHitDto {
-            node_type: row.node_type,
+            kind: row.kind,
             node_id: row.node_id,
             name: row.name,
             space_id: row.space_id,

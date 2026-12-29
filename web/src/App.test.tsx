@@ -139,7 +139,7 @@ interface ApiOptions {
   emergencyActive?: boolean;
   shareLinks?: Array<{
     id: string;
-    nodeType: string;
+    kind: string;
     nodeId: string;
     tokenPrefix: string;
     permission: string;
@@ -155,7 +155,7 @@ interface ApiOptions {
     pinnedVersionId?: string | null;
   }>;
   publicShare?: {
-    nodeType: string;
+    kind: string;
     nodeId: string;
     name: string;
     sizeBytes: number | null;
@@ -165,14 +165,14 @@ interface ApiOptions {
   };
   publicEntries?: Array<{
     id: string;
-    nodeType: string;
+    kind: string;
     name: string;
     sizeBytes: number | null;
     contentType: string | null;
     updatedAt: string;
   }>;
   receivedShares?: Array<{
-    nodeType: string;
+    kind: string;
     nodeId: string;
     name: string;
     spaceId: string;
@@ -187,7 +187,7 @@ interface ApiOptions {
   }>;
   outgoingShares?: Array<{
     grantId: string;
-    nodeType: string;
+    kind: string;
     nodeId: string;
     name: string;
     spaceId: string;
@@ -202,7 +202,7 @@ interface ApiOptions {
   }>;
   publicLinks?: Array<{
     id: string;
-    nodeType: string;
+    kind: string;
     nodeId: string;
     name: string;
     spaceId: string | null;
@@ -222,7 +222,7 @@ interface ApiOptions {
     pinnedVersionNo?: number | null;
   }>;
   trash?: Array<{
-    nodeType: "file" | "folder";
+    kind: "file" | "folder";
     nodeId: string;
     name: string;
     spaceId: string;
@@ -260,7 +260,7 @@ interface ApiOptions {
     string,
     Array<{
       id: string;
-      nodeType: string;
+      kind: string;
       nodeId: string;
       granteeType: string;
       granteeId: string;
@@ -515,7 +515,7 @@ function mockApi(options: ApiOptions = {}) {
           if (target) {
             state.entries = state.entries.filter((entry) => entry.id !== entryId);
             state.trash.push({
-              nodeType: target.kind === "folder" ? "folder" : "file",
+              kind: target.kind === "folder" ? "folder" : "file",
               nodeId: target.id,
               name: target.name,
               spaceId: target.spaceId,
@@ -786,38 +786,35 @@ function mockApi(options: ApiOptions = {}) {
           state.publicLinks.filter((link) => link.revokedAt === null),
         );
       }
-      const revokeGrant = path.match(
-        /^\/api\/v1\/grants\/(file|folder)\/([^/]+)\/(user|team)\/([^/]+)$/,
+      const grantAction = path.match(
+        /^\/api\/v1\/nodes\/([^/]+)\/grants\/(user|team)\/([^/]+)$/,
       );
-      if (revokeGrant && state.loggedIn && request.method === "DELETE") {
+      if (grantAction && state.loggedIn && request.method === "DELETE") {
+        const nodeId = grantAction[1]!;
+        const granteeType = grantAction[2]!;
+        const granteeId = grantAction[3]!;
         state.outgoingShares = state.outgoingShares.filter(
           (item) =>
             !(
-              item.nodeType === revokeGrant[1] &&
-              item.nodeId === revokeGrant[2] &&
-              item.granteeType === revokeGrant[3] &&
-              item.granteeId === revokeGrant[4]
+              item.nodeId === nodeId &&
+              item.granteeType === granteeType &&
+              item.granteeId === granteeId
             ),
         );
-        const grants = state.nodeGrants[revokeGrant[2]!] ?? [];
-        state.nodeGrants[revokeGrant[2]!] = grants.filter(
-          (item) =>
-            !(
-              item.nodeType === revokeGrant[1] &&
-              item.granteeType === revokeGrant[3] &&
-              item.granteeId === revokeGrant[4]
-            ),
+        const grants = state.nodeGrants[nodeId] ?? [];
+        state.nodeGrants[nodeId] = grants.filter(
+          (item) => !(item.granteeType === granteeType && item.granteeId === granteeId),
         );
         return new Response(null, { status: 204 });
       }
-      if (revokeGrant && state.loggedIn && request.method === "PUT") {
+      if (grantAction && state.loggedIn && request.method === "PUT") {
+        const nodeId = grantAction[1]!;
+        const granteeType = grantAction[2]!;
+        const granteeId = grantAction[3]!;
         const body = (await request.json()) as { permission: string };
-        const grants = state.nodeGrants[revokeGrant[2]!] ?? [];
+        const grants = state.nodeGrants[nodeId] ?? [];
         const existing = grants.find(
-          (item) =>
-            item.nodeType === revokeGrant[1] &&
-            item.granteeType === revokeGrant[3] &&
-            item.granteeId === revokeGrant[4],
+          (item) => item.granteeType === granteeType && item.granteeId === granteeId,
         );
         if (existing) {
           existing.permission = body.permission;
@@ -825,22 +822,22 @@ function mockApi(options: ApiOptions = {}) {
         } else {
           grants.push({
             id: `grant-${grants.length + 1}`,
-            nodeType: revokeGrant[1]!,
-            nodeId: revokeGrant[2]!,
-            granteeType: revokeGrant[3]!,
-            granteeId: revokeGrant[4]!,
+            kind: state.entries.find((entry) => entry.id === nodeId)?.kind ?? "folder",
+            nodeId,
+            granteeType,
+            granteeId,
             granteeName: "测试用户",
             permission: body.permission,
             createdAt: now,
             updatedAt: now,
           });
         }
-        state.nodeGrants[revokeGrant[2]!] = grants;
+        state.nodeGrants[nodeId] = grants;
         return new Response(null, { status: 204 });
       }
-      const nodeGrantsPath = path.match(/^\/api\/v1\/grants\/(file|folder)\/([^/]+)$/);
+      const nodeGrantsPath = path.match(/^\/api\/v1\/nodes\/([^/]+)\/grants$/);
       if (nodeGrantsPath && state.loggedIn && request.method === "GET") {
-        return jsonResponse(state.nodeGrants[nodeGrantsPath[2]!] ?? []);
+        return jsonResponse(state.nodeGrants[nodeGrantsPath[1]!] ?? []);
       }
       if (path === "/api/v1/directory/users" && state.loggedIn && request.method === "GET") {
         const q = url.searchParams.get("q")?.toLowerCase() ?? "";
@@ -1059,17 +1056,17 @@ function mockApi(options: ApiOptions = {}) {
       ) {
         const kind = path.endsWith("/purge") ? "purge" : "restore";
         const body = (await request.json()) as {
-          entries: Array<{ nodeType: string; nodeId: string }>;
+          entries: Array<{ kind: string; nodeId: string }>;
         };
         const items = body.entries.map((entry, position) => {
           const index = state.trash.findIndex(
-            (item) => item.nodeType === entry.nodeType && item.nodeId === entry.nodeId,
+            (item) => item.kind === entry.kind && item.nodeId === entry.nodeId,
           );
           let released = 0;
           if (index >= 0) {
             released = kind === "purge" ? (state.trash[index]!.sizeBytes ?? 0) : 0;
             const [removed] = state.trash.splice(index, 1);
-            if (kind === "restore" && removed?.nodeType === "file") {
+            if (kind === "restore" && removed?.kind === "file") {
               state.entries.push({
                 ...rootEntries[1],
                 id: removed.nodeId,
@@ -1082,7 +1079,7 @@ function mockApi(options: ApiOptions = {}) {
           }
           return {
             position,
-            nodeType: entry.nodeType,
+            kind: entry.kind,
             nodeId: entry.nodeId,
             status: index >= 0 ? "succeeded" : "failed",
             error: index >= 0 ? null : "not found",
@@ -1119,15 +1116,13 @@ function mockApi(options: ApiOptions = {}) {
       if (path === "/api/v1/trash" && state.loggedIn && request.method === "GET") {
         return jsonResponse(state.trash);
       }
-      const restoreTrash = path.match(/^\/api\/v1\/trash\/(file|folder)\/([^/]+)\/restore$/);
+      const restoreTrash = path.match(/^\/api\/v1\/trash\/([^/]+)\/restore$/);
       if (restoreTrash && state.loggedIn && request.method === "POST") {
-        const index = state.trash.findIndex(
-          (entry) => entry.nodeType === restoreTrash[1] && entry.nodeId === restoreTrash[2],
-        );
+        const index = state.trash.findIndex((entry) => entry.nodeId === restoreTrash[1]);
         if (index < 0) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
         const entry = state.trash[index]!;
         state.trash.splice(index, 1);
-        if (entry.nodeType === "file") {
+        if (entry.kind === "file") {
           state.entries.push({
             ...rootEntries[1],
             id: entry.nodeId,
@@ -1139,16 +1134,14 @@ function mockApi(options: ApiOptions = {}) {
         }
         return new Response(null, { status: 204 });
       }
-      const purgeTrash = path.match(/^\/api\/v1\/trash\/(file|folder)\/([^/]+)$/);
+      const purgeTrash = path.match(/^\/api\/v1\/trash\/([^/]+)$/);
       if (purgeTrash && state.loggedIn && request.method === "DELETE") {
-        const index = state.trash.findIndex(
-          (entry) => entry.nodeType === purgeTrash[1] && entry.nodeId === purgeTrash[2],
-        );
+        const index = state.trash.findIndex((entry) => entry.nodeId === purgeTrash[1]);
         if (index < 0) return jsonResponse({ error: { code: "not_found", message: "not found" } }, 404);
         state.trash.splice(index, 1);
         return new Response(null, { status: 204 });
       }
-      const shareLinksPath = path.match(/^\/api\/v1\/nodes\/(file|folder)\/([^/]+)\/share-links$/);
+      const shareLinksPath = path.match(/^\/api\/v1\/nodes\/([^/]+)\/share-links$/);
       if (shareLinksPath && state.loggedIn) {
         if (request.method === "GET") return jsonResponse(state.shareLinks);
         if (request.method === "POST") {
@@ -1160,10 +1153,11 @@ function mockApi(options: ApiOptions = {}) {
             pinnedVersionId?: string | null;
           };
           state.lastShareCreate = body;
+          const nodeId = shareLinksPath[1]!;
           const link = {
             id: `share-${state.shareLinks.length + 1}`,
-            nodeType: shareLinksPath[1]!,
-            nodeId: shareLinksPath[2]!,
+            kind: state.entries.find((entry) => entry.id === nodeId)?.kind ?? "file",
+            nodeId,
             tokenPrefix: "cfsh_test",
             permission: "read",
             expiresAt: body.expiresAt ?? null,
@@ -1193,7 +1187,7 @@ function mockApi(options: ApiOptions = {}) {
         const q = url.searchParams.get("q")?.toLowerCase() ?? "";
         const all = [
           {
-            nodeType: "folder",
+            kind: "folder",
             nodeId: "019b0000-0000-7000-8000-000000000201",
             name: "项目资料",
             spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -1207,7 +1201,7 @@ function mockApi(options: ApiOptions = {}) {
             updatedAt: now,
           },
           {
-            nodeType: "file",
+            kind: "file",
             nodeId: "019b0000-0000-7000-8000-000000000202",
             name: "说明.txt",
             spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -1711,7 +1705,7 @@ describe("App shell and routes", () => {
     mockApi({
       trash: [
         {
-          nodeType: "file",
+          kind: "file",
           nodeId: "019b0000-0000-7000-8000-000000000601",
           name: "旧报告.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -1740,7 +1734,7 @@ describe("App shell and routes", () => {
     const state = mockApi({
       trash: [
         {
-          nodeType: "file",
+          kind: "file",
           nodeId: "019b0000-0000-7000-8000-000000000602",
           name: "废弃.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -1868,7 +1862,7 @@ describe("App shell and routes", () => {
   it("unlocks a password-protected public share page", async () => {
     let unlocked = false;
     const publicShare = {
-      nodeType: "file",
+      kind: "file",
       nodeId: "019b0000-0000-7000-8000-000000000701",
       name: "机密文件.txt",
       sizeBytes: 1234,
@@ -2004,7 +1998,7 @@ describe("App shell and routes", () => {
   it("renders a public read-only file share page", async () => {
     mockApi({
       publicShare: {
-        nodeType: "file",
+        kind: "file",
         nodeId: "019b0000-0000-7000-8000-000000000701",
         name: "共享文件.txt",
         sizeBytes: 1234,
@@ -2050,7 +2044,7 @@ describe("App shell and routes", () => {
     mockApi({
       receivedShares: [
         {
-          nodeType: "folder",
+          kind: "folder",
           nodeId: "019b0000-0000-7000-8000-000000000801",
           name: "协作文档",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -2083,7 +2077,7 @@ describe("App shell and routes", () => {
       outgoingShares: [
         {
           grantId: "grant-1",
-          nodeType: "folder",
+          kind: "folder",
           nodeId: "019b0000-0000-7000-8000-000000000801",
           name: "协作文档",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -2118,7 +2112,7 @@ describe("App shell and routes", () => {
       publicLinks: [
         {
           id: "link-1",
-          nodeType: "file",
+          kind: "file",
           nodeId: "019b0000-0000-7000-8000-000000000801",
           name: "公开文件.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -2345,7 +2339,7 @@ describe("App shell and routes", () => {
     const state = mockApi({
       trash: [
         {
-          nodeType: "file",
+          kind: "file",
           nodeId: "019b0000-0000-7000-8000-000000000603",
           name: "批量旧文件.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",
@@ -2374,7 +2368,7 @@ describe("App shell and routes", () => {
     const state = mockApi({
       trash: [
         {
-          nodeType: "file",
+          kind: "file",
           nodeId: "019b0000-0000-7000-8000-000000000604",
           name: "恢复A.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",

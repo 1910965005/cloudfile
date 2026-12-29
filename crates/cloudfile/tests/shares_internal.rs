@@ -128,7 +128,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
         &app,
         request(
             Method::PUT,
-            &format!("/api/v1/grants/folder/{}/user/{bob}", shared.id),
+            &format!("/api/v1/nodes/{}/grants/user/{bob}", shared.id),
             &alice_token,
             Some(json!({ "permission": "viewer" })),
         ),
@@ -196,7 +196,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     let received = json_body(response).await;
     let items = received.as_array().expect("received");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["nodeType"], "folder");
+    assert_eq!(items[0]["kind"], "folder");
     assert_eq!(items[0]["nodeId"], shared.id.to_string());
     assert_eq!(items[0]["name"], "Shared");
     assert_eq!(items[0]["spaceId"], alice_space.to_string());
@@ -228,7 +228,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     );
 
     // Node grant list requires space admin/owner.
-    let grant_uri = format!("/api/v1/grants/folder/{}", shared.id);
+    let grant_uri = format!("/api/v1/nodes/{}/grants", shared.id);
     let response = send(&app, request(Method::GET, &grant_uri, &bob_token, None)).await;
     assert!(matches!(
         response.status(),
@@ -244,7 +244,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
         &app,
         request(
             Method::POST,
-            &format!("/api/v1/nodes/folder/{}/share-links", shared.id),
+            &format!("/api/v1/nodes/{}/share-links", shared.id),
             &alice_token,
             Some(json!({})),
         ),
@@ -273,7 +273,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     let items = links.as_array().expect("links");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["name"], "Shared");
-    assert_eq!(items[0]["nodeType"], "folder");
+    assert_eq!(items[0]["kind"], "folder");
     assert!(
         items[0]["tokenPrefix"]
             .as_str()
@@ -287,7 +287,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
         &app,
         request(
             Method::DELETE,
-            &format!("/api/v1/grants/folder/{}/user/{bob}", shared.id),
+            &format!("/api/v1/nodes/{}/grants/user/{bob}", shared.id),
             &alice_token,
             None,
         ),
@@ -336,7 +336,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
         &app,
         request(
             Method::PUT,
-            &format!("/api/v1/grants/file/{}/user/{bob}", root_file.id),
+            &format!("/api/v1/nodes/{}/grants/user/{bob}", root_file.id),
             &alice_token,
             Some(json!({ "permission": "viewer" })),
         ),
@@ -351,7 +351,7 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     let received = json_body(response).await;
     let items = received.as_array().expect("received");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["nodeType"], "file");
+    assert_eq!(items[0]["kind"], "file");
     assert_eq!(items[0]["nodeId"], root_file.id.to_string());
     assert!(file.id != root_file.id);
 }

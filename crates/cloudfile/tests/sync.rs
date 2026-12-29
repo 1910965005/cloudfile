@@ -146,6 +146,22 @@ async fn sync_write_paths_snapshot_changes_cursor_compaction_and_prune(pool: PgP
         }
     );
 
+    // Legacy v1 cursors cannot be upgraded in place; clients must resnapshot.
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("{changes_uri}?cursor=djE6MTow"),
+            &alice_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::GONE);
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "sync_reset_required"
+    );
+
     // Write-path mutations append ordered upserts/tombstones in the same tx.
     let keep = metadata::create_folder(&pool, alice, alice_space, None, "Keep")
         .await

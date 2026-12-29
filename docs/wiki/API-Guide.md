@@ -66,8 +66,8 @@ curl -b "$JAR" -H 'Content-Type: application/json' \
 | `GET /api/v1/spaces/{space_id}/members` | 空间成员列表（displayName/email/role/createdAt） |
 | `PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}` | 空间成员角色（`viewer/editor/admin/owner`；owner/admin 可管理，至少保留一个 owner） |
 | `GET /api/v1/directory/users?q=&limit=`、`GET /api/v1/directory/teams?q=&limit=` | 同租户用户/当前用户所属团队最小查找，用于授权/成员选择 |
-| `GET /api/v1/grants/{node_type}/{node_id}` | 节点授权列表（空间 admin+） |
-| `PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}` | 节点授权（`viewer/editor/admin`；写 `access_changed` 与审计） |
+| `GET /api/v1/nodes/{node_id}/grants` | 节点授权列表（空间 admin+） |
+| `PUT/DELETE /api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}` | 节点授权（`viewer/editor/admin`；写 `access_changed` 与审计） |
 | `GET /api/v1/shares/received`、`/outgoing`、`/public-links` | 共享总览（`limit`/`offset`，最多 200） |
 | `GET /api/v1/folders/{folder_id}/path` | 授权边界内的路径（共享根截断，不暴露无权祖先） |
 
@@ -82,7 +82,7 @@ curl -b "$JAR" -H 'Content-Type: application/json' \
 | `GET/PATCH/DELETE /api/v1/files/{file_id}`、`POST .../move`、`POST .../copy` | 文件信息/重命名/移入回收站/移动/复制 |
 | `GET /api/v1/copy-jobs/{job_id}`、`POST .../cancel` | 文件夹复制进度/取消（`staging` 隐藏根） |
 | `GET/DELETE /api/v1/trash`、`POST /api/v1/trash/purge\|restore`、`GET /api/v1/trash/batches/{batch_id}` | 回收站列表/清空/批量永久删除/批量恢复与逐项结果 |
-| `POST /api/v1/trash/{node_type}/{node_id}/restore`、`DELETE /api/v1/trash/{node_type}/{node_id}` | 单条恢复/永久删除（文件夹子树） |
+| `POST /api/v1/trash/{node_id}/restore`、`DELETE /api/v1/trash/{node_id}` | 单条恢复/永久删除（文件夹子树） |
 | `GET/POST/DELETE /api/v1/files/{file_id}/versions...` | 版本列表/获取/恢复（生成新版本）/下载/删除历史 |
 
 ### 3.4 上传
@@ -129,8 +129,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 | 方法/路径 | 说明 |
 | --- | --- |
-| `POST /api/v1/nodes/{node_type}/{node_id}/share-links` | 创建只读分享：`{ expiresAt?, password?, maxDownloads?, maxViews?, pinnedVersionId? }`；响应一次返回 `token` + `link`；需 editor+；固定版本仅文件分享 |
-| `GET /api/v1/nodes/{node_type}/{node_id}/share-links` | 列出未撤销链接（含密码/次数/固定版本/统计元数据，不含明文 token/密码） |
+| `POST /api/v1/nodes/{node_id}/share-links` | 创建只读分享：`{ expiresAt?, password?, maxDownloads?, maxViews?, pinnedVersionId? }`；响应一次返回 `token` + `link`；需 editor+；固定版本仅文件分享 |
+| `GET /api/v1/nodes/{node_id}/share-links` | 列出未撤销链接（含密码/次数/固定版本/统计元数据，不含明文 token/密码） |
 | `DELETE /api/v1/share-links/{link_id}` | 撤销；立即清除解锁会话 |
 | `GET /api/v1/shares/public-links` | 我的公开链接管理列表（含访问/下载计数与上限、最近访问） |
 | `GET /api/v1/public/shares/{token}` | 公开元数据；计入访问次数；需密码时未解锁返回 401 |

@@ -89,7 +89,7 @@ Web 已提供授权与成员管理入口（后端仍为唯一权限边界）：
 - API 管理入口：
   - 团队：`POST /api/v1/teams`、`PUT/DELETE /api/v1/teams/{team_id}/members/{user_id}`、`POST /api/v1/teams/{team_id}/spaces`
   - 空间成员：`GET /api/v1/spaces/{space_id}/members`、`PUT/DELETE /api/v1/spaces/{space_id}/members/{user_id}`
-  - 节点授权：`GET /api/v1/grants/{node_type}/{node_id}`、`PUT/DELETE /api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}`，权限为 `viewer/editor/admin`
+  - 节点授权：`GET /api/v1/nodes/{node_id}/grants`、`PUT/DELETE /api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}`，权限为 `viewer/editor/admin`
 - 角色边界：
   - 个人空间不支持成员角色（使用节点授权）；
   - 空间/团队必须保留至少一个所有者；

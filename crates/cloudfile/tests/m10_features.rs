@@ -608,7 +608,7 @@ async fn search_activity_and_webhook_delivery(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let search = json_body(response).await;
     assert_eq!(search["items"].as_array().unwrap().len(), 1);
-    assert_eq!(search["items"][0]["nodeType"], "file");
+    assert_eq!(search["items"][0]["kind"], "file");
 
     let response = send(
         &app,

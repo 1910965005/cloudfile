@@ -48,7 +48,7 @@ pub struct CreateShareLinkRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ShareLinkDto {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub token_prefix: String,
     pub permission: String,
@@ -68,7 +68,7 @@ impl From<ShareLink> for ShareLinkDto {
     fn from(link: ShareLink) -> Self {
         Self {
             id: link.id,
-            node_type: link.kind,
+            kind: link.kind,
             node_id: link.node_id,
             token_prefix: link.token_prefix,
             permission: link.permission,
@@ -97,7 +97,7 @@ pub struct CreatedShareLinkResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicShareDto {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub size_bytes: Option<i64>,
@@ -109,7 +109,7 @@ pub struct PublicShareDto {
 impl From<PublicShare> for PublicShareDto {
     fn from(value: PublicShare) -> Self {
         Self {
-            node_type: value.kind,
+            kind: value.kind,
             node_id: value.node_id,
             name: value.name,
             size_bytes: value.size_bytes,
@@ -124,7 +124,7 @@ impl From<PublicShare> for PublicShareDto {
 #[serde(rename_all = "camelCase")]
 pub struct PublicShareEntryDto {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub name: String,
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
@@ -135,7 +135,7 @@ impl From<PublicShareEntry> for PublicShareEntryDto {
     fn from(value: PublicShareEntry) -> Self {
         Self {
             id: value.id,
-            node_type: value.kind,
+            kind: value.kind,
             name: value.name,
             size_bytes: value.size_bytes,
             content_type: value.content_type,
@@ -549,13 +549,10 @@ async fn write_tar_gz_archive(
 /// Create a read-only public share link for an active file or folder.
 #[utoipa::path(
     post,
-    path = "/api/v1/nodes/{node_type}/{node_id}/share-links",
+    path = "/api/v1/nodes/{node_id}/share-links",
     tag = "shares",
     operation_id = "createShareLink",
-    params(
-        ("node_type" = String, Path, description = "Node type: file or folder"),
-        ("node_id" = Uuid, Path, description = "Node ID")
-    ),
+    params(("node_id" = Uuid, Path, description = "Node ID")),
     request_body = CreateShareLinkRequest,
     responses(
         (status = 201, description = "Share link created", body = CreatedShareLinkResponse),
@@ -567,7 +564,7 @@ async fn write_tar_gz_archive(
 pub async fn create_share_link(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id)): Path<(String, Uuid)>,
+    Path(node_id): Path<Uuid>,
     Json(request): Json<CreateShareLinkRequest>,
 ) -> Result<(StatusCode, Json<CreatedShareLinkResponse>), ApiError> {
     let db = database(&state)?;
@@ -576,7 +573,6 @@ pub async fn create_share_link(
     let (link, token) = share::create_share_link(
         db,
         context.user.id,
-        &node_type,
         node_id,
         share::CreateShareLinkOptions {
             expires_at: request.expires_at,
@@ -599,13 +595,10 @@ pub async fn create_share_link(
 /// List active share links for a node.
 #[utoipa::path(
     get,
-    path = "/api/v1/nodes/{node_type}/{node_id}/share-links",
+    path = "/api/v1/nodes/{node_id}/share-links",
     tag = "shares",
     operation_id = "listShareLinks",
-    params(
-        ("node_type" = String, Path, description = "Node type: file or folder"),
-        ("node_id" = Uuid, Path, description = "Node ID")
-    ),
+    params(("node_id" = Uuid, Path, description = "Node ID")),
     responses(
         (status = 200, description = "Active share links", body = Vec<ShareLinkDto>),
         (status = 403, description = "Insufficient permission", body = ErrorResponse),
@@ -615,12 +608,12 @@ pub async fn create_share_link(
 pub async fn list_share_links(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id)): Path<(String, Uuid)>,
+    Path(node_id): Path<Uuid>,
 ) -> Result<Json<Vec<ShareLinkDto>>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
-    let links = share::list_share_links(db, context.user.id, &node_type, node_id).await?;
+    let links = share::list_share_links(db, context.user.id, node_id).await?;
     Ok(Json(links.into_iter().map(ShareLinkDto::from).collect()))
 }
 
@@ -1039,7 +1032,7 @@ pub struct ShareListQuery {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceivedShareDto {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -1056,7 +1049,7 @@ pub struct ReceivedShareDto {
 impl From<share::ReceivedShareItem> for ReceivedShareDto {
     fn from(item: share::ReceivedShareItem) -> Self {
         Self {
-            node_type: item.kind,
+            kind: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1076,7 +1069,7 @@ impl From<share::ReceivedShareItem> for ReceivedShareDto {
 #[serde(rename_all = "camelCase")]
 pub struct OutgoingShareDto {
     pub grant_id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -1094,7 +1087,7 @@ impl From<share::OutgoingShareItem> for OutgoingShareDto {
     fn from(item: share::OutgoingShareItem) -> Self {
         Self {
             grant_id: item.grant_id,
-            node_type: item.kind,
+            kind: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1114,7 +1107,7 @@ impl From<share::OutgoingShareItem> for OutgoingShareDto {
 #[serde(rename_all = "camelCase")]
 pub struct PublicLinkItemDto {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Option<Uuid>,
@@ -1138,7 +1131,7 @@ impl From<share::PublicLinkItem> for PublicLinkItemDto {
     fn from(item: share::PublicLinkItem) -> Self {
         Self {
             id: item.id,
-            node_type: item.kind,
+            kind: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
@@ -1164,7 +1157,7 @@ impl From<share::PublicLinkItem> for PublicLinkItemDto {
 #[serde(rename_all = "camelCase")]
 pub struct NodeGrantDto {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub grantee_type: String,
     pub grantee_id: Uuid,
@@ -1178,7 +1171,7 @@ impl From<share::NodeGrantItem> for NodeGrantDto {
     fn from(item: share::NodeGrantItem) -> Self {
         Self {
             id: item.id,
-            node_type: item.kind,
+            kind: item.kind,
             node_id: item.node_id,
             grantee_type: item.grantee_type,
             grantee_id: item.grantee_id,
@@ -1294,13 +1287,10 @@ pub async fn list_my_public_links(
 /// List grants on a node (space owner/admin).
 #[utoipa::path(
     get,
-    path = "/api/v1/grants/{node_type}/{node_id}",
+    path = "/api/v1/nodes/{node_id}/grants",
     tag = "shares",
     operation_id = "listNodeGrants",
-    params(
-        ("node_type" = String, Path, description = "Node type: file or folder"),
-        ("node_id" = Uuid, Path, description = "Node ID")
-    ),
+    params(("node_id" = Uuid, Path, description = "Node ID")),
     responses(
         (status = 200, description = "Node grants", body = Vec<NodeGrantDto>),
         (status = 403, description = "Insufficient permission", body = ErrorResponse),
@@ -1310,12 +1300,12 @@ pub async fn list_my_public_links(
 pub async fn list_node_grants(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path((node_type, node_id)): Path<(String, Uuid)>,
+    Path(node_id): Path<Uuid>,
 ) -> Result<Json<Vec<NodeGrantDto>>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
-    let rows = share::list_node_grants(db, context.user.id, &node_type, node_id).await?;
+    let rows = share::list_node_grants(db, context.user.id, node_id).await?;
     Ok(Json(rows.into_iter().map(NodeGrantDto::from).collect()))
 }
 
