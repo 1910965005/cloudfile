@@ -2970,3 +2970,41 @@ label > span {
     scroll-behavior: auto !important;
   }
 }
+
+/* F4-B details sections */
+.comment-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-option-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.icon-button.compact {
+  width: 26px;
+  height: 26px;
+}
+
+.favorite-toggle.compact {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.pagination.compact {
+  font-size: 11px;
+}
+
+.pagination.compact .pagination-page {
+  min-width: 26px;
+  height: 26px;
+}
