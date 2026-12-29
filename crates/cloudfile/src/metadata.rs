@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    authz::{self, GrantEffect, Permission},
     preview::{self, PreviewError},
     quota,
     spaces::{self, SpaceRole},
@@ -505,51 +506,21 @@ async fn effective_role_conn(
     actor_id: Uuid,
     node: NodeRef,
 ) -> Result<SpaceRole, MetadataError> {
-    let actor_tenant = active_actor_tenant(&mut *conn, actor_id).await?;
-    let (tenant_id, space_id) = node_scope(&mut *conn, node).await?;
-    if tenant_id != actor_tenant {
+    let access = authz::effective_access_conn(&mut *conn, actor_id, node.id()).await?;
+    if access.kind != node.kind().as_str() {
         return Err(MetadataError::NotFound);
     }
+    access.effective_role.ok_or(MetadataError::NotFound)
+}
 
-    let base = spaces::space_role_for_user(&mut *conn, space_id, actor_id).await?;
-    let grant_permissions = sqlx::query_scalar::<_, String>(
-        "WITH RECURSIVE ancestors AS ( \
-             SELECT id, parent_id FROM node \
-             WHERE id = $2 AND tenant_id = $1 AND space_id = $3 AND deleted_at IS NULL \
-             UNION ALL \
-             SELECT p.id, p.parent_id FROM node p \
-             JOIN ancestors a ON p.id = a.parent_id \
-             WHERE p.kind = 'folder' AND p.deleted_at IS NULL \
-         ) \
-         SELECT g.permission FROM node_grant g \
-         WHERE g.tenant_id = $1 \
-           AND g.node_id IN (SELECT id FROM ancestors) \
-           AND ( \
-             (g.grantee_type = 'user' AND g.grantee_id = $4) \
-             OR (g.grantee_type = 'team' AND g.grantee_id IN ( \
-                 SELECT tm.team_id FROM team_member tm \
-                 JOIN team t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id \
-                 WHERE tm.user_id = $4 AND tm.tenant_id = $1 \
-             )) \
-           )",
-    )
-    .bind(tenant_id)
-    .bind(node.id())
-    .bind(space_id)
-    .bind(actor_id)
-    .fetch_all(&mut *conn)
-    .await?;
-
-    let mut effective = base;
-    for permission in grant_permissions {
-        if let Some(role) = SpaceRole::parse(&permission)
-            && role != SpaceRole::Owner
-            && effective.is_none_or(|current| role > current)
-        {
-            effective = Some(role);
-        }
-    }
-    effective.ok_or(MetadataError::NotFound)
+/// Evaluate the actor's unified effective access, including allow/deny grants,
+/// expiration and the source of the effective permission.
+pub async fn effective_access(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node_id: Uuid,
+) -> Result<authz::EffectiveAccess, MetadataError> {
+    Ok(authz::effective_access(pool, actor_id, node_id).await?)
 }
 
 /// Resolve a canonical node ID to its typed reference for domain APIs that
@@ -1309,7 +1280,8 @@ pub async fn delete_file(
     Ok(())
 }
 
-/// Grant (or replace) viewer/editor/admin access to a folder or file.
+/// Grant (or replace) viewer/editor/admin access to a node using default
+/// allow semantics without expiry.
 pub async fn set_grant(
     pool: &PgPool,
     actor_id: Uuid,
@@ -1317,6 +1289,75 @@ pub async fn set_grant(
     grantee_type: GranteeType,
     grantee_id: Uuid,
     permission: SpaceRole,
+) -> Result<(), MetadataError> {
+    set_grant_with_options(
+        pool,
+        actor_id,
+        node,
+        grantee_type,
+        grantee_id,
+        permission,
+        GrantEffect::Allow,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn set_grant_with_options(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node: NodeRef,
+    grantee_type: GranteeType,
+    grantee_id: Uuid,
+    permission: SpaceRole,
+    effect: GrantEffect,
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<(), MetadataError> {
+    validate_grant_options(permission, expires_at)?;
+    let mut tx = pool.begin().await?;
+    let access =
+        authz::require_permission_conn(&mut tx, actor_id, node.id(), Permission::ManageGrants)
+            .await?;
+    if access.kind != node.kind().as_str() {
+        return Err(MetadataError::NotFound);
+    }
+    ensure_grantee_conn(&mut tx, access.tenant_id, grantee_type, grantee_id).await?;
+    upsert_grant_conn(
+        &mut tx,
+        actor_id,
+        access.tenant_id,
+        node.id(),
+        grantee_type,
+        grantee_id,
+        permission,
+        effect,
+        expires_at,
+    )
+    .await?;
+    sync::notify_access_changed(&mut tx).await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("grant.set")
+            .tenant(access.tenant_id)
+            .actor(actor_id)
+            .target(&access.kind, node.id())
+            .metadata(json!({
+                "granteeType": grantee_type.as_str(),
+                "granteeId": grantee_id,
+                "permission": permission.as_str(),
+                "effect": effect.as_str(),
+                "expiresAt": expires_at,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn validate_grant_options(
+    permission: SpaceRole,
+    expires_at: Option<DateTime<Utc>>,
 ) -> Result<(), MetadataError> {
     if permission == SpaceRole::Owner {
         return Err(MetadataError::Validation(
@@ -1328,12 +1369,22 @@ pub async fn set_grant(
             "invalid grant permission".to_owned(),
         ));
     }
-    let mut tx = pool.begin().await?;
-    let (tenant_id, _, role) = lock_node_space(&mut tx, actor_id, node).await?;
-    if role < SpaceRole::Admin {
-        return Err(MetadataError::Forbidden);
+    if let Some(expires_at) = expires_at
+        && expires_at <= Utc::now()
+    {
+        return Err(MetadataError::Validation(
+            "expiresAt must be in the future".to_owned(),
+        ));
     }
+    Ok(())
+}
 
+async fn ensure_grantee_conn(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    grantee_type: GranteeType,
+    grantee_id: Uuid,
+) -> Result<(), MetadataError> {
     let grantee_exists = match grantee_type {
         GranteeType::User => {
             sqlx::query_scalar::<_, bool>(
@@ -1342,7 +1393,7 @@ pub async fn set_grant(
             )
             .bind(grantee_id)
             .bind(tenant_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?
         }
         GranteeType::Team => {
@@ -1351,22 +1402,36 @@ pub async fn set_grant(
             )
             .bind(grantee_id)
             .bind(tenant_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?
         }
     };
     if !grantee_exists {
         return Err(MetadataError::NotFound);
     }
+    Ok(())
+}
 
-    let node_type = node.kind().as_str();
-    let node_id = node.id();
+#[allow(clippy::too_many_arguments)]
+async fn upsert_grant_conn(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+    node_id: Uuid,
+    grantee_type: GranteeType,
+    grantee_id: Uuid,
+    permission: SpaceRole,
+    effect: GrantEffect,
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<(), MetadataError> {
     sqlx::query(
         "INSERT INTO node_grant \
-         (id, tenant_id, node_id, grantee_type, grantee_id, permission, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         (id, tenant_id, node_id, grantee_type, grantee_id, permission, effect, \
+          expires_at, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (node_id, grantee_type, grantee_id) \
-         DO UPDATE SET permission = EXCLUDED.permission, updated_at = now()",
+         DO UPDATE SET permission = EXCLUDED.permission, effect = EXCLUDED.effect, \
+                       expires_at = EXCLUDED.expires_at, updated_at = now()",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -1374,24 +1439,143 @@ pub async fn set_grant(
     .bind(grantee_type.as_str())
     .bind(grantee_id)
     .bind(permission.as_str())
+    .bind(effect.as_str())
+    .bind(expires_at)
     .bind(actor_id)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
+    Ok(())
+}
 
+#[derive(Debug, Clone)]
+pub struct BulkGrantEntry {
+    pub node_id: Uuid,
+    pub grantee_type: GranteeType,
+    pub grantee_id: Uuid,
+    pub permission: SpaceRole,
+    pub effect: GrantEffect,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BulkGrantRemoval {
+    pub node_id: Uuid,
+    pub grantee_type: GranteeType,
+    pub grantee_id: Uuid,
+}
+
+/// Atomically apply up to 200 grants; any failure rolls back the whole batch.
+pub async fn bulk_set_grants(
+    pool: &PgPool,
+    actor_id: Uuid,
+    entries: &[BulkGrantEntry],
+) -> Result<(), MetadataError> {
+    if entries.is_empty() || entries.len() > 200 {
+        return Err(MetadataError::Validation(
+            "bulk grants require between 1 and 200 entries".to_owned(),
+        ));
+    }
+    for entry in entries {
+        validate_grant_options(entry.permission, entry.expires_at)?;
+    }
+    let mut tx = pool.begin().await?;
+    for entry in entries {
+        let access = authz::require_permission_conn(
+            &mut tx,
+            actor_id,
+            entry.node_id,
+            Permission::ManageGrants,
+        )
+        .await?;
+        ensure_grantee_conn(
+            &mut tx,
+            access.tenant_id,
+            entry.grantee_type,
+            entry.grantee_id,
+        )
+        .await?;
+        upsert_grant_conn(
+            &mut tx,
+            actor_id,
+            access.tenant_id,
+            entry.node_id,
+            entry.grantee_type,
+            entry.grantee_id,
+            entry.permission,
+            entry.effect,
+            entry.expires_at,
+        )
+        .await?;
+        audit::record(
+            &mut tx,
+            &AuditEntry::new("grant.set")
+                .tenant(access.tenant_id)
+                .actor(actor_id)
+                .target(&access.kind, entry.node_id)
+                .metadata(json!({
+                    "granteeType": entry.grantee_type.as_str(),
+                    "granteeId": entry.grantee_id,
+                    "permission": entry.permission.as_str(),
+                    "effect": entry.effect.as_str(),
+                    "expiresAt": entry.expires_at,
+                    "bulk": true,
+                })),
+        )
+        .await?;
+    }
     sync::notify_access_changed(&mut tx).await?;
-    audit::record(
-        &mut tx,
-        &AuditEntry::new("grant.set")
-            .tenant(tenant_id)
-            .actor(actor_id)
-            .target(node_type, node_id)
-            .metadata(json!({
-                "granteeType": grantee_type.as_str(),
-                "granteeId": grantee_id,
-                "permission": permission.as_str(),
-            })),
-    )
-    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Atomically remove up to 200 grants; a missing grant fails the whole batch.
+pub async fn bulk_remove_grants(
+    pool: &PgPool,
+    actor_id: Uuid,
+    entries: &[BulkGrantRemoval],
+) -> Result<(), MetadataError> {
+    if entries.is_empty() || entries.len() > 200 {
+        return Err(MetadataError::Validation(
+            "bulk grant removals require between 1 and 200 entries".to_owned(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    for entry in entries {
+        let access = authz::require_permission_conn(
+            &mut tx,
+            actor_id,
+            entry.node_id,
+            Permission::ManageGrants,
+        )
+        .await?;
+        let result = sqlx::query(
+            "DELETE FROM node_grant \
+             WHERE tenant_id = $1 AND node_id = $2 AND grantee_type = $3 AND grantee_id = $4",
+        )
+        .bind(access.tenant_id)
+        .bind(entry.node_id)
+        .bind(entry.grantee_type.as_str())
+        .bind(entry.grantee_id)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(MetadataError::NotFound);
+        }
+        audit::record(
+            &mut tx,
+            &AuditEntry::new("grant.removed")
+                .tenant(access.tenant_id)
+                .actor(actor_id)
+                .target(&access.kind, entry.node_id)
+                .metadata(json!({
+                    "granteeType": entry.grantee_type.as_str(),
+                    "granteeId": entry.grantee_id,
+                    "bulk": true,
+                })),
+        )
+        .await?;
+    }
+    sync::notify_access_changed(&mut tx).await?;
     tx.commit().await?;
     Ok(())
 }

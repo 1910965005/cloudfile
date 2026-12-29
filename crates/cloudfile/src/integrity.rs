@@ -287,6 +287,18 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
 
     checker
         .check(
+            "expired_node_grant",
+            Severity::Warning,
+            "expired node grants remain stored and are ignored by effective permission checks",
+            "SELECT ng.id::text, count(*) OVER() AS total \
+             FROM node_grant ng \
+             WHERE ng.expires_at IS NOT NULL AND ng.expires_at <= now() \
+             ORDER BY ng.id LIMIT 5",
+        )
+        .await?;
+
+    checker
+        .check(
             "expired_task_lease",
             Severity::Warning,
             "leased tasks have expired leases awaiting worker recovery",

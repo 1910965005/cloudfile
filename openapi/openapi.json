@@ -2829,6 +2829,110 @@
         }
       }
     },
+    "/api/v1/grants/bulk": {
+      "post": {
+        "tags": [
+          "permissions"
+        ],
+        "operationId": "bulkSetGrants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Grants applied atomically"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or grantee not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "permissions"
+        ],
+        "operationId": "bulkRemoveGrants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkGrantRemovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Grants removed atomically"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node or grant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nodes/{node_id}/grants": {
       "get": {
         "tags": [
@@ -2992,6 +3096,58 @@
           },
           "404": {
             "description": "Grant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/{node_id}/permissions/effective": {
+      "get": {
+        "tags": [
+          "permissions"
+        ],
+        "operationId": "getEffectivePermission",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective permission explanation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectivePermissionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Node not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -6527,6 +6683,93 @@
           }
         }
       },
+      "BulkGrantEntryRequest": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "granteeType",
+          "granteeId",
+          "permission"
+        ],
+        "properties": {
+          "effect": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permission": {
+            "type": "string"
+          }
+        }
+      },
+      "BulkGrantRemovalEntryRequest": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "granteeType",
+          "granteeId"
+        ],
+        "properties": {
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BulkGrantRemovalRequest": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkGrantRemovalEntryRequest"
+            }
+          }
+        }
+      },
+      "BulkGrantRequest": {
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkGrantEntryRequest"
+            }
+          }
+        }
+      },
       "CapabilitiesResponse": {
         "type": "object",
         "description": "Feature capabilities for the current deployment.",
@@ -7424,6 +7667,101 @@
           }
         }
       },
+      "EffectiveGrantDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "nodeId",
+          "granteeType",
+          "granteeId",
+          "permission",
+          "effect"
+        ],
+        "properties": {
+          "effect": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "granteeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "granteeType": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permission": {
+            "type": "string"
+          }
+        }
+      },
+      "EffectivePermissionDto": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "kind",
+          "allowed",
+          "source",
+          "denied",
+          "grants"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "baseRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "denied": {
+            "type": "boolean"
+          },
+          "effectiveRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveGrantDto"
+            }
+          },
+          "kind": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "EmergencyModeActivateRequest": {
         "type": "object",
         "required": [
@@ -7917,12 +8255,23 @@
           "granteeType",
           "granteeId",
           "permission",
+          "effect",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "granteeId": {
@@ -8018,12 +8367,23 @@
           "granteeType",
           "granteeId",
           "permission",
+          "effect",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "grantId": {
@@ -8685,6 +9045,7 @@
           "spaceId",
           "spaceName",
           "permission",
+          "effect",
           "granteeType",
           "granteeId",
           "updatedAt"
@@ -8695,6 +9056,16 @@
               "string",
               "null"
             ]
+          },
+          "effect": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "granteeId": {
             "type": "string",
@@ -8994,6 +9365,19 @@
           "permission"
         ],
         "properties": {
+          "effect": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "permission": {
             "type": "string"
           }

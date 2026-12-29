@@ -1041,6 +1041,8 @@ pub struct ReceivedShareDto {
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub grantee_type: String,
     pub grantee_id: Uuid,
     pub updated_at: DateTime<Utc>,
@@ -1058,6 +1060,8 @@ impl From<share::ReceivedShareItem> for ReceivedShareDto {
             size_bytes: item.size_bytes,
             content_type: item.content_type,
             permission: item.permission,
+            effect: item.effect,
+            expires_at: item.expires_at,
             grantee_type: item.grantee_type,
             grantee_id: item.grantee_id,
             updated_at: item.updated_at,
@@ -1079,6 +1083,8 @@ pub struct OutgoingShareDto {
     pub grantee_id: Uuid,
     pub grantee_name: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1097,6 +1103,8 @@ impl From<share::OutgoingShareItem> for OutgoingShareDto {
             grantee_id: item.grantee_id,
             grantee_name: item.grantee_name,
             permission: item.permission,
+            effect: item.effect,
+            expires_at: item.expires_at,
             created_at: item.created_at,
             updated_at: item.updated_at,
         }
@@ -1163,6 +1171,8 @@ pub struct NodeGrantDto {
     pub grantee_id: Uuid,
     pub grantee_name: Option<String>,
     pub permission: String,
+    pub effect: String,
+    pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -1177,6 +1187,8 @@ impl From<share::NodeGrantItem> for NodeGrantDto {
             grantee_id: item.grantee_id,
             grantee_name: item.grantee_name,
             permission: item.permission,
+            effect: item.effect,
+            expires_at: item.expires_at,
             created_at: item.created_at,
             updated_at: item.updated_at,
         }

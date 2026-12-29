@@ -155,41 +155,34 @@ pub async fn search_metadata(
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    let space_ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT sm.space_id FROM space_member sm \
-         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
-         WHERE sm.user_id = $1 AND sm.tenant_id = $2 AND u.status = 'active'",
-    )
-    .bind(context.user.id)
-    .bind(context.user.tenant_id)
-    .fetch_all(db)
-    .await
-    .map_err(db_error)?;
-    if let Some(space_id) = query.space_id
-        && !space_ids.contains(&space_id)
-    {
-        return Err(ApiError::not_found("space not found"));
-    }
-    if space_ids.is_empty() {
-        return Ok(Json(SearchResponse {
-            items: Vec::new(),
-            total: 0,
-            limit,
-            offset,
-        }));
+    if let Some(space_id) = query.space_id {
+        let sql = format!(
+            "{} SELECT EXISTS(SELECT 1 FROM accessible n WHERE n.space_id = $3) \
+             OR EXISTS(SELECT 1 FROM space_member sm \
+                       WHERE sm.space_id = $3 AND sm.user_id = $1 AND sm.tenant_id = $2)",
+            crate::authz::ACCESSIBLE_NODES_CTE
+        );
+        let exists: bool = sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql))
+            .bind(context.user.id)
+            .bind(context.user.tenant_id)
+            .bind(space_id)
+            .fetch_one(db)
+            .await
+            .map_err(db_error)?;
+        if !exists {
+            return Err(ApiError::not_found("space not found"));
+        }
     }
     let pattern = format!("%{}%", escape_like(&keyword.to_lowercase()));
-    let rows = sqlx::query_as::<_, SearchRow>(
-        "WITH hits AS ( \
+    let sql = format!(
+        "{}, hits AS ( \
              SELECT n.kind, n.id AS node_id, n.name, n.space_id, \
                     s.name AS space_name, n.parent_id, n.size_bytes, n.content_type, \
                     n.created_by, u.display_name AS created_by_name, n.created_at, n.updated_at \
-             FROM node n \
+             FROM accessible n \
              JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
              LEFT JOIN app_user u ON u.id = n.created_by AND u.tenant_id = n.tenant_id \
-             WHERE n.tenant_id = $1 AND n.deleted_at IS NULL \
-               AND (n.kind = 'file' OR n.staging_job_id IS NULL) \
-               AND n.space_id = ANY($2::uuid[]) \
+             WHERE (n.kind = 'file' OR n.staging_job_id IS NULL) \
                AND lower(n.name) LIKE $3 ESCAPE '\\' \
                AND ($4::text IS NULL OR $4 = n.kind) \
                AND ($5::uuid IS NULL OR n.space_id = $5) \
@@ -203,22 +196,24 @@ pub async fn search_metadata(
                 content_type, created_by, created_by_name, created_at, updated_at, \
                 count(*) OVER() AS total_count \
          FROM hits ORDER BY updated_at DESC, node_id DESC LIMIT $11 OFFSET $12",
-    )
-    .bind(context.user.tenant_id)
-    .bind(&space_ids)
-    .bind(&pattern)
-    .bind(kind)
-    .bind(query.space_id)
-    .bind(query.owner_id)
-    .bind(query.updated_after)
-    .bind(query.updated_before)
-    .bind(query.min_size)
-    .bind(query.max_size)
-    .bind(limit)
-    .bind(offset)
-    .fetch_all(db)
-    .await
-    .map_err(db_error)?;
+        crate::authz::ACCESSIBLE_NODES_CTE
+    );
+    let rows = sqlx::query_as::<_, SearchRow>(sqlx::AssertSqlSafe(sql))
+        .bind(context.user.id)
+        .bind(context.user.tenant_id)
+        .bind(&pattern)
+        .bind(kind)
+        .bind(query.space_id)
+        .bind(query.owner_id)
+        .bind(query.updated_after)
+        .bind(query.updated_before)
+        .bind(query.min_size)
+        .bind(query.max_size)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(db)
+        .await
+        .map_err(db_error)?;
     let total = rows.first().map(|row| row.total_count).unwrap_or(0);
     let items = rows
         .into_iter()

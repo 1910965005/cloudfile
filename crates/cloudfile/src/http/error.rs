@@ -280,6 +280,20 @@ impl From<PreviewError> for ApiError {
     }
 }
 
+impl From<crate::authz::AuthzError> for ApiError {
+    fn from(error: crate::authz::AuthzError) -> Self {
+        match error {
+            crate::authz::AuthzError::Database(error) => {
+                tracing::error!(error = %error, "authorization database operation failed");
+                Self::internal("internal server error")
+            }
+            crate::authz::AuthzError::Validation(message) => Self::bad_request(message),
+            crate::authz::AuthzError::NotFound => Self::not_found("resource not found"),
+            crate::authz::AuthzError::Forbidden => Self::forbidden("permission denied"),
+        }
+    }
+}
+
 impl From<SyncError> for ApiError {
     fn from(error: SyncError) -> Self {
         match error {
