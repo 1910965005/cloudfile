@@ -130,15 +130,30 @@ ALTER TABLE upload_version_target
         REFERENCES node (tenant_id, id, kind) ON DELETE CASCADE;
 
 -- upload_session parent points at a folder node; purging the folder detaches
--- sessions while preserving upload history.
+-- sessions while preserving upload history. ON DELETE SET NULL cannot include
+-- generated columns, so a trigger enforces the folder kind.
 ALTER TABLE upload_session DROP CONSTRAINT upload_session_parent_same_space;
 ALTER TABLE upload_session
-    ADD COLUMN parent_kind TEXT GENERATED ALWAYS AS (
-        CASE WHEN parent_id IS NULL THEN NULL ELSE 'folder' END
-    ) STORED,
     ADD CONSTRAINT upload_session_parent_same_space
-        FOREIGN KEY (tenant_id, space_id, parent_id, parent_kind)
-        REFERENCES node (tenant_id, space_id, id, kind) ON DELETE SET NULL (parent_id);
+        FOREIGN KEY (tenant_id, space_id, parent_id)
+        REFERENCES node (tenant_id, space_id, id) ON DELETE SET NULL (parent_id);
+
+CREATE OR REPLACE FUNCTION validate_upload_session_parent_kind() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.parent_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM node
+        WHERE id = NEW.parent_id AND tenant_id = NEW.tenant_id
+          AND space_id = NEW.space_id AND kind = 'folder'
+    ) THEN
+        RAISE EXCEPTION 'upload_session parent must reference a folder node';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER upload_session_parent_kind_trigger
+    BEFORE INSERT OR UPDATE OF parent_id, tenant_id, space_id ON upload_session
+    FOR EACH ROW EXECUTE FUNCTION validate_upload_session_parent_kind();
 
 -- file_request targets a folder node. Purging the folder revokes the request
 -- in application code and detaches the node reference without deleting history.
@@ -146,12 +161,26 @@ ALTER TABLE file_request DROP CONSTRAINT file_request_folder_fk;
 ALTER TABLE file_request ALTER COLUMN folder_id DROP NOT NULL;
 ALTER TABLE file_request RENAME COLUMN folder_id TO node_id;
 ALTER TABLE file_request
-    ADD COLUMN node_kind TEXT GENERATED ALWAYS AS (
-        CASE WHEN node_id IS NULL THEN NULL ELSE 'folder' END
-    ) STORED,
     ADD CONSTRAINT file_request_node_same_tenant
-        FOREIGN KEY (tenant_id, space_id, node_id, node_kind)
-        REFERENCES node (tenant_id, space_id, id, kind) ON DELETE SET NULL (node_id);
+        FOREIGN KEY (tenant_id, space_id, node_id)
+        REFERENCES node (tenant_id, space_id, id) ON DELETE SET NULL (node_id);
+
+CREATE OR REPLACE FUNCTION validate_file_request_node_kind() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.node_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM node
+        WHERE id = NEW.node_id AND tenant_id = NEW.tenant_id
+          AND space_id = NEW.space_id AND kind = 'folder'
+    ) THEN
+        RAISE EXCEPTION 'file_request node must reference a folder node';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER file_request_node_kind_trigger
+    BEFORE INSERT OR UPDATE OF node_id, tenant_id, space_id ON file_request
+    FOR EACH ROW EXECUTE FUNCTION validate_file_request_node_kind();
 ALTER INDEX file_request_folder_idx RENAME TO file_request_node_idx;
 
 -- copy_job references are historical and intentionally unconstrained; rename
