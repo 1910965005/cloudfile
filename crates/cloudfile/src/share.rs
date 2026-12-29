@@ -224,6 +224,15 @@ pub enum PublicDownload {
     },
 }
 
+type PublicShareRow = (
+    Uuid,
+    String,
+    String,
+    Option<i64>,
+    Option<String>,
+    DateTime<Utc>,
+);
+
 type PublicEntryRow = (
     Uuid,
     String,
@@ -678,8 +687,7 @@ pub async fn resolve_public_share(
     access_token: Option<&str>,
 ) -> Result<PublicShare, ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
-    let result: Option<(Uuid, String, String, Option<i64>, Option<String>, DateTime<Utc>)> =
-        sqlx::query_as(
+    let result: Option<PublicShareRow> = sqlx::query_as(
             "SELECT n.id, n.kind, n.name, \
                     CASE WHEN n.kind = 'file' THEN COALESCE(v.size_bytes, n.size_bytes) ELSE NULL END, \
                     CASE WHEN n.kind = 'file' THEN COALESCE(v.content_type, n.content_type) ELSE NULL END, \

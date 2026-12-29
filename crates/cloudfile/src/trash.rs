@@ -289,6 +289,15 @@ pub async fn trash_folder(
     trash_node_with_kind(pool, actor_id, folder_id, Some("folder")).await
 }
 
+type RestoreNodeRow = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+);
+
 async fn restore_node_with_kind(
     pool: &PgPool,
     actor_id: Uuid,
@@ -296,7 +305,7 @@ async fn restore_node_with_kind(
     expected_kind: Option<&str>,
 ) -> Result<(), TrashError> {
     let mut tx = pool.begin().await?;
-    let row: Option<(Uuid, Uuid, String, String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+    let row: Option<RestoreNodeRow> = sqlx::query_as(
         "SELECT tenant_id, space_id, kind, name, parent_id, trash_batch \
          FROM node WHERE id = $1 AND deleted_at IS NOT NULL FOR UPDATE",
     )
