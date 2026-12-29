@@ -157,7 +157,7 @@ file_id="$(json_value "$tmp/complete.json" file.id)"
 [ -n "$file_id" ] || fail "seed upload completion failed"
 
 curl -fsS -H "Authorization: Bearer $api_token" -H 'content-type: application/json' \
-  -d '{}' "$base_url/api/v1/nodes/file/${file_id}/share-links" -o "$tmp/share.json"
+  -d '{}' "$base_url/api/v1/nodes/${file_id}/share-links" -o "$tmp/share.json"
 share_token="$(json_value "$tmp/share.json" token)"
 [ -n "$share_token" ] || fail "seed share link failed"
 
