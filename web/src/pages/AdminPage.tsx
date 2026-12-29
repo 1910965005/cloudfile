@@ -63,12 +63,12 @@ export function AdminPage() {
       <AdminNav />
 
       {summary.isPending ? (
-        <div className="route-loading">
+        <div className="route-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           正在读取运维摘要…
         </div>
       ) : summary.isError ? (
-        <div className="empty-state">
+        <div className="empty-state" role="alert">
           <h2>无法读取运维摘要</h2>
           <p className="form-error">{summary.error.message}</p>
           <button className="button secondary" type="button" onClick={() => summary.refetch()}>

@@ -146,12 +146,12 @@ export function AdminQuotaPage() {
       </div>
 
       {spacesQuery.isPending ? (
-        <div className="route-loading">
+        <div className="route-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           正在加载空间配额…
         </div>
       ) : spacesQuery.isError ? (
-        <div className="empty-state">
+        <div className="empty-state" role="alert">
           <h2>无法加载空间配额</h2>
           <p className="form-error">{spacesQuery.error.message}</p>
           <button className="button secondary" type="button" onClick={() => spacesQuery.refetch()}>

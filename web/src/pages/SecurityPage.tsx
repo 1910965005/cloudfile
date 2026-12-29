@@ -98,9 +98,19 @@ export function SecurityPage() {
         {capabilities.isPending || status.isPending ? (
           <p className="settings-note">正在读取安全状态…</p>
         ) : capabilities.isError || status.isError ? (
-          <p className="form-error" role="alert">
-            {(capabilities.error ?? status.error)?.message ?? "读取安全状态失败"}
-          </p>
+          <div className="async-error" role="alert">
+            <span>{(capabilities.error ?? status.error)?.message ?? "读取安全状态失败"}</span>
+            <button
+              className="button secondary compact"
+              type="button"
+              onClick={() => {
+                if (capabilities.isError) void capabilities.refetch();
+                if (status.isError) void status.refetch();
+              }}
+            >
+              重试
+            </button>
+          </div>
         ) : !available ? (
           <p className="notice warning" role="status">
             <ShieldOff size={16} />
