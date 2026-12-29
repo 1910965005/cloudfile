@@ -7,7 +7,9 @@ import {
   createApiToken,
   fetchApiTokens,
   fetchAuthMe,
+  purgeApiToken,
   revokeApiToken,
+  updateApiToken,
   type ApiTokenDto,
 } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
@@ -28,6 +30,16 @@ function tokenStatus(token: ApiTokenDto): { label: string; tone: "active" | "rev
   return { label: "有效", tone: "active" };
 }
 
+function toDateTimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
 export function TokensSettingsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -44,6 +56,12 @@ export function TokensSettingsPage() {
   const [tokenExpires, setTokenExpires] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiTokenDto | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<ApiTokenDto | null>(null);
+  const [showRevoked, setShowRevoked] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editExpires, setEditExpires] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
 
   const createTokenMutation = useMutation({
     mutationFn: () => {
@@ -82,6 +100,33 @@ export function TokensSettingsPage() {
     },
   });
 
+  const updateTokenMutation = useMutation({
+    mutationFn: (input: { id: string; name: string; expiresAt: string | null }) =>
+      updateApiToken(input.id, { name: input.name, expiresAt: input.expiresAt }),
+    onSuccess: async () => {
+      setEditingId(null);
+      setEditError(null);
+      toast.notify("API Token 已更新", "success");
+      await queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
+    },
+    onError: (error) => {
+      setEditError(error.message);
+      toast.notify(error.message, "error");
+    },
+  });
+
+  const purgeTokenMutation = useMutation({
+    mutationFn: (tokenId: string) => purgeApiToken(tokenId),
+    onSuccess: async () => {
+      setPurgeTarget(null);
+      toast.notify("API Token 已删除", "success");
+      await queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
+    },
+    onError: (error) => {
+      toast.notify(error.message, "error");
+    },
+  });
+
   function toggleScope(scope: string) {
     setTokenScopes((previous) =>
       previous.includes(scope)
@@ -104,6 +149,31 @@ export function TokensSettingsPage() {
     createTokenMutation.mutate();
   }
 
+  function startEdit(token: ApiTokenDto) {
+    setEditingId(token.id);
+    setEditName(token.name);
+    setEditExpires(toDateTimeLocal(token.expiresAt));
+    setEditError(null);
+  }
+
+  function handleSaveEdit(token: ApiTokenDto) {
+    if (updateTokenMutation.isPending) return;
+    if (!editName.trim()) {
+      setEditError("Token 名称不能为空");
+      return;
+    }
+    let expiresAt: string | null = null;
+    if (editExpires) {
+      const parsed = new Date(editExpires);
+      if (Number.isNaN(parsed.getTime())) {
+        setEditError("有效期时间格式无效");
+        return;
+      }
+      expiresAt = parsed.toISOString();
+    }
+    updateTokenMutation.mutate({ id: token.id, name: editName.trim(), expiresAt });
+  }
+
   async function copyCreatedToken() {
     if (!createdToken) return;
     try {
@@ -113,6 +183,10 @@ export function TokensSettingsPage() {
       toast.notify("复制失败，请手动选择复制", "error");
     }
   }
+
+  const tokens = tokensQuery.data ?? [];
+  const activeTokens = tokens.filter((token) => !token.revokedAt);
+  const revokedTokens = tokens.filter((token) => Boolean(token.revokedAt));
 
   return (
     <section className="page-stack" aria-labelledby="tokens-settings-title">
@@ -132,7 +206,7 @@ export function TokensSettingsPage() {
           </div>
           <div>
             <h2>创建与管理 API Token</h2>
-            <p>撤销后客户端将立即无法访问 API</p>
+            <p>可原地编辑名称和过期时间；撤销后可折叠或永久删除</p>
           </div>
         </div>
 
@@ -193,8 +267,10 @@ export function TokensSettingsPage() {
           <p className="form-error" role="alert">
             {tokensQuery.error.message}
           </p>
-        ) : (tokensQuery.data ?? []).length === 0 ? (
+        ) : activeTokens.length === 0 && revokedTokens.length === 0 ? (
           <p className="workspace-notice">尚未创建 API Token。</p>
+        ) : activeTokens.length === 0 ? (
+          <p className="workspace-notice">没有有效或已过期的 API Token。</p>
         ) : (
           <div className="simple-table-wrap">
             <table className="simple-table token-table">
@@ -210,11 +286,26 @@ export function TokensSettingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(tokensQuery.data ?? []).map((token) => {
+                {activeTokens.map((token) => {
                   const status = tokenStatus(token);
+                  const editing = editingId === token.id;
                   return (
                     <tr key={token.id}>
-                      <td>{token.name}</td>
+                      <td>
+                        {editing ? (
+                          <input
+                            aria-label="编辑 Token 名称"
+                            value={editName}
+                            maxLength={128}
+                            onChange={(event) => {
+                              setEditName(event.target.value);
+                              setEditError(null);
+                            }}
+                          />
+                        ) : (
+                          token.name
+                        )}
+                      </td>
                       <td>
                         <code>{token.tokenPrefix}…</code>
                       </td>
@@ -240,18 +331,81 @@ export function TokensSettingsPage() {
                           </span>
                         </div>
                       </td>
-                      <td>{token.expiresAt ? formatDate(token.expiresAt) : "不过期"}</td>
                       <td>
-                        {status.tone === "active" ? (
-                          <button
-                            className="text-button danger-text"
-                            type="button"
-                            onClick={() => setRevokeTarget(token)}
-                          >
-                            <Trash2 size={14} />
-                            撤销
-                          </button>
+                        {editing ? (
+                          <input
+                            aria-label="编辑 Token 有效期"
+                            type="datetime-local"
+                            value={editExpires}
+                            onChange={(event) => {
+                              setEditExpires(event.target.value);
+                              setEditError(null);
+                            }}
+                          />
+                        ) : token.expiresAt ? (
+                          formatDate(token.expiresAt)
+                        ) : (
+                          "不过期"
+                        )}
+                        {editing && editError ? (
+                          <p className="form-error" role="alert">
+                            {editError}
+                          </p>
                         ) : null}
+                      </td>
+                      <td>
+                        {editing ? (
+                          <div className="row-actions">
+                            <button
+                              className="button primary compact"
+                              type="button"
+                              disabled={updateTokenMutation.isPending}
+                              onClick={() => handleSaveEdit(token)}
+                            >
+                              {updateTokenMutation.isPending ? "保存中…" : "保存"}
+                            </button>
+                            <button
+                              className="button ghost compact"
+                              type="button"
+                              disabled={updateTokenMutation.isPending}
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditError(null);
+                              }}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="row-actions">
+                            <button
+                              className="text-button"
+                              type="button"
+                              onClick={() => startEdit(token)}
+                            >
+                              编辑
+                            </button>
+                            {status.tone === "active" ? (
+                              <button
+                                className="text-button danger-text"
+                                type="button"
+                                onClick={() => setRevokeTarget(token)}
+                              >
+                                <Trash2 size={14} />
+                                撤销
+                              </button>
+                            ) : (
+                              <button
+                                className="text-button danger-text"
+                                type="button"
+                                onClick={() => setPurgeTarget(token)}
+                              >
+                                <Trash2 size={14} />
+                                删除
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -260,6 +414,60 @@ export function TokensSettingsPage() {
             </table>
           </div>
         )}
+
+        {revokedTokens.length > 0 ? (
+          <div className="revoked-token-section">
+            <button
+              className="button ghost compact"
+              type="button"
+              aria-expanded={showRevoked}
+              onClick={() => setShowRevoked((current) => !current)}
+            >
+              <span>已撤销</span>
+              <span className="cell-muted">（{revokedTokens.length}）</span>
+              <span>{showRevoked ? "收起" : "展开"}</span>
+            </button>
+            {showRevoked ? (
+              <div className="simple-table-wrap">
+                <table className="simple-table token-table">
+                  <thead>
+                    <tr>
+                      <th>名称</th>
+                      <th>前缀</th>
+                      <th>状态</th>
+                      <th>创建时间</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {revokedTokens.map((token) => (
+                      <tr key={token.id}>
+                        <td>{token.name}</td>
+                        <td>
+                          <code>{token.tokenPrefix}…</code>
+                        </td>
+                        <td>
+                          <span className="status-pill status-revoked">已撤销</span>
+                        </td>
+                        <td>{formatDate(token.createdAt)}</td>
+                        <td>
+                          <button
+                            className="text-button danger-text"
+                            type="button"
+                            onClick={() => setPurgeTarget(token)}
+                          >
+                            <Trash2 size={14} />
+                            删除
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </article>
 
       <Dialog.Root
@@ -324,6 +532,29 @@ export function TokensSettingsPage() {
         }}
         onClose={() => {
           if (!revokeTokenMutation.isPending) setRevokeTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(purgeTarget)}
+        title="永久删除 API Token"
+        description={
+          purgeTarget ? (
+            <p>
+              确定永久删除 <strong>{purgeTarget.name}</strong>（{purgeTarget.tokenPrefix}…）的 Token
+              记录吗？此操作不可恢复。
+            </p>
+          ) : null
+        }
+        confirmLabel="确认删除"
+        tone="danger"
+        pending={purgeTokenMutation.isPending}
+        error={purgeTokenMutation.isError ? purgeTokenMutation.error.message : null}
+        onConfirm={() => {
+          if (purgeTarget) purgeTokenMutation.mutate(purgeTarget.id);
+        }}
+        onClose={() => {
+          if (!purgeTokenMutation.isPending) setPurgeTarget(null);
         }}
       />
     </section>

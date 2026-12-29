@@ -45,6 +45,7 @@
 | [F2 统一 node 模型验收](f2-acceptance.md) | 历史验收（F2，v0.6.0） | F2-A–F2-E 验收矩阵、统一 node schema/引用/权限/回收站/API 破坏性清理、升级回滚与发布清单 |
 | [F4 Web/CLI 体验与质量优化规范](f4-web-cli-optimization.md) | 已完成验收（F4，v0.8.0） | WinUI 3 + OneDrive 单设计系统、light/dark/system、品牌/PWA、全站 Web 页面重做、分页/URL 筛选/乐观更新/无障碍/响应式、CLI 质量、测试与发布记录 |
 | [F4 Web/CLI 体验与质量优化验收](f4-acceptance.md) | 当前有效（F4，v0.8.0） | F4-A–F4-F 验收矩阵、独立测试与 Playwright 视觉回归、发布验证清单 |
+| [v0.9.0 公开链接/API Token/个人资料与配额增强](v0.9.0-profile-links-storage.md) | 开发中（v0.9.0） | 公开链接原链接/编辑、API Token 编辑/删除、头像/状态、个人空间配额、迁移 `0026`/`0027` |
 | [v0.8.1 Web 体验修复规范与验收](v0.8.1-web-experience.md) | 已完成验收（v0.8.1） | 字号/密度、详情 Tab、搜索/收藏视图、活动分段加载、上传队列与目录上传、共享来源导航、设置二级页与第二阶段提醒 |
 | [F3 后续功能与权限增强验收](f3-acceptance.md) | 当前有效（F3，v0.7.0） | F3-A–F3-F 验收矩阵、统一权限/deny/过期/批量授权、标签/收藏/评论、统一搜索与 include 聚合、迁移 `0021`–`0025` 与发布清单 |
 | [当前状态](STATUS.md) | **唯一状态源** | `v0.8.1`（Web 修复+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |

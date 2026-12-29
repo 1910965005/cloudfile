@@ -11,7 +11,8 @@ use uuid::Uuid;
 use crate::{
     http::{
         error::{ApiError, ErrorResponse},
-        session::{authenticate, database, require_platform_admin},
+        session::{authenticate, database, require_platform_admin, require_scope},
+        spaces::SCOPE_SPACES_READ,
     },
     quota::{self, SpaceQuota},
     state::AppState,
@@ -39,6 +40,61 @@ impl From<SpaceQuota> for SpaceQuotaDto {
             updated_at: quota.updated_at,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalStorageDto {
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub quota_bytes: i64,
+    pub used_bytes: i64,
+    pub reserved_bytes: i64,
+    pub remaining_bytes: i64,
+    pub file_count: i64,
+    pub folder_count: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Personal space quota and active item counts for the signed-in user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/me/storage",
+    tag = "auth",
+    operation_id = "getMyStorage",
+    responses(
+        (status = 200, description = "Personal space storage usage", body = PersonalStorageDto),
+        (status = 403, description = "API token lacks spaces:read", body = ErrorResponse),
+        (status = 404, description = "Personal space not found", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_storage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<PersonalStorageDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let storage = quota::personal_storage(
+        db,
+        context.user.id,
+        state.upload_settings().default_space_quota_bytes,
+    )
+    .await?;
+    Ok(Json(PersonalStorageDto {
+        space_id: storage.space_id,
+        space_name: storage.space_name,
+        quota_bytes: storage.quota.quota_bytes,
+        used_bytes: storage.quota.used_bytes,
+        reserved_bytes: storage.quota.reserved_bytes,
+        remaining_bytes: (storage.quota.quota_bytes
+            - storage.quota.used_bytes
+            - storage.quota.reserved_bytes)
+            .max(0),
+        file_count: storage.file_count,
+        folder_count: storage.folder_count,
+        updated_at: storage.quota.updated_at,
+    }))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

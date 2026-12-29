@@ -167,6 +167,24 @@ export interface paths {
         delete: operations["revokeApiToken"];
         options?: never;
         head?: never;
+        /** Update editable metadata of an API token owned by the current user. */
+        patch: operations["updateApiToken"];
+        trace?: never;
+    };
+    "/api/v1/auth/api-tokens/{token_id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Permanently delete a revoked or expired API token owned by the current user. */
+        delete: operations["purgeApiToken"];
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -319,6 +337,58 @@ export interface paths {
         };
         /** Return the currently authenticated user and authentication method. */
         get: operations["authMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a cropped square avatar for the current user. */
+        put: operations["uploadAvatar"];
+        post?: never;
+        /** Remove the current user's avatar and fall back to the built-in avatar. */
+        delete: operations["deleteAvatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update editable profile fields for the current user. */
+        put: operations["updateProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal space quota and active item counts for the signed-in user. */
+        get: operations["getMyStorage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1236,10 +1306,28 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Update editable share link fields owned by the current user. */
+        put: operations["updateShareLink"];
         post?: never;
         /** Revoke a share link. */
         delete: operations["revokeShareLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/share-links/{link_id}/rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate a share link token owned by the current user. */
+        post: operations["rotateShareLinkToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1269,7 +1357,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the current user's active public share links (metadata only). */
+        /** List the current user's public share links for owner management. */
         get: operations["listMyPublicLinks"];
         put?: never;
         post?: never;
@@ -1882,6 +1970,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{user_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch a user's avatar bytes within the current tenant. */
+        get: operations["getUserAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks": {
         parameters: {
             query?: never;
@@ -2046,6 +2151,11 @@ export interface components {
             scopes: string[];
             tokenPrefix: string;
         };
+        ApiTokenUpdateRequest: {
+            /** Format: date-time */
+            expiresAt?: string | null;
+            name: string;
+        };
         AuditExportQuery: {
             action?: string | null;
             format?: string | null;
@@ -2081,6 +2191,10 @@ export interface components {
             /** Format: uuid */
             sessionId?: string | null;
             user: components["schemas"]["UserDto"];
+        };
+        AvatarUploadRequest: {
+            contentType: string;
+            dataBase64: string;
         };
         BulkGrantEntryRequest: {
             effect?: string | null;
@@ -2122,9 +2236,12 @@ export interface components {
             webdav: components["schemas"]["WebdavCapabilities"];
         };
         CommentDto: {
+            authorAvatarUrl?: string | null;
             /** Format: uuid */
             authorId: string;
             authorName: string;
+            authorStatusEmoji?: string | null;
+            authorStatusText?: string | null;
             body: string;
             /** Format: date-time */
             createdAt: string;
@@ -2301,7 +2418,7 @@ export interface components {
         };
         CreatedShareLinkResponse: {
             link: components["schemas"]["ShareLinkDto"];
-            /** @description Plaintext share token; shown only once at creation. */
+            /** @description Plaintext share token (also available later from owner link management). */
             token: string;
         };
         DeadTaskDto: {
@@ -2380,10 +2497,13 @@ export interface components {
             role: string;
         };
         DirectoryUserDto: {
+            avatarUrl?: string | null;
             displayName: string;
             email?: string | null;
             /** Format: uuid */
             id: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
         };
         DownloadRequest: {
             /** @description Whether the server may fall back to its default mode. */
@@ -2692,6 +2812,25 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        PersonalStorageDto: {
+            /** Format: int64 */
+            fileCount: number;
+            /** Format: int64 */
+            folderCount: number;
+            /** Format: int64 */
+            quotaBytes: number;
+            /** Format: int64 */
+            remainingBytes: number;
+            /** Format: int64 */
+            reservedBytes: number;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            usedBytes: number;
+        };
         PresignContentRequest: {
             /** @description Optional base64 checksum bound into the signed request header. */
             checksumValue?: string | null;
@@ -2728,6 +2867,11 @@ export interface components {
         PreviewStatusQuery: {
             /** @description Retry a failed or stale preview by resetting it to pending. */
             retry?: boolean | null;
+        };
+        ProfileUpdateRequest: {
+            displayName: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
         };
         PublicDownloadQuery: {
             /**
@@ -2813,9 +2957,24 @@ export interface components {
             /** Format: uuid */
             spaceId?: string | null;
             spaceName?: string | null;
+            token?: string | null;
             tokenPrefix: string;
             /** Format: int64 */
             viewCount: number;
+        };
+        PublicLinkListQuery: {
+            /** @description Include revoked links for owner management (default false). */
+            includeRevoked?: boolean | null;
+            /**
+             * Format: int64
+             * @description Page size (1-200, default 50).
+             */
+            limit?: number | null;
+            /**
+             * Format: int64
+             * @description Offset (default 0).
+             */
+            offset?: number | null;
         };
         PublicManifestDto: {
             entries: components["schemas"]["PublicManifestEntryDto"][];
@@ -3060,11 +3219,14 @@ export interface components {
             updatedAt: string;
         };
         SpaceMemberDto: {
+            avatarUrl?: string | null;
             /** Format: date-time */
             createdAt: string;
             displayName: string;
             email?: string | null;
             role: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
             /** Format: uuid */
             userId: string;
         };
@@ -3280,6 +3442,22 @@ export interface components {
         UpdateCommentRequest: {
             body: string;
         };
+        UpdateShareLinkRequest: {
+            /** @description Remove the existing password. */
+            clearPassword?: boolean;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: int64 */
+            maxDownloads?: number | null;
+            /** Format: int64 */
+            maxViews?: number | null;
+            /** @description New password to set; omit/None to keep the existing password. */
+            password?: string | null;
+            /** Format: uuid */
+            pinnedVersionId?: string | null;
+            /** @description Full desired revocation state (`false` re-enables an unexpired link). */
+            revoked?: boolean;
+        };
         UpdateSpaceQuotaRequest: {
             /** Format: int64 */
             quotaBytes: number;
@@ -3339,6 +3517,9 @@ export interface components {
         };
         UserDto: {
             /** Format: date-time */
+            avatarUpdatedAt?: string | null;
+            avatarUrl?: string | null;
+            /** Format: date-time */
             createdAt: string;
             displayName: string;
             email?: string | null;
@@ -3346,6 +3527,8 @@ export interface components {
             id: string;
             isPlatformAdmin: boolean;
             status: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
             /** Format: uuid */
             tenantId: string;
             /** Format: date-time */
@@ -3906,6 +4089,90 @@ export interface operations {
             };
         };
     };
+    updateApiToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description API token ID */
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiTokenUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Token updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Token not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    purgeApiToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description API token ID */
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Token not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Token is still active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     authConfig: {
         parameters: {
             query?: never;
@@ -4224,6 +4491,166 @@ export interface operations {
             };
             /** @description Unauthenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvatarUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Avatar updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Invalid image */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser session required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Image too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avatar removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Browser session required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Profile updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser session required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Personal space storage usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalStorageDto"];
+                };
+            };
+            /** @description API token lacks spaces:read */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Personal space not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6818,6 +7245,60 @@ export interface operations {
             };
         };
     };
+    updateShareLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share link ID */
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShareLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Share link updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLinkItemDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description API token lacks spaces:write */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Share link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     revokeShareLink: {
         parameters: {
             query?: never;
@@ -6838,6 +7319,47 @@ export interface operations {
                 content?: never;
             };
             /** @description Insufficient permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Share link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rotateShareLinkToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Share link ID */
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share link token rotated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLinkItemDto"];
+                };
+            };
+            /** @description API token lacks spaces:write */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6898,6 +7420,8 @@ export interface operations {
                 limit?: number;
                 /** @description Offset (default 0) */
                 offset?: number;
+                /** @description Include revoked links (default false) */
+                includeRevoked?: boolean;
             };
             header?: never;
             path?: never;
@@ -8596,6 +9120,36 @@ export interface operations {
             };
             /** @description Upload session is not active */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUserAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target user ID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avatar image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Avatar not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

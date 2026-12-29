@@ -208,6 +208,7 @@ interface ApiOptions {
     spaceId: string | null;
     spaceName: string | null;
     tokenPrefix: string;
+    token?: string | null;
     permission: string;
     expiresAt: string | null;
     revokedAt: string | null;
@@ -782,9 +783,20 @@ function mockApi(options: ApiOptions = {}) {
         return jsonResponse(state.outgoingShares);
       }
       if (path === "/api/v1/shares/public-links" && state.loggedIn && request.method === "GET") {
-        return jsonResponse(
-          state.publicLinks.filter((link) => link.revokedAt === null),
-        );
+        return jsonResponse(state.publicLinks);
+      }
+      if (path === "/api/v1/auth/me/storage" && state.loggedIn && request.method === "GET") {
+        return jsonResponse({
+          spaceId: "019b0000-0000-7000-8000-000000000101",
+          spaceName: "个人空间",
+          quotaBytes: 104857600,
+          usedBytes: 1024,
+          reservedBytes: 0,
+          remainingBytes: 104856576,
+          fileCount: 2,
+          folderCount: 1,
+          updatedAt: now,
+        });
       }
       const grantAction = path.match(
         /^\/api\/v1\/nodes\/([^/]+)\/grants\/(user|team)\/([^/]+)$/,
@@ -2119,7 +2131,8 @@ describe("App shell and routes", () => {
           name: "公开文件.txt",
           spaceId: "019b0000-0000-7000-8000-000000000101",
           spaceName: "个人空间",
-          tokenPrefix: "cfsh_abcde",
+          tokenPrefix: "550e8400-e29",
+          token: "550e8400-e29b-41d4-a716-446655440000",
           permission: "read",
           expiresAt: null,
           revokedAt: null,
@@ -2151,7 +2164,8 @@ describe("App shell and routes", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
 
     expect(await screen.findByText("分享链接已撤销")).toBeInTheDocument();
-    expect(await screen.findByText("尚未创建公开分享链接。")).toBeInTheDocument();
+    expect(await screen.findByText("已撤销")).toBeInTheDocument();
+    expect(screen.queryByText("尚未创建公开分享链接。")).not.toBeInTheDocument();
   });
 
 

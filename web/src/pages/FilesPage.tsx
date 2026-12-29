@@ -667,6 +667,7 @@ export function FilesPage() {
         </div>
       ) : null}
 
+
       {selectedEntries.length > 0 ? (
         <div className="batch-bar" role="region" aria-label="批量操作">
           <span>已选择 {selectedEntries.length} 项</span>

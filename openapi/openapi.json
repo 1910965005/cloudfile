@@ -6,7 +6,7 @@
     "license": {
       "name": ""
     },
-    "version": "0.8.1"
+    "version": "0.9.0"
   },
   "paths": {
     "/api/v1/activity": {
@@ -626,6 +626,113 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update editable metadata of an API token owned by the current user.",
+        "operationId": "updateApiToken",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "description": "API token ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiTokenUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Token updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiTokenDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Token not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/api-tokens/{token_id}/purge": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Permanently delete a revoked or expired API token owned by the current user.",
+        "operationId": "purgeApiToken",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "description": "API token ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Token deleted"
+          },
+          "404": {
+            "description": "Token not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Token is still active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/config": {
@@ -1000,6 +1107,188 @@
           },
           "401": {
             "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me/avatar": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Upload a cropped square avatar for the current user.",
+        "operationId": "uploadAvatar",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvatarUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Avatar updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Browser session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Image too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Remove the current user's avatar and fall back to the built-in avatar.",
+        "operationId": "deleteAvatar",
+        "responses": {
+          "200": {
+            "description": "Avatar removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Browser session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me/profile": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update editable profile fields for the current user.",
+        "operationId": "updateProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Profile updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Browser session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me/storage": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Personal space quota and active item counts for the signed-in user.",
+        "operationId": "getMyStorage",
+        "responses": {
+          "200": {
+            "description": "Personal space storage usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalStorageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Personal space not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -4607,6 +4896,77 @@
       }
     },
     "/api/v1/share-links/{link_id}": {
+      "put": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Update editable share link fields owned by the current user.",
+        "operationId": "updateShareLink",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateShareLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Share link updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLinkItemDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "shares"
@@ -4631,6 +4991,59 @@
           },
           "403": {
             "description": "Insufficient permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Share link not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/share-links/{link_id}/rotate-token": {
+      "post": {
+        "tags": [
+          "shares"
+        ],
+        "summary": "Rotate a share link token owned by the current user.",
+        "operationId": "rotateShareLinkToken",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "description": "Share link ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Share link token rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLinkItemDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API token lacks spaces:write",
             "content": {
               "application/json": {
                 "schema": {
@@ -4713,7 +5126,7 @@
         "tags": [
           "shares"
         ],
-        "summary": "List the current user's active public share links (metadata only).",
+        "summary": "List the current user's public share links for owner management.",
         "operationId": "listMyPublicLinks",
         "parameters": [
           {
@@ -4734,6 +5147,15 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "includeRevoked",
+            "in": "query",
+            "description": "Include revoked links (default false)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -7001,6 +7423,42 @@
         }
       }
     },
+    "/api/v1/users/{user_id}/avatar": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Fetch a user's avatar bytes within the current tenant.",
+        "operationId": "getUserAvatar",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Target user ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avatar image bytes"
+          },
+          "404": {
+            "description": "Avatar not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/webhooks": {
       "get": {
         "tags": [
@@ -7464,6 +7922,24 @@
           }
         }
       },
+      "ApiTokenUpdateRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "AuditExportQuery": {
         "type": "object",
         "properties": {
@@ -7592,6 +8068,21 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserDto"
+          }
+        }
+      },
+      "AvatarUploadRequest": {
+        "type": "object",
+        "required": [
+          "contentType",
+          "dataBase64"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "dataBase64": {
+            "type": "string"
           }
         }
       },
@@ -7732,12 +8223,30 @@
           "updatedAt"
         ],
         "properties": {
+          "authorAvatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "authorId": {
             "type": "string",
             "format": "uuid"
           },
           "authorName": {
             "type": "string"
+          },
+          "authorStatusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authorStatusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "body": {
             "type": "string"
@@ -8324,7 +8833,7 @@
           },
           "token": {
             "type": "string",
-            "description": "Plaintext share token; shown only once at creation."
+            "description": "Plaintext share token (also available later from owner link management)."
           }
         }
       },
@@ -8602,6 +9111,12 @@
           "displayName"
         ],
         "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "displayName": {
             "type": "string"
           },
@@ -8614,6 +9129,18 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -9668,6 +10195,57 @@
           }
         }
       },
+      "PersonalStorageDto": {
+        "type": "object",
+        "required": [
+          "spaceId",
+          "spaceName",
+          "quotaBytes",
+          "usedBytes",
+          "reservedBytes",
+          "remainingBytes",
+          "fileCount",
+          "folderCount",
+          "updatedAt"
+        ],
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "folderCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quotaBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remainingBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reservedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PresignContentRequest": {
         "type": "object",
         "properties": {
@@ -9789,6 +10367,29 @@
               "null"
             ],
             "description": "Retry a failed or stale preview by resetting it to pending."
+          }
+        }
+      },
+      "ProfileUpdateRequest": {
+        "type": "object",
+        "required": [
+          "displayName"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -10059,12 +10660,46 @@
               "null"
             ]
           },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "tokenPrefix": {
             "type": "string"
           },
           "viewCount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PublicLinkListQuery": {
+        "type": "object",
+        "properties": {
+          "includeRevoked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Include revoked links for owner management (default false)."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Page size (1-200, default 50)."
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Offset (default 0)."
           }
         }
       },
@@ -10883,6 +11518,12 @@
           "createdAt"
         ],
         "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -10898,6 +11539,18 @@
           },
           "role": {
             "type": "string"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "userId": {
             "type": "string",
@@ -11597,6 +12250,54 @@
           }
         }
       },
+      "UpdateShareLinkRequest": {
+        "type": "object",
+        "properties": {
+          "clearPassword": {
+            "type": "boolean",
+            "description": "Remove the existing password."
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "maxViews": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New password to set; omit/None to keep the existing password."
+          },
+          "pinnedVersionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "revoked": {
+            "type": "boolean",
+            "description": "Full desired revocation state (`false` re-enables an unexpired link)."
+          }
+        }
+      },
       "UpdateSpaceQuotaRequest": {
         "type": "object",
         "required": [
@@ -11803,6 +12504,19 @@
           "updatedAt"
         ],
         "properties": {
+          "avatarUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -11825,6 +12539,18 @@
           },
           "status": {
             "type": "string"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "tenantId": {
             "type": "string",

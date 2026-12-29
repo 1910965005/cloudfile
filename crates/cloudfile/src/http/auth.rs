@@ -1,9 +1,12 @@
 use axum::{
     Json,
+    body::Body,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use bytes::Bytes;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -53,10 +56,19 @@ pub struct UserDto {
     pub is_platform_admin: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub avatar_url: Option<String>,
+    pub avatar_updated_at: Option<DateTime<Utc>>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
 }
 
 impl From<&User> for UserDto {
     fn from(user: &User) -> Self {
+        let avatar_url = identity::avatar_url(
+            user.id,
+            user.avatar_object_key.is_some(),
+            user.avatar_updated_at,
+        );
         Self {
             id: user.id,
             tenant_id: user.tenant_id,
@@ -66,6 +78,10 @@ impl From<&User> for UserDto {
             is_platform_admin: user.is_platform_admin,
             created_at: user.created_at,
             updated_at: user.updated_at,
+            avatar_url,
+            avatar_updated_at: user.avatar_updated_at,
+            status_emoji: user.status_emoji.clone(),
+            status_text: user.status_text.clone(),
         }
     }
 }
@@ -87,8 +103,12 @@ pub struct AuthMeResponse {
 
 impl AuthMeResponse {
     pub fn from_context(context: &AuthContext) -> Self {
+        Self::from_context_user(context, &context.user)
+    }
+
+    pub fn from_context_user(context: &AuthContext, user: &User) -> Self {
         Self {
-            user: UserDto::from(&context.user),
+            user: UserDto::from(user),
             method: context.method.as_str().to_owned(),
             session_id: context.session_id,
             emergency_mode_id: context.emergency_mode_id,
@@ -154,6 +174,28 @@ pub struct ApiTokenCreateRequest {
     pub name: String,
     pub scopes: Vec<String>,
     pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiTokenUpdateRequest {
+    pub name: String,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileUpdateRequest {
+    pub display_name: String,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AvatarUploadRequest {
+    pub content_type: String,
+    pub data_base64: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -744,6 +786,255 @@ pub async fn revoke_api_token(
     } else {
         Err(ApiError::not_found("API token not found"))
     }
+}
+
+/// Update editable metadata of an API token owned by the current user.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/auth/api-tokens/{token_id}",
+    tag = "auth",
+    operation_id = "updateApiToken",
+    params(("token_id" = Uuid, Path, description = "API token ID")),
+    request_body = ApiTokenUpdateRequest,
+    responses(
+        (status = 200, description = "Token updated", body = ApiTokenDto),
+        (status = 400, description = "Invalid request", body = crate::http::error::ErrorResponse),
+        (status = 404, description = "Token not found", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn update_api_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(token_id): Path<Uuid>,
+    Json(request): Json<ApiTokenUpdateRequest>,
+) -> Result<Json<ApiTokenDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let token = identity::update_api_token(
+        db,
+        context.user.id,
+        token_id,
+        &request.name,
+        request.expires_at,
+    )
+    .await?;
+    Ok(Json(ApiTokenDto::from(token)))
+}
+
+/// Permanently delete a revoked or expired API token owned by the current user.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/api-tokens/{token_id}/purge",
+    tag = "auth",
+    operation_id = "purgeApiToken",
+    params(("token_id" = Uuid, Path, description = "API token ID")),
+    responses(
+        (status = 204, description = "Token deleted"),
+        (status = 409, description = "Token is still active", body = crate::http::error::ErrorResponse),
+        (status = 404, description = "Token not found", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn purge_api_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(token_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    identity::purge_api_token(db, context.user.id, token_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn validate_avatar_bytes(content_type: &str, data: &[u8]) -> Result<(), ApiError> {
+    let valid = match content_type {
+        "image/png" => data.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
+        "image/jpeg" => data.starts_with(&[0xff, 0xd8, 0xff]),
+        "image/webp" => data.len() >= 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP",
+        _ => return Err(ApiError::bad_request("unsupported avatar content type")),
+    };
+    if !valid {
+        return Err(ApiError::bad_request(
+            "avatar bytes do not match content type",
+        ));
+    }
+    Ok(())
+}
+
+fn avatar_content_type(value: &str) -> Result<(&'static str, &'static str), ApiError> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "image/png" => Ok(("image/png", "png")),
+        "image/jpeg" => Ok(("image/jpeg", "jpg")),
+        "image/webp" => Ok(("image/webp", "webp")),
+        _ => Err(ApiError::bad_request("unsupported avatar content type")),
+    }
+}
+
+/// Update editable profile fields for the current user.
+#[utoipa::path(
+    put,
+    path = "/api/v1/auth/me/profile",
+    tag = "auth",
+    operation_id = "updateProfile",
+    request_body = ProfileUpdateRequest,
+    responses(
+        (status = 200, description = "Profile updated", body = AuthMeResponse),
+        (status = 400, description = "Invalid request", body = crate::http::error::ErrorResponse),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn update_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ProfileUpdateRequest>,
+) -> Result<Json<AuthMeResponse>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let user = identity::update_user_profile(
+        db,
+        context.user.id,
+        &request.display_name,
+        request.status_emoji.as_deref(),
+        request.status_text.as_deref(),
+    )
+    .await?;
+    Ok(Json(AuthMeResponse::from_context_user(&context, &user)))
+}
+
+/// Upload a cropped square avatar for the current user.
+#[utoipa::path(
+    put,
+    path = "/api/v1/auth/me/avatar",
+    tag = "auth",
+    operation_id = "uploadAvatar",
+    request_body = AvatarUploadRequest,
+    responses(
+        (status = 200, description = "Avatar updated", body = AuthMeResponse),
+        (status = 400, description = "Invalid image", body = crate::http::error::ErrorResponse),
+        (status = 413, description = "Image too large", body = crate::http::error::ErrorResponse),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn upload_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AvatarUploadRequest>,
+) -> Result<Json<AuthMeResponse>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let (content_type, extension) = avatar_content_type(&request.content_type)?;
+    let data = STANDARD
+        .decode(request.data_base64.trim())
+        .map_err(|_| ApiError::bad_request("invalid base64 image data"))?;
+    if data.is_empty() {
+        return Err(ApiError::bad_request("avatar image is empty"));
+    }
+    if data.len() > 1024 * 1024 {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "avatar image must be at most 1 MiB",
+        ));
+    }
+    validate_avatar_bytes(content_type, &data)?;
+    let storage = state
+        .storage()
+        .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
+    let key = format!(
+        "avatars/{}/{}/{}.{}",
+        context.user.tenant_id,
+        context.user.id,
+        Uuid::now_v7(),
+        extension
+    );
+    storage
+        .put_object(&key, Bytes::from(data))
+        .await
+        .map_err(|_| ApiError::bad_gateway("object storage request failed"))?;
+    let (user, old_key) =
+        match identity::set_user_avatar(db, context.user.id, &key, content_type).await {
+            Ok(result) => result,
+            Err(error) => {
+                let _ = storage.delete_object(&key).await;
+                return Err(error.into());
+            }
+        };
+    if let Some(old_key) = old_key {
+        let _ = storage.delete_object(&old_key).await;
+    }
+    Ok(Json(AuthMeResponse::from_context_user(&context, &user)))
+}
+
+/// Remove the current user's avatar and fall back to the built-in avatar.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/me/avatar",
+    tag = "auth",
+    operation_id = "deleteAvatar",
+    responses(
+        (status = 200, description = "Avatar removed", body = AuthMeResponse),
+        (status = 403, description = "Browser session required", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<AuthMeResponse>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_browser_session(&context)?;
+    let (user, old_key) = identity::clear_user_avatar(db, context.user.id).await?;
+    if let (Some(storage), Some(old_key)) = (state.storage(), old_key) {
+        let _ = storage.delete_object(&old_key).await;
+    }
+    Ok(Json(AuthMeResponse::from_context_user(&context, &user)))
+}
+
+/// Fetch a user's avatar bytes within the current tenant.
+#[utoipa::path(
+    get,
+    path = "/api/v1/users/{user_id}/avatar",
+    tag = "auth",
+    operation_id = "getUserAvatar",
+    params(("user_id" = Uuid, Path, description = "Target user ID")),
+    responses(
+        (status = 200, description = "Avatar image bytes"),
+        (status = 404, description = "Avatar not found", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn get_user_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(user_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    let Some((key, content_type)) =
+        identity::get_user_avatar(db, context.user.tenant_id, user_id).await?
+    else {
+        return Err(ApiError::not_found("avatar not found"));
+    };
+    let storage = state
+        .storage()
+        .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
+    let data = storage
+        .get_object(&key)
+        .await
+        .map_err(|error| match error {
+            cloudfile_storage::StorageError::NotFound(_) => ApiError::not_found("avatar not found"),
+            _ => ApiError::bad_gateway("object storage request failed"),
+        })?;
+    let response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "private, max-age=300")
+        .header("x-content-type-options", "nosniff")
+        .body(Body::from(data))
+        .map_err(|_| ApiError::internal("failed to build avatar response"))?;
+    Ok(response)
 }
 
 /// Return whether emergency mode is active. Platform administrators only.

@@ -95,6 +95,20 @@ impl AuthMethod {
     }
 }
 
+/// Build the authenticated-avatar URL for a user, with cache-busting version.
+pub fn avatar_url(
+    user_id: Uuid,
+    has_avatar: bool,
+    updated_at: Option<DateTime<Utc>>,
+) -> Option<String> {
+    has_avatar.then(|| {
+        let version = updated_at
+            .map(|timestamp| timestamp.timestamp_millis())
+            .unwrap_or(0);
+        format!("/api/v1/users/{user_id}/avatar?v={version}")
+    })
+}
+
 #[derive(Debug, Clone, FromRow)]
 pub struct User {
     pub id: Uuid,
@@ -105,6 +119,11 @@ pub struct User {
     pub is_platform_admin: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub avatar_object_key: Option<String>,
+    pub avatar_content_type: Option<String>,
+    pub avatar_updated_at: Option<DateTime<Utc>>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -314,7 +333,8 @@ fn validate_session_ttl(ttl: Duration) -> Result<DateTime<Utc>, IdentityError> {
 async fn fetch_user(conn: &mut PgConnection, user_id: Uuid) -> Result<User, IdentityError> {
     sqlx::query_as::<_, User>(
         "SELECT id, tenant_id, display_name, email, status, is_platform_admin, \
-                created_at, updated_at \
+                created_at, updated_at, avatar_object_key, avatar_content_type, \
+                avatar_updated_at, status_emoji, status_text \
          FROM app_user WHERE id = $1",
     )
     .bind(user_id)
@@ -384,10 +404,17 @@ pub async fn bootstrap_local_admin(
             DateTime<Utc>,
             DateTime<Utc>,
             String,
+            Option<String>,
+            Option<String>,
+            Option<DateTime<Utc>>,
+            Option<String>,
+            Option<String>,
         ),
     >(
         "SELECT u.id, u.tenant_id, u.display_name, u.email, u.status, \
-                u.is_platform_admin, u.created_at, u.updated_at, t.slug \
+                u.is_platform_admin, u.created_at, u.updated_at, t.slug, \
+                u.avatar_object_key, u.avatar_content_type, u.avatar_updated_at, \
+                u.status_emoji, u.status_text \
          FROM local_credential lc \
          JOIN app_user u ON u.id = lc.user_id \
          JOIN tenant t ON t.id = u.tenant_id \
@@ -411,6 +438,11 @@ pub async fn bootstrap_local_admin(
             is_platform_admin: existing.5,
             created_at: existing.6,
             updated_at: existing.7,
+            avatar_object_key: existing.9,
+            avatar_content_type: existing.10,
+            avatar_updated_at: existing.11,
+            status_emoji: existing.12,
+            status_text: existing.13,
         });
     }
 
@@ -423,7 +455,8 @@ pub async fn bootstrap_local_admin(
          (id, tenant_id, display_name, email, status, is_platform_admin) \
          VALUES ($1, $2, $3, NULL, 'active', TRUE) \
          RETURNING id, tenant_id, display_name, email, status, is_platform_admin, \
-                   created_at, updated_at",
+                   created_at, updated_at, avatar_object_key, avatar_content_type, \
+                   avatar_updated_at, status_emoji, status_text",
     )
     .bind(user_id)
     .bind(tenant.id)
@@ -517,10 +550,17 @@ pub async fn provision_oidc_user(
             DateTime<Utc>,
             DateTime<Utc>,
             Uuid,
+            Option<String>,
+            Option<String>,
+            Option<DateTime<Utc>>,
+            Option<String>,
+            Option<String>,
         ),
     >(
         "SELECT u.id, u.tenant_id, u.display_name, u.email, u.status, \
-                u.is_platform_admin, u.created_at, u.updated_at, ei.id \
+                u.is_platform_admin, u.created_at, u.updated_at, ei.id, \
+                u.avatar_object_key, u.avatar_content_type, u.avatar_updated_at, \
+                u.status_emoji, u.status_text \
          FROM external_identity ei \
          JOIN app_user u ON u.id = ei.user_id \
          WHERE ei.issuer = $1 AND ei.subject = $2",
@@ -552,6 +592,11 @@ pub async fn provision_oidc_user(
             is_platform_admin: existing.5,
             created_at: existing.6,
             updated_at: existing.7,
+            avatar_object_key: existing.9,
+            avatar_content_type: existing.10,
+            avatar_updated_at: existing.11,
+            status_emoji: existing.12,
+            status_text: existing.13,
         });
     }
 
@@ -566,7 +611,8 @@ pub async fn provision_oidc_user(
          (id, tenant_id, display_name, email, status, is_platform_admin) \
          VALUES ($1, $2, $3, $4, 'active', FALSE) \
          RETURNING id, tenant_id, display_name, email, status, is_platform_admin, \
-                   created_at, updated_at",
+                   created_at, updated_at, avatar_object_key, avatar_content_type, \
+                   avatar_updated_at, status_emoji, status_text",
     )
     .bind(user_id)
     .bind(tenant_id)
@@ -762,6 +808,11 @@ struct SessionAuthRow {
     is_platform_admin: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    avatar_object_key: Option<String>,
+    avatar_content_type: Option<String>,
+    avatar_updated_at: Option<DateTime<Utc>>,
+    status_emoji: Option<String>,
+    status_text: Option<String>,
 }
 
 /// Validate a browser session token and return its authenticated user.
@@ -776,7 +827,9 @@ pub async fn authenticate_session(
     let row = sqlx::query_as::<_, SessionAuthRow>(
         "SELECT s.id AS session_id, s.auth_method AS session_method, \
                 s.emergency_mode_id, u.id, u.tenant_id, u.display_name, u.email, \
-                u.status, u.is_platform_admin, u.created_at, u.updated_at \
+                u.status, u.is_platform_admin, u.created_at, u.updated_at, \
+                u.avatar_object_key, u.avatar_content_type, u.avatar_updated_at, \
+                u.status_emoji, u.status_text \
          FROM user_session s \
          JOIN app_user u ON u.id = s.user_id \
          LEFT JOIN emergency_mode em ON em.id = s.emergency_mode_id \
@@ -809,6 +862,11 @@ pub async fn authenticate_session(
             is_platform_admin: row.is_platform_admin,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            avatar_object_key: row.avatar_object_key,
+            avatar_content_type: row.avatar_content_type,
+            avatar_updated_at: row.avatar_updated_at,
+            status_emoji: row.status_emoji,
+            status_text: row.status_text,
         },
         method,
         session_id: Some(row.session_id),
@@ -1090,6 +1148,266 @@ pub async fn list_api_tokens(pool: &PgPool, user_id: Uuid) -> Result<Vec<ApiToke
     .fetch_all(pool)
     .await?;
     Ok(tokens)
+}
+
+#[derive(Debug, FromRow)]
+struct ApiTokenPurgeRow {
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+    name: String,
+}
+
+/// Update editable metadata of one API token owned by the user.
+pub async fn update_api_token(
+    pool: &PgPool,
+    user_id: Uuid,
+    token_id: Uuid,
+    name: &str,
+    expires_at: Option<DateTime<Utc>>,
+) -> Result<ApiToken, IdentityError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 128 {
+        return Err(IdentityError::Validation(
+            "API token name must be 1-128 characters".to_owned(),
+        ));
+    }
+    if expires_at.is_some_and(|expiry| expiry <= Utc::now()) {
+        return Err(IdentityError::Validation(
+            "API token expiry must be in the future".to_owned(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let user = fetch_user(&mut tx, user_id).await?;
+    if user.status != "active" {
+        return Err(IdentityError::Forbidden);
+    }
+    let record = sqlx::query_as::<_, ApiTokenRecord>(
+        "UPDATE api_token SET name = $3, expires_at = $4 \
+         WHERE id = $1 AND user_id = $2 \
+         RETURNING id, user_id, name, token_prefix, scopes, expires_at, \
+                   revoked_at, last_used_at, created_at",
+    )
+    .bind(token_id)
+    .bind(user_id)
+    .bind(name)
+    .bind(expires_at)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(IdentityError::NotFound)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("api_token.updated")
+            .tenant(user.tenant_id)
+            .actor(user_id)
+            .target("api_token", token_id)
+            .metadata(json!({
+                "name": record.name,
+                "expiresAt": record.expires_at,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(record.metadata())
+}
+
+/// Permanently remove an API token record after it is revoked or expired.
+pub async fn purge_api_token(
+    pool: &PgPool,
+    user_id: Uuid,
+    token_id: Uuid,
+) -> Result<(), IdentityError> {
+    let mut tx = pool.begin().await?;
+    let user = fetch_user(&mut tx, user_id).await?;
+    let record = sqlx::query_as::<_, ApiTokenPurgeRow>(
+        "SELECT revoked_at, expires_at, name FROM api_token \
+         WHERE id = $1 AND user_id = $2 FOR UPDATE",
+    )
+    .bind(token_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(IdentityError::NotFound)?;
+    let expired = record.expires_at.is_some_and(|expiry| expiry <= Utc::now());
+    if record.revoked_at.is_none() && !expired {
+        return Err(IdentityError::Conflict(
+            "API token must be revoked or expired before deletion".to_owned(),
+        ));
+    }
+    sqlx::query("DELETE FROM api_token WHERE id = $1 AND user_id = $2")
+        .bind(token_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("api_token.purged")
+            .tenant(user.tenant_id)
+            .actor(user_id)
+            .target("api_token", token_id)
+            .metadata(json!({ "name": record.name })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Update editable profile fields for the current user.
+pub async fn update_user_profile(
+    pool: &PgPool,
+    user_id: Uuid,
+    display_name: &str,
+    status_emoji: Option<&str>,
+    status_text: Option<&str>,
+) -> Result<User, IdentityError> {
+    let display_name = display_name.trim();
+    if display_name.is_empty() || display_name.chars().count() > 80 {
+        return Err(IdentityError::Validation(
+            "displayName must be 1-80 characters".to_owned(),
+        ));
+    }
+    let status_emoji = status_emoji
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if status_emoji.is_some_and(|value| value.chars().count() > 16) {
+        return Err(IdentityError::Validation(
+            "statusEmoji must be at most 16 characters".to_owned(),
+        ));
+    }
+    let status_text = status_text.map(str::trim).filter(|value| !value.is_empty());
+    if status_text.is_some_and(|value| value.chars().count() > 100) {
+        return Err(IdentityError::Validation(
+            "statusText must be at most 100 characters".to_owned(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let user = sqlx::query_as::<_, User>(
+        "UPDATE app_user SET display_name = $2, status_emoji = $3, status_text = $4, \
+                updated_at = now() \
+         WHERE id = $1 AND status = 'active' \
+         RETURNING id, tenant_id, display_name, email, status, is_platform_admin, \
+                   created_at, updated_at, avatar_object_key, avatar_content_type, \
+                   avatar_updated_at, status_emoji, status_text",
+    )
+    .bind(user_id)
+    .bind(display_name)
+    .bind(status_emoji)
+    .bind(status_text)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(IdentityError::NotFound)?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("user.profile_updated")
+            .tenant(user.tenant_id)
+            .actor(user_id)
+            .target("user", user_id)
+            .metadata(json!({
+                "displayName": user.display_name,
+                "statusEmoji": user.status_emoji,
+                "statusText": user.status_text,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(user)
+}
+
+/// Set avatar object metadata, returning the new user and previous object key.
+pub async fn set_user_avatar(
+    pool: &PgPool,
+    user_id: Uuid,
+    object_key: &str,
+    content_type: &str,
+) -> Result<(User, Option<String>), IdentityError> {
+    let mut tx = pool.begin().await?;
+    let previous: Option<(Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT avatar_object_key, tenant_id FROM app_user WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((old_key, tenant_id)) = previous else {
+        return Err(IdentityError::NotFound);
+    };
+    let user = sqlx::query_as::<_, User>(
+        "UPDATE app_user SET avatar_object_key = $2, avatar_content_type = $3, \
+                avatar_updated_at = now(), updated_at = now() \
+         WHERE id = $1 \
+         RETURNING id, tenant_id, display_name, email, status, is_platform_admin, \
+                   created_at, updated_at, avatar_object_key, avatar_content_type, \
+                   avatar_updated_at, status_emoji, status_text",
+    )
+    .bind(user_id)
+    .bind(object_key)
+    .bind(content_type)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("user.avatar_updated")
+            .tenant(tenant_id)
+            .actor(user_id)
+            .target("user", user_id)
+            .metadata(json!({ "contentType": content_type })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((user, old_key))
+}
+
+/// Remove avatar object metadata, returning the new user and previous key.
+pub async fn clear_user_avatar(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<(User, Option<String>), IdentityError> {
+    let mut tx = pool.begin().await?;
+    let previous: Option<(Option<String>, Uuid)> = sqlx::query_as(
+        "SELECT avatar_object_key, tenant_id FROM app_user WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((old_key, tenant_id)) = previous else {
+        return Err(IdentityError::NotFound);
+    };
+    let user = sqlx::query_as::<_, User>(
+        "UPDATE app_user SET avatar_object_key = NULL, avatar_content_type = NULL, \
+                avatar_updated_at = NULL, updated_at = now() \
+         WHERE id = $1 \
+         RETURNING id, tenant_id, display_name, email, status, is_platform_admin, \
+                   created_at, updated_at, avatar_object_key, avatar_content_type, \
+                   avatar_updated_at, status_emoji, status_text",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("user.avatar_removed")
+            .tenant(tenant_id)
+            .actor(user_id)
+            .target("user", user_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((user, old_key))
+}
+
+/// Fetch avatar object metadata for a user in the same tenant.
+pub async fn get_user_avatar(
+    pool: &PgPool,
+    actor_tenant_id: Uuid,
+    target_user_id: Uuid,
+) -> Result<Option<(String, String)>, IdentityError> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT avatar_object_key, avatar_content_type FROM app_user \
+         WHERE id = $1 AND tenant_id = $2 AND avatar_object_key IS NOT NULL",
+    )
+    .bind(target_user_id)
+    .bind(actor_tenant_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
 }
 
 /// Revoke one API token owned by the user.

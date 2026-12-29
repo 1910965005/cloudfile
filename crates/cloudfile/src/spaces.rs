@@ -871,6 +871,10 @@ pub struct DirectoryUser {
     pub id: Uuid,
     pub display_name: String,
     pub email: Option<String>,
+    pub avatar_object_key: Option<String>,
+    pub avatar_updated_at: Option<DateTime<Utc>>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -885,6 +889,10 @@ pub struct SpaceMemberView {
     pub user_id: Uuid,
     pub display_name: String,
     pub email: Option<String>,
+    pub avatar_object_key: Option<String>,
+    pub avatar_updated_at: Option<DateTime<Utc>>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
     pub role: String,
     pub created_at: DateTime<Utc>,
 }
@@ -900,7 +908,8 @@ pub async fn search_directory_users(
     let actor = active_actor(&mut tx, actor_id).await?;
     let query = query.trim();
     let rows = sqlx::query_as::<_, DirectoryUser>(
-        "SELECT id, display_name, email FROM app_user \
+        "SELECT id, display_name, email, avatar_object_key, avatar_updated_at, \
+                status_emoji, status_text FROM app_user \
          WHERE tenant_id = $1 AND status = 'active' \
            AND ($2 = '' OR strpos(lower(display_name), lower($2)) > 0 \
                 OR strpos(lower(email), lower($2)) > 0) \
@@ -965,7 +974,8 @@ pub async fn list_space_members(
         .await?
         .ok_or(SpaceError::NotFound)?;
     let rows = sqlx::query_as::<_, SpaceMemberView>(
-        "SELECT sm.user_id, u.display_name, u.email, sm.role, sm.created_at \
+        "SELECT sm.user_id, u.display_name, u.email, u.avatar_object_key, \
+                u.avatar_updated_at, u.status_emoji, u.status_text, sm.role, sm.created_at \
          FROM space_member sm \
          JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
          WHERE sm.space_id = $1 AND sm.tenant_id = $2 AND u.status = 'active' \

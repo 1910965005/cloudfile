@@ -218,7 +218,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     assert_eq!(response.status(), StatusCode::CREATED);
     let created = json_body(response).await;
     let token = created["token"].as_str().expect("token").to_owned();
-    assert!(token.starts_with("cfsh_"));
+    assert!(Uuid::parse_str(&token).is_ok());
     let link_id = created["link"]["id"].as_str().expect("link id").to_owned();
     assert_eq!(created["link"]["kind"], "file");
     assert_eq!(created["link"]["permission"], "read");
@@ -229,6 +229,13 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         .expect("token hash");
     assert_eq!(hash.len(), 64);
     assert_ne!(hash, token);
+    let stored_token: Option<String> =
+        sqlx::query_scalar("SELECT token FROM share_link WHERE id = $1")
+            .bind(Uuid::parse_str(&link_id).expect("link uuid"))
+            .fetch_one(&pool)
+            .await
+            .expect("stored token");
+    assert_eq!(stored_token.as_deref(), Some(token.as_str()));
 
     // Create requires editor role in the source space.
     let response = send(
@@ -690,4 +697,223 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     for blob_id in [file_blob, outside_blob, inside_blob, deep_blob] {
         let _ = storage.delete_object(&format!("blobs/{blob_id}")).await;
     }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn public_link_management_updates_rotates_and_lists_revoked(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice2").await;
+    let space_id = personal_space(&pool, alice).await;
+    let alice_token = token_for(
+        &pool,
+        alice,
+        "alice-share-manage",
+        &["spaces:read", "spaces:write"],
+    )
+    .await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+    let (file, _blob) = create_file_with_blob(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        None,
+        "managed.txt",
+        b"managed share",
+    )
+    .await;
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/nodes/{}/share-links", file.id),
+            Some(&alice_token),
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let token = created["token"].as_str().expect("token").to_owned();
+    let link_id = created["link"]["id"].as_str().expect("link id").to_owned();
+
+    // Owner listing includes the original UUIDv4 token.
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            "/api/v1/shares/public-links?includeRevoked=true",
+            Some(&alice_token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let links = json_body(response).await;
+    assert_eq!(links[0]["token"], token);
+
+    // Inline edit: password, limits, expiry and pinned state.
+    let expiry = chrono::Utc::now() + chrono::Duration::hours(2);
+    let response = send(
+        &app,
+        json_request(
+            Method::PUT,
+            &format!("/api/v1/share-links/{link_id}"),
+            Some(&alice_token),
+            Some(json!({
+                "expiresAt": expiry.to_rfc3339(),
+                "password": "secret-pass",
+                "clearPassword": false,
+                "maxDownloads": 5,
+                "maxViews": 7,
+                "pinnedVersionId": null,
+                "revoked": false
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let updated = json_body(response).await;
+    assert_eq!(updated["passwordProtected"], true);
+    assert_eq!(updated["maxDownloads"], 5);
+    assert_eq!(updated["maxViews"], 7);
+    assert_eq!(updated["token"], token);
+
+    // Cannot set a limit below the observed count; currently zero so 0 is invalid.
+    let response = send(
+        &app,
+        json_request(
+            Method::PUT,
+            &format!("/api/v1/share-links/{link_id}"),
+            Some(&alice_token),
+            Some(json!({
+                "expiresAt": null,
+                "clearPassword": true,
+                "maxDownloads": 0,
+                "maxViews": null,
+                "pinnedVersionId": null,
+                "revoked": false
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // Revoke, verify default list hides it, includeRevoked shows it, public is 404.
+    let response = send(
+        &app,
+        json_request(
+            Method::PUT,
+            &format!("/api/v1/share-links/{link_id}"),
+            Some(&alice_token),
+            Some(json!({
+                "expiresAt": null,
+                "clearPassword": true,
+                "maxDownloads": null,
+                "maxViews": null,
+                "pinnedVersionId": null,
+                "revoked": true
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(json_body(response).await["revokedAt"].is_string());
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            "/api/v1/shares/public-links",
+            Some(&alice_token),
+            None,
+        ),
+    )
+    .await;
+    assert!(
+        json_body(response)
+            .await
+            .as_array()
+            .expect("links")
+            .is_empty()
+    );
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{token}"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // Re-enable and rotate token: old token stops working, new token works.
+    let response = send(
+        &app,
+        json_request(
+            Method::PUT,
+            &format!("/api/v1/share-links/{link_id}"),
+            Some(&alice_token),
+            Some(json!({
+                "expiresAt": null,
+                "clearPassword": false,
+                "password": null,
+                "maxDownloads": null,
+                "maxViews": null,
+                "pinnedVersionId": null,
+                "revoked": false
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/share-links/{link_id}/rotate-token"),
+            Some(&alice_token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let rotated = json_body(response).await;
+    let new_token = rotated["token"].as_str().expect("new token");
+    assert!(Uuid::parse_str(new_token).is_ok());
+    assert_ne!(new_token, token);
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{token}"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{new_token}"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
 }

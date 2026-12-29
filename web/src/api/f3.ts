@@ -49,6 +49,9 @@ export interface CommentDto {
   nodeId: string;
   authorId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
+  authorStatusEmoji?: string | null;
+  authorStatusText?: string | null;
   body: string;
   editedAt: string | null;
   createdAt: string;

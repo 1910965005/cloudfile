@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
+  HardDrive,
   KeyRound,
   Monitor,
   Moon,
@@ -15,6 +16,8 @@ import {
 
 import { fetchAuthMe } from "../api/auth";
 import { SettingsNav } from "../components/SettingsNav";
+import { StorageUsage } from "../components/StorageUsage";
+import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { modeLabels, useTheme, type ThemeMode } from "../theme/ThemeProvider";
 
 const modes: Array<{ id: ThemeMode; icon: typeof Sun }> = [
@@ -54,18 +57,25 @@ export function SettingsPage() {
             </div>
             <div>
               <h2>账户</h2>
-              <p>当前登录身份与账户资料</p>
+              <p>管理头像、显示名称与当前状态</p>
+            </div>
+          </div>
+          <div className="settings-account-summary">
+            <UserAvatar
+              user={{
+                id: user?.id,
+                displayName: user?.displayName,
+                avatarUrl: user?.avatarUrl,
+              }}
+              size="lg"
+            />
+            <div className="cell-stack">
+              <strong>{user?.displayName ?? "—"}</strong>
+              <UserStatus emoji={user?.statusEmoji} text={user?.statusText} />
+              <span className="cell-muted">{user?.email ?? "未绑定邮箱"}</span>
             </div>
           </div>
           <dl className="detail-list">
-            <div>
-              <dt>显示名称</dt>
-              <dd>{user?.displayName ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>邮箱</dt>
-              <dd>{user?.email ?? "未绑定邮箱"}</dd>
-            </div>
             <div>
               <dt>登录方式</dt>
               <dd>
@@ -79,8 +89,24 @@ export function SettingsPage() {
           </dl>
           <div className="settings-card-footer">
             <Link className="button secondary" to="/settings/account">
-              查看账户信息
+              编辑个人资料
             </Link>
+          </div>
+        </article>
+
+        <article className="settings-card">
+          <div className="settings-card-head">
+            <div className="settings-icon">
+              <HardDrive size={20} />
+            </div>
+            <div>
+              <h2>个人空间用量</h2>
+              <p>仅统计你的个人空间配额、用量与文件数量</p>
+            </div>
+          </div>
+          <StorageUsage />
+          <div className="settings-card-footer">
+            <span className="cell-muted">团队/共享空间不计入此统计</span>
           </div>
         </article>
 

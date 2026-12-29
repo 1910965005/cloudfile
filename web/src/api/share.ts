@@ -8,6 +8,7 @@ export type PublicShareEntryDto = components["schemas"]["PublicShareEntryDto"];
 export type ReceivedShareDto = components["schemas"]["ReceivedShareDto"];
 export type OutgoingShareDto = components["schemas"]["OutgoingShareDto"];
 export type PublicLinkItemDto = components["schemas"]["PublicLinkItemDto"];
+export type UpdateShareLinkRequest = components["schemas"]["UpdateShareLinkRequest"];
 export type NodeGrantDto = components["schemas"]["NodeGrantDto"];
 export type PublicShareUnlockResponse = components["schemas"]["PublicShareUnlockResponse"];
 export type DirectoryUserDto = components["schemas"]["DirectoryUserDto"];
@@ -186,10 +187,35 @@ export async function fetchOutgoingShares(): Promise<OutgoingShareDto[]> {
 
 export async function fetchMyPublicLinks(): Promise<PublicLinkItemDto[]> {
   const { data, error, response } = await api.GET("/api/v1/shares/public-links", {
-    params: { query: { limit: 100, offset: 0 } },
+    params: { query: { limit: 100, offset: 0, includeRevoked: true } },
   });
   if (!response.ok || !data) {
     throw new Error(errorMessage(error, response.status, "公开链接列表请求失败"));
+  }
+  return data;
+}
+
+export async function updateShareLink(
+  linkId: string,
+  input: UpdateShareLinkRequest,
+): Promise<PublicLinkItemDto> {
+  const { data, error, response } = await api.PUT("/api/v1/share-links/{link_id}", {
+    params: { path: { link_id: linkId } },
+    body: input,
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "更新公开链接失败"));
+  }
+  return data;
+}
+
+export async function rotateShareLinkToken(linkId: string): Promise<PublicLinkItemDto> {
+  const { data, error, response } = await api.POST(
+    "/api/v1/share-links/{link_id}/rotate-token",
+    { params: { path: { link_id: linkId } } },
+  );
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "重新生成公开链接失败"));
   }
   return data;
 }

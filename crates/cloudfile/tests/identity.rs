@@ -2,10 +2,12 @@ use chrono::{Duration, Utc};
 use cloudfile::{
     identity::{
         self, AuthMethod, IdentityError, activate_emergency_mode, active_emergency_mode,
-        authenticate_api_token, authenticate_session, bootstrap_local_admin, create_api_token,
-        create_emergency_session, deactivate_emergency_mode, list_api_tokens, login_local_admin,
-        revoke_api_token, revoke_session,
+        authenticate_api_token, authenticate_session, bootstrap_local_admin, clear_user_avatar,
+        create_api_token, create_emergency_session, deactivate_emergency_mode, get_user_avatar,
+        list_api_tokens, login_local_admin, purge_api_token, revoke_api_token, revoke_session,
+        set_user_avatar, update_api_token, update_user_profile,
     },
+    metadata, quota,
     spaces::{SpaceRole, list_spaces},
 };
 use sqlx::PgPool;
@@ -320,4 +322,104 @@ async fn emergency_mode_is_bounded_audited_and_revokes_sessions(pool: PgPool) {
     .await
     .expect("critical audit entry exists");
     assert_eq!(severity, "critical");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn token_update_purge_profile_avatar_and_personal_storage(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        ADMIN_USERNAME,
+        ADMIN_PASSWORD,
+    )
+    .await
+    .expect("bootstrap succeeds");
+
+    let issued = create_api_token(
+        &pool,
+        admin.id,
+        "editable",
+        &["spaces:read".to_owned()],
+        None,
+    )
+    .await
+    .expect("token issues");
+    let expiry = Utc::now() + Duration::days(30);
+    let updated = update_api_token(&pool, admin.id, issued.record.id, "renamed", Some(expiry))
+        .await
+        .expect("token updates");
+    assert_eq!(updated.name, "renamed");
+    assert_eq!(
+        updated.expires_at.map(|value| value.timestamp()),
+        Some(expiry.timestamp())
+    );
+    assert!(matches!(
+        purge_api_token(&pool, admin.id, issued.record.id).await,
+        Err(IdentityError::Conflict(_))
+    ));
+    assert!(
+        revoke_api_token(&pool, admin.id, issued.record.id)
+            .await
+            .expect("revoke succeeds")
+    );
+    purge_api_token(&pool, admin.id, issued.record.id)
+        .await
+        .expect("revoked token purges");
+    assert!(
+        list_api_tokens(&pool, admin.id)
+            .await
+            .expect("list")
+            .is_empty()
+    );
+
+    let profile = update_user_profile(&pool, admin.id, "New Admin", Some("📅"), Some("会议中"))
+        .await
+        .expect("profile updates");
+    assert_eq!(profile.display_name, "New Admin");
+    assert_eq!(profile.status_emoji.as_deref(), Some("📅"));
+    assert_eq!(profile.status_text.as_deref(), Some("会议中"));
+    assert!(matches!(
+        update_user_profile(&pool, admin.id, " ", None, None).await,
+        Err(IdentityError::Validation(_))
+    ));
+
+    let (with_avatar, old_key) =
+        set_user_avatar(&pool, admin.id, "avatars/test/avatar.png", "image/png")
+            .await
+            .expect("avatar metadata set");
+    assert!(old_key.is_none());
+    assert_eq!(
+        with_avatar.avatar_object_key.as_deref(),
+        Some("avatars/test/avatar.png")
+    );
+    assert_eq!(
+        get_user_avatar(&pool, admin.tenant_id, admin.id)
+            .await
+            .expect("avatar lookup"),
+        Some(("avatars/test/avatar.png".to_owned(), "image/png".to_owned()))
+    );
+    let (without_avatar, removed_key) = clear_user_avatar(&pool, admin.id)
+        .await
+        .expect("avatar cleared");
+    assert!(without_avatar.avatar_object_key.is_none());
+    assert_eq!(removed_key.as_deref(), Some("avatars/test/avatar.png"));
+    assert_eq!(
+        get_user_avatar(&pool, admin.tenant_id, admin.id)
+            .await
+            .expect("avatar lookup"),
+        None
+    );
+
+    let spaces = list_spaces(&pool, admin.id).await.expect("spaces load");
+    let space_id = spaces[0].0.id;
+    metadata::create_folder(&pool, admin.id, space_id, None, "Docs")
+        .await
+        .expect("folder creates");
+    let storage = quota::personal_storage(&pool, admin.id, 1000)
+        .await
+        .expect("personal storage");
+    assert_eq!(storage.space_id, space_id);
+    assert_eq!(storage.quota.quota_bytes, 1000);
+    assert_eq!(storage.folder_count, 1);
 }

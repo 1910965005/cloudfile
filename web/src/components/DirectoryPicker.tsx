@@ -3,11 +3,26 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 
 import { searchDirectoryTeams, searchDirectoryUsers } from "../api/share";
+import { UserAvatar, UserStatus } from "./UserAvatar";
 
 export interface DirectorySelection {
   granteeType: "user" | "team";
   granteeId: string;
   label: string;
+}
+
+interface PickerUser {
+  id: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  statusEmoji?: string | null;
+  statusText?: string | null;
+}
+
+interface PickerOption {
+  id: string;
+  label: string;
+  user?: PickerUser;
 }
 
 interface DirectoryPickerProps {
@@ -37,13 +52,23 @@ export function DirectoryPicker({
       const term = submitted ?? "";
       if (kind === "user") {
         const users = await searchDirectoryUsers(term);
-        return users.map((user) => ({
+        return users.map<PickerOption>((user) => ({
           id: user.id,
-          label: `${user.displayName} · ${user.email ?? "未设置邮箱"}`,
+          label: `${user.statusEmoji ? `${user.statusEmoji} ` : ""}${user.displayName} · ${user.email ?? "未设置邮箱"}`,
+          user: {
+            id: user.id,
+            displayName: user.displayName,
+            avatarUrl: user.avatarUrl,
+            statusEmoji: user.statusEmoji,
+            statusText: user.statusText,
+          },
         }));
       }
       const teams = await searchDirectoryTeams(term);
-      return teams.map((team) => ({ id: team.id, label: `${team.name} · 团队` }));
+      return teams.map<PickerOption>((team) => ({
+        id: team.id,
+        label: `${team.name} · 团队`,
+      }));
     },
     enabled: submitted !== null,
     retry: false,
@@ -99,25 +124,44 @@ export function DirectoryPicker({
       ) : submitted !== null && options.length === 0 ? (
         <p className="settings-note">没有匹配的{kind === "user" ? "用户" : "团队"}。</p>
       ) : options.length > 0 ? (
-        <select
-          aria-label={selectLabel}
-          value={value?.granteeId ?? ""}
-          onChange={(event) => {
-            const selected = options.find((option) => option.id === event.target.value);
-            onChange(
-              selected
-                ? { granteeType: kind, granteeId: selected.id, label: selected.label }
-                : null,
-            );
-          }}
-        >
-          <option value="">请选择</option>
-          {options.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <>
+          <select
+            aria-label={selectLabel}
+            value={value?.granteeId ?? ""}
+            onChange={(event) => {
+              const selected = options.find((option) => option.id === event.target.value);
+              onChange(
+                selected
+                  ? { granteeType: kind, granteeId: selected.id, label: selected.label }
+                  : null,
+              );
+            }}
+          >
+            <option value="">请选择</option>
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {value
+            ? (() => {
+                const selected = options.find((option) => option.id === value.granteeId);
+                return selected?.user ? (
+                  <div className="directory-selected-user">
+                    <UserAvatar user={selected.user} size="sm" />
+                    <div className="cell-stack">
+                      <strong>{selected.user.displayName}</strong>
+                      <UserStatus
+                        emoji={selected.user.statusEmoji}
+                        text={selected.user.statusText}
+                      />
+                    </div>
+                  </div>
+                ) : null;
+              })()
+            : null}
+        </>
       ) : null}
     </div>
   );

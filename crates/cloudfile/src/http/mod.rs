@@ -61,6 +61,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/auth/local/login", post(auth::local_admin_login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::auth_me))
+        .route("/api/v1/auth/me/profile", put(auth::update_profile))
+        .route(
+            "/api/v1/auth/me/avatar",
+            put(auth::upload_avatar).delete(auth::delete_avatar),
+        )
+        .route("/api/v1/auth/me/storage", get(quota::get_my_storage))
+        .route("/api/v1/users/{user_id}/avatar", get(auth::get_user_avatar))
         .route("/api/v1/auth/totp", get(auth::get_totp_status))
         .route("/api/v1/auth/totp/setup", post(auth::setup_totp))
         .route("/api/v1/auth/totp/enable", post(auth::enable_totp))
@@ -97,7 +104,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/auth/api-tokens/{token_id}",
-            delete(auth::revoke_api_token),
+            delete(auth::revoke_api_token).patch(auth::update_api_token),
+        )
+        .route(
+            "/api/v1/auth/api-tokens/{token_id}/purge",
+            delete(auth::purge_api_token),
         )
         .route(
             "/api/v1/admin/emergency-mode",
@@ -179,7 +190,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/v1/share-links/{link_id}",
-            delete(share::revoke_share_link),
+            delete(share::revoke_share_link).put(share::update_share_link),
+        )
+        .route(
+            "/api/v1/share-links/{link_id}/rotate-token",
+            post(share::rotate_share_link_token),
         )
         .route(
             "/api/v1/spaces/{space_id}/file-requests",

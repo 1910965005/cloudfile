@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     audit::{self, AuditEntry},
     authz::{self, Permission},
+    identity,
     spaces::SpaceRole,
 };
 
@@ -55,6 +56,9 @@ pub struct CommentView {
     pub node_id: Uuid,
     pub author_id: Uuid,
     pub author_name: String,
+    pub author_avatar_url: Option<String>,
+    pub author_status_emoji: Option<String>,
+    pub author_status_text: Option<String>,
     pub body: String,
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -67,6 +71,10 @@ struct CommentRow {
     node_id: Uuid,
     author_id: Uuid,
     author_name: String,
+    author_avatar_object_key: Option<String>,
+    author_avatar_updated_at: Option<DateTime<Utc>>,
+    author_status_emoji: Option<String>,
+    author_status_text: Option<String>,
     body: String,
     edited_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
@@ -120,19 +128,46 @@ async fn active_actor(
     .ok_or(CommentError::Forbidden)
 }
 
-async fn author_name(
+struct AuthorProfile {
+    name: String,
+    avatar_url: Option<String>,
+    status_emoji: Option<String>,
+    status_text: Option<String>,
+}
+
+#[derive(FromRow)]
+struct AuthorProfileRow {
+    display_name: String,
+    avatar_object_key: Option<String>,
+    avatar_updated_at: Option<DateTime<Utc>>,
+    status_emoji: Option<String>,
+    status_text: Option<String>,
+}
+
+async fn author_profile(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     author_id: Uuid,
-) -> Result<String, CommentError> {
-    sqlx::query_scalar::<_, String>(
-        "SELECT display_name FROM app_user WHERE id = $1 AND tenant_id = $2",
+) -> Result<AuthorProfile, CommentError> {
+    let row = sqlx::query_as::<_, AuthorProfileRow>(
+        "SELECT display_name, avatar_object_key, avatar_updated_at, status_emoji, status_text \
+         FROM app_user WHERE id = $1 AND tenant_id = $2",
     )
     .bind(author_id)
     .bind(tenant_id)
     .fetch_optional(&mut *conn)
     .await?
-    .ok_or(CommentError::NotFound)
+    .ok_or(CommentError::NotFound)?;
+    Ok(AuthorProfile {
+        name: row.display_name,
+        avatar_url: identity::avatar_url(
+            author_id,
+            row.avatar_object_key.is_some(),
+            row.avatar_updated_at,
+        ),
+        status_emoji: row.status_emoji,
+        status_text: row.status_text,
+    })
 }
 
 async fn load_comment_for_update(
@@ -190,6 +225,9 @@ pub async fn list_comments(
         authz::require_permission_conn(&mut conn, actor_id, node_id, Permission::View).await?;
     let rows = sqlx::query_as::<_, CommentRow>(
         "SELECT c.id, c.node_id, c.author_id, u.display_name AS author_name, \
+                u.avatar_object_key AS author_avatar_object_key, \
+                u.avatar_updated_at AS author_avatar_updated_at, \
+                u.status_emoji AS author_status_emoji, u.status_text AS author_status_text, \
                 c.body, c.edited_at, c.created_at, c.updated_at, \
                 count(*) OVER() AS total_count \
          FROM node_comment c \
@@ -212,6 +250,13 @@ pub async fn list_comments(
             node_id: row.node_id,
             author_id: row.author_id,
             author_name: row.author_name,
+            author_avatar_url: identity::avatar_url(
+                row.author_id,
+                row.author_avatar_object_key.is_some(),
+                row.author_avatar_updated_at,
+            ),
+            author_status_emoji: row.author_status_emoji,
+            author_status_text: row.author_status_text,
             body: row.body,
             edited_at: row.edited_at,
             created_at: row.created_at,
@@ -257,7 +302,7 @@ pub async fn create_comment(
     .bind(&body)
     .fetch_one(&mut *tx)
     .await?;
-    let name = author_name(&mut tx, access.tenant_id, actor_id).await?;
+    let author = author_profile(&mut tx, access.tenant_id, actor_id).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("comment.created")
@@ -272,7 +317,10 @@ pub async fn create_comment(
         id: created.0,
         node_id,
         author_id: actor_id,
-        author_name: name,
+        author_name: author.name,
+        author_avatar_url: author.avatar_url,
+        author_status_emoji: author.status_emoji,
+        author_status_text: author.status_text,
         body,
         edited_at: created.1,
         created_at: created.2,
@@ -306,7 +354,7 @@ pub async fn update_comment(
     .bind(current.tenant_id)
     .fetch_one(&mut *tx)
     .await?;
-    let name = author_name(&mut tx, current.tenant_id, actor_id).await?;
+    let author = author_profile(&mut tx, current.tenant_id, actor_id).await?;
     audit::record(
         &mut tx,
         &AuditEntry::new("comment.updated")
@@ -321,7 +369,10 @@ pub async fn update_comment(
         id: comment_id,
         node_id: current.node_id,
         author_id: actor_id,
-        author_name: name,
+        author_name: author.name,
+        author_avatar_url: author.avatar_url,
+        author_status_emoji: author.status_emoji,
+        author_status_text: author.status_text,
         body,
         edited_at: updated.0,
         created_at: updated.1,
