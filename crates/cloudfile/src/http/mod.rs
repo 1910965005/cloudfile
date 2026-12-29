@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod auth;
 pub mod authz;
+pub mod comments;
 pub mod copy;
 pub mod copy_job;
 pub mod device_auth;
@@ -163,6 +164,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/nodes/{node_id}/favorite",
             put(favorites::set_favorite).delete(favorites::remove_favorite),
+        )
+        .route(
+            "/api/v1/nodes/{node_id}/comments",
+            get(comments::list_comments).post(comments::create_comment),
+        )
+        .route(
+            "/api/v1/comments/{comment_id}",
+            axum::routing::patch(comments::update_comment).delete(comments::delete_comment),
         )
         .route(
             "/api/v1/nodes/{node_id}/share-links",

@@ -8,6 +8,7 @@
 
 pub mod audit;
 pub mod authz;
+pub mod comments;
 pub mod config;
 pub mod copy;
 pub mod copy_job;

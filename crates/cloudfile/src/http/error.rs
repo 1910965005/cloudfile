@@ -514,6 +514,21 @@ impl From<WebhookError> for ApiError {
     }
 }
 
+impl From<crate::comments::CommentError> for ApiError {
+    fn from(error: crate::comments::CommentError) -> Self {
+        use crate::comments::CommentError;
+        match error {
+            CommentError::Database(error) => {
+                tracing::error!(error = %error, "comment database operation failed");
+                Self::internal("internal server error")
+            }
+            CommentError::Validation(message) => Self::bad_request(message),
+            CommentError::NotFound => Self::not_found("resource not found"),
+            CommentError::Forbidden => Self::forbidden("permission denied"),
+        }
+    }
+}
+
 impl From<crate::favorites::FavoriteError> for ApiError {
     fn from(error: crate::favorites::FavoriteError) -> Self {
         use crate::favorites::FavoriteError;
