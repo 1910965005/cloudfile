@@ -45,10 +45,10 @@
 | [F2 统一 node 模型验收](f2-acceptance.md) | 历史验收（F2，v0.6.0） | F2-A–F2-E 验收矩阵、统一 node schema/引用/权限/回收站/API 破坏性清理、升级回滚与发布清单 |
 | [F4 Web/CLI 体验与质量优化规范](f4-web-cli-optimization.md) | 已完成验收（F4，v0.8.0） | WinUI 3 + OneDrive 单设计系统、light/dark/system、品牌/PWA、全站 Web 页面重做、分页/URL 筛选/乐观更新/无障碍/响应式、CLI 质量、测试与发布记录 |
 | [F4 Web/CLI 体验与质量优化验收](f4-acceptance.md) | 当前有效（F4，v0.8.0） | F4-A–F4-F 验收矩阵、独立测试与 Playwright 视觉回归、发布验证清单 |
-| [v0.9.0 公开链接/API Token/个人资料与配额增强](v0.9.0-profile-links-storage.md) | 开发中（v0.9.0） | 公开链接原链接/编辑、API Token 编辑/删除、头像/状态、个人空间配额、迁移 `0026`/`0027` |
+| [v0.9.0 公开链接/API Token/个人资料与配额增强](v0.9.0-profile-links-storage.md) | 已完成验收（v0.9.0） | 公开链接原链接/编辑、API Token 编辑/删除、头像/状态、个人空间配额、迁移 `0026`/`0027` |
 | [v0.8.1 Web 体验修复规范与验收](v0.8.1-web-experience.md) | 已完成验收（v0.8.1） | 字号/密度、详情 Tab、搜索/收藏视图、活动分段加载、上传队列与目录上传、共享来源导航、设置二级页与第二阶段提醒 |
 | [F3 后续功能与权限增强验收](f3-acceptance.md) | 当前有效（F3，v0.7.0） | F3-A–F3-F 验收矩阵、统一权限/deny/过期/批量授权、标签/收藏/评论、统一搜索与 include 聚合、迁移 `0021`–`0025` 与发布清单 |
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.8.1`（Web 修复+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.9.0`（第二阶段+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
@@ -67,7 +67,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试、配置 schema/漂移测试、CLI mock 测试与 `config check --role all --json`）、`OpenAPI contract + Web`（含配置文档/`.env.example` 生成 diff 检查、Web 类型检查/Vitest/构建与 Playwright 视觉回归）、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、API 容器内 `config check`、`db check` 与备份恢复演练）。
-- 当前生产基线为 `v0.8.1`（Web 体验修复 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）；`v0.8.0`/`v0.7.0`/`v0.6.0`/`v0.5.13`/`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前生产基线为 `v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）；`v0.8.1`/`v0.8.0`/`v0.7.0`/`v0.6.0`/`v0.5.13`/`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - Playwright 视觉回归（路由 mock 截图，6 张 Linux 基线）已接入 `OpenAPI contract + Web` CI 门禁；现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest/独立 F4 测试、视觉回归、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担。未接入完整后端 Playwright E2E；已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求

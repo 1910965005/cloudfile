@@ -1,19 +1,20 @@
 # PROGRESS
 
-> 当前阶段：第二阶段 `v0.9.0`（公开链接管理、API Token 编辑/删除、个人资料/头像/状态、个人配额统计）
+> 当前阶段：第二阶段 `v0.9.0` 已完成并发布（公开链接管理、API Token 编辑/删除、个人资料/头像/状态、个人配额统计）
 > 基线版本：`v0.8.1` 已发布
 > 详细规范：[docs/v0.9.0-profile-links-storage.md](docs/v0.9.0-profile-links-storage.md)
 
-## 第二阶段 v0.9.0（开发/验证中）
+## 第二阶段 v0.9.0（已完成）
 
-- [ ] 迁移 `0026_share_link_token.sql`（直接保存 UUIDv4 token，兼容旧 hash 链接）
-- [ ] 公开链接查看原链接/复制、旧链接重新生成、原地编辑状态/密码/次数/版本/过期时间、撤销/恢复
-- [ ] API Token 名称/过期时间行内编辑、已撤销默认折叠、永久删除
-- [ ] 迁移 `0027_user_profile.sql`（头像/状态字段）与头像 S3 上传/读取/删除
-- [ ] 个人资料/状态模板/自定义状态、内置头像回退、评论/成员/用户选择器展示
-- [ ] 个人空间配额/用量/文件数接口与设置/文件页展示
-- [ ] 独立 Web/Rust 测试、Playwright 视觉回归、OpenAPI/TS schema、文档与 `v0.9.0` 发布
+- [x] 迁移 `0026_share_link_token.sql`（直接保存 UUIDv4 token，兼容旧 hash 链接）
+- [x] 公开链接查看原链接/复制、旧链接重新生成、原地编辑状态/密码/次数/版本/过期时间、撤销/恢复
+- [x] API Token 名称/过期时间行内编辑、已撤销默认折叠、永久删除
+- [x] 迁移 `0027_user_profile.sql`（头像/状态字段）与头像 S3 上传/读取/删除
+- [x] 个人资料/状态模板/自定义状态、内置头像回退、评论/成员/用户选择器展示
+- [x] 个人空间配额/用量/文件数接口与设置/文件页展示
+- [x] 独立 Web/Rust 测试、Playwright 视觉回归、OpenAPI/TS schema、文档与 `v0.9.0` 发布
 
+**v0.9.0 验证记录**：PR #58（merge `4e60d38`）全量 CI run `52549273551` 通过（Rust workspace + integration 含新迁移升级/新 API 与头像集成测试、OpenAPI contract + Web 含 87 项 Vitest 与 13 张 Playwright 视觉回归对比、边缘限速、供应链门禁、当前源码 Compose/overlay/备份恢复）；`v0.9.0` tag 指向 `4e60d38`；Release workflow run `52550845328`（attempt 1）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 4 assets 与单实例 HTTP/HTTPS Compose 冒烟全部通过。新增迁移 `0026_share_link_token.sql`、`0027_user_profile.sql` 已追加到 `scripts/released-migrations.sha256`；无新增加密密钥配置。
 ---
 
 > 历史阶段：v0.8.1 Web 体验修复已完成并随 `v0.8.1` 发布（纯前端；不改 API/数据库迁移）
