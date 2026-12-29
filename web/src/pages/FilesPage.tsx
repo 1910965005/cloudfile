@@ -12,6 +12,7 @@ import {
   List,
   RefreshCw,
   Search,
+  Star,
   Upload,
   X,
 } from "lucide-react";
@@ -30,10 +31,15 @@ import {
   type EntryDto,
   fetchFolderPath,
   fetchSpaces,
-  listEntries,
   performDownload,
   requestDownload,
 } from "../api/workspace";
+import {
+  type EntryWithMeta,
+  listEntriesWithMeta,
+  removeFavorite,
+  setFavorite,
+} from "../api/f3";
 import { resolveFolderPath } from "../api/extras";
 import { useAppShellActions } from "../app/AppShellContext";
 import { useToast } from "../app/ToastProvider";
@@ -110,7 +116,7 @@ export function FilesPage() {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [detailsEntry, setDetailsEntry] = useState<EntryDto | null>(null);
+  const [detailsEntry, setDetailsEntry] = useState<EntryWithMeta | null>(null);
   const [renameTarget, setRenameTarget] = useState<EntryDto | null>(null);
   const [moveTarget, setMoveTarget] = useState<EntryDto | null>(null);
   const [shareTarget, setShareTarget] = useState<EntryDto | null>(null);
@@ -158,7 +164,7 @@ export function FilesPage() {
   const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
   const entriesQuery = useQuery({
     queryKey: ["entries", spaceId, folderId],
-    queryFn: () => listEntries(spaceId, folderId),
+    queryFn: () => listEntriesWithMeta(spaceId, folderId),
     enabled: Boolean(spaceId),
   });
   const pathQuery = useQuery({
@@ -241,6 +247,22 @@ export function FilesPage() {
     onError: (error) => {
       toast.notify(error.message, "error");
     },
+  });
+
+  const favoriteMutation = useMutation({
+    mutationFn: async (entry: EntryWithMeta) => {
+      if (entry.favorite) {
+        await removeFavorite(entry.id);
+      } else {
+        await setFavorite(entry.id);
+      }
+    },
+    onSuccess: async (_data, entry) => {
+      toast.notify(entry.favorite ? "已取消收藏" : "已收藏", "success");
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
+      await queryClient.invalidateQueries({ queryKey: ["favorites"] });
+    },
+    onError: (error) => toast.notify(error.message, "error"),
   });
 
   const batchDeleteMutation = useMutation({
@@ -823,12 +845,33 @@ export function FilesPage() {
                     {entry.name}
                   </button>
                 )}
+                {entry.tags &&
+                entry.tags.space.length + entry.tags.personal.length > 0 ? (
+                  <span className="file-meta">
+                    {[...entry.tags.space, ...entry.tags.personal]
+                      .map((tag) => `#${tag.name}`)
+                      .join(" ")}
+                  </span>
+                ) : null}
+                {(entry.commentCount ?? 0) > 0 ? (
+                  <span className="file-meta">{entry.commentCount} 条评论</span>
+                ) : null}
               </div>
               <span className="file-meta">
                 {entry.kind === "folder" ? "—" : formatBytes(entry.sizeBytes ?? 0)}
               </span>
               <span className="file-meta">{formatDate(entry.updatedAt)}</span>
               <div className="row-actions actions-col">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label={entry.favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
+                  title={entry.favorite ? "取消收藏" : "收藏"}
+                  disabled={favoriteMutation.isPending}
+                  onClick={() => favoriteMutation.mutate(entry)}
+                >
+                  <Star size={17} fill={entry.favorite ? "currentColor" : "none"} />
+                </button>
                 {entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name) ? (
                   <button
                     className="icon-button"
@@ -921,6 +964,16 @@ export function FilesPage() {
                 {entry.kind === "folder" ? "文件夹" : formatBytes(entry.sizeBytes ?? 0)}
               </div>
               <div className="file-card-actions">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label={entry.favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
+                  title={entry.favorite ? "取消收藏" : "收藏"}
+                  disabled={favoriteMutation.isPending}
+                  onClick={() => favoriteMutation.mutate(entry)}
+                >
+                  <Star size={16} fill={entry.favorite ? "currentColor" : "none"} />
+                </button>
                 {entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name) ? (
                   <button
                     className="icon-button"
@@ -970,6 +1023,9 @@ export function FilesPage() {
           spaceName={displaySpaceName}
           path={path}
           canEdit={canEdit}
+          canManageComments={
+            currentSpace?.role === "admin" || currentSpace?.role === "owner"
+          }
           downloading={downloadingId === liveDetails.id}
           onClose={() => setDetailsEntry(null)}
           onPreview={() => {

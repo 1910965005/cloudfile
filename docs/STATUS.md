@@ -3,17 +3,18 @@
 | 项目 | 内容 |
 | --- | --- |
 | 更新日期 | 2026-12-29 |
-| 代码基线 | `main`（F2 统一 node 模型已完成并随 `v0.6.0` 发布；F2 验收见 [F2 验收](f2-acceptance.md)；验证证据见 [PROGRESS.md](../PROGRESS.md)） |
-| 最新正式版本 | `v0.6.0`（F2 统一 node 模型 / 破坏性 schema 与 API 版本；`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag） |
-| 当前阶段 | F2 统一 node 模型完成（A–E）；M21-M23 保持冻结 |
+| 代码基线 | `main`（F3 后续功能/统一权限增强已实现并随 `v0.7.0` 发布；F3 验收见 [F3 验收](f3-acceptance.md)；F2 验收见 [F2 验收](f2-acceptance.md)；验证证据见 [PROGRESS.md](../PROGRESS.md)） |
+| 最新正式版本 | `v0.7.0`（F3 标签/收藏/评论/统一搜索/统一权限增强；`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag） |
+| 当前阶段 | F3 后续功能完成（A–F）；M21-M23 保持冻结 |
 | 发布验证 | `v0.6.0` Release workflow run `52453346243` 成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过；历史 `v0.5.13` Release run `52414375948`、`v0.5.9` `52337521370`、`v0.5.2` `52298063064`、`v0.5.1` `52270783162` 均成功 |
 | 说明 | 本页是项目唯一“当前状态”来源；其他文档只描述各自主题，不再重复维护最新提交、CI 结果或完成度 |
 
 ## 1. 版本与发布边界
 
-- **可部署版本**：`v0.6.0`（F2 统一 node 模型，包含 F0 数据安全网、F1 统一配置 schema、M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 安全中心）。`v0.5.13`（F1）、`v0.5.9`（F0）、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
-- **升级要求**：`v0.6.0` 是破坏性 schema/API 版本；升级前停止旧栈并备份数据库、对象存储与 TOTP 密钥；迁移 `0018`–`0020` 自动执行，之后运行 `cloudfile db check` / `cloudfile config check` 与冒烟。回滚通过恢复备份 + `v0.5.13` 镜像；不支持旧二进制与新 schema 混跑。详见 [API 契约第 13 节](api-contract.md#13-v060-f2-破坏性变更与升级步骤)。
+- **可部署版本**：`v0.7.0`（F3 后续功能，包含 `v0.6.0` F2 统一 node 模型、F1 配置 schema、F0 数据安全网、M18/M19/M20）。`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
+- **升级要求**：`v0.7.0` 为增量迁移 `0021`–`0025`（权限过期/deny、标签、收藏、评论、搜索索引），无数据回填；升级前仍建议停止旧栈并备份数据库、对象存储与 TOTP 密钥；升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟。`v0.6.0` 是历史破坏性版本（F2 升级说明保留在 [API 契约第 13 节](api-contract.md#13-v060-f2-破坏性变更与升级步骤)）；不支持旧二进制与新 schema 混跑。
 - **冻结范围**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结，不在 `v0.6.0` 发布声明中。
+- **F3 状态（2026-12-29）**：统一权限内核/deny/过期/批量授权、有效权限解释、空间+个人标签、个人收藏、扁平评论（硬删除）、统一搜索（名称/可见标签/评论/收藏，不做内容全文检索）与 `include=tags,favorite,commentCount` 批量聚合已完成；迁移 `0021`–`0025`；验收见 [F3 验收](f3-acceptance.md)。
 - **F2 状态（2026-12-29 完成）**：单一 `node` 主表与引用统一、权限/回收站统一、`/api/v1` 多态路径与 `nodeType` 清理、同步协议 v2、`file_request` 撤销保留历史、`0018`–`0020` 迁移与最终旧表移除已完成；验收见 [F2 验收](f2-acceptance.md)。
 - **F1 状态（随 `v0.5.13` 发布）**：统一环境变量 schema、严格启动校验/失败退出、capabilities 同源配置、生成配置文档与 `.env.example`、生产/开发/测试差异矩阵；详见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)。
 - **F0 状态（随 `v0.5.9` 发布）**：迁移规范/旧库升级测试、只读 `cloudfile db check`、备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像扫描门禁；详见 [F0 验收](f0-acceptance.md)。
@@ -24,6 +25,7 @@
 
 | 里程碑 | 状态 | 已落地内容 | 未完成 / 不能验收的原因 |
 | --- | --- | --- | --- |
+| F3 后续功能与统一权限增强 | **已完成并通过验收，随 v0.7.0 发布** | `authz` 统一权限/deny/过期/批量授权/有效权限解释；`0021`–`0025` 迁移；空间+个人标签、个人收藏、扁平评论硬删除、统一搜索与 `include` 聚合；Web/CLI/OpenAPI/文档同步 | 不做文件内容/OCR 全文检索；标签/收藏/评论不进入公共 `sync_change`；M21-M23 继续冻结 |
 | F2 统一 node 模型 | **已完成并通过验收，随 v0.6.0 发布（Release run `52453346243`）** | `0018` 单一 node 表/回填/预检/过渡触发器；`0019` 引用统一与多态列移除；`0020` 移除旧 `file`/`folder` 与过渡触发器；权限祖先递归、统一回收站、file_request 撤销、share/grant/sync/DAV/版本/上传/复制统一；`/api/v1` 路径与 DTO `kind` 清理、sync v2；Web/CLI/OpenAPI/文档同步 | 无当前阶段遗留；旧 v1 同步游标需 410 后重新 snapshot；不支持旧二进制与新 schema 混跑 |
 | F1 统一配置 schema | **已完成并通过验收，随 v0.5.13 发布** | 单一配置 schema、严格校验/失败退出、capabilities 同源、配置文档/`.env.example` 生成与差异矩阵 | 无当前阶段遗留；不引入热加载/配置中心或运行时 profile 开关 |
 | F0 迁移与数据安全网 | **已完成并通过验收，随 v0.5.9 发布** | 已发布迁移不可变校验与旧库升级/一致性/幂等/并发测试；只读 `db check` 与异常注入；备份/恢复脚本与 CI 恢复演练；`cargo deny` 与镜像扫描 | 无当前阶段遗留；`db check` 只读不自动修复，备份仅覆盖内置 PostgreSQL |
@@ -36,17 +38,17 @@
 | M23 Passkey | **未开始（冻结）** | 无 | 需单独排期 |
 | M24 文档与发布 | **v0.6.0 已发布（Release run `52453346243`）** | F2 文档、验收、版本、镜像与 Compose 冒烟；历史 v0.5.x 发布记录见 Release Notes | 无当前阶段遗留 |
 
-**完成度结论**：F2 统一 node 模型已完成并统一为 `v0.6.0`；F1 随 `v0.5.13`、F0 随 `v0.5.9` 发布；M18/M19/M20 已发布；M21-M23 继续冻结；`v0.5.0` 未创建 tag。
+**完成度结论**：F3 后续功能已完成并统一为 `v0.7.0`；F2 随 `v0.6.0`、F1 随 `v0.5.13`、F0 随 `v0.5.9` 发布；M18/M19/M20 已发布；M21-M23 继续冻结；`v0.5.0` 未创建 tag。
 
 ## 3. 当前部署与安全注意事项
 
-1. 生产使用已发布的 `v0.6.0` 镜像与 Compose 模板；`v0.5.13` 及更早版本为历史版本。
+1. 生产使用已发布的 `v0.7.0` 镜像与 Compose 模板；`v0.6.0` 及更早版本为历史版本。
 2. 配置入口统一为 `crates/cloudfile/src/config/schema.rs`；修改环境变量须同步 schema 并重新生成 [配置参考](configuration.md)、根 `.env.example` 与 `deploy/compose/.env.example`。启动严格校验，非法已声明变量失败退出，未知 `CLOUDFILE_*` 默认 warning。
 3. 部署前/排障时可运行 `cloudfile config check --role api --json`（或 `worker`/`dav`/`preview-worker`/`migrate`/`db-check`/`admin-reset-totp`/`all`）。
 4. TOTP 密钥仅注入 API 容器；缺失/格式错误/无法解密已有密文时 API 启动失败。密钥与数据库备份分开保管；生产 `.env.example` 的 `CHANGE_ME*` 占位符必须替换。
 5. M19 边缘限速默认全部关闭；开启前只配置显式受信代理，并按分类设置阈值。
 6. `/metrics` 保持轻量 Prometheus 基线；不新增 OTel/可视化平台/告警模板维护责任。
-7. 数据库升级前执行迁移校验与备份，升级后运行 `cloudfile db check`；`v0.6.0` 需按停机升级步骤执行，详见 [数据库迁移规范](database-migrations.md) 与 [备份恢复](backup-restore.md)。
+7. 数据库升级前执行迁移校验与备份，升级后运行 `cloudfile db check`；`v0.7.0` 增量迁移 `0021`–`0025`，详见 [数据库迁移规范](database-migrations.md)、[F3 验收](f3-acceptance.md) 与 [备份恢复](backup-restore.md)。
 8. 供应链门禁：`cargo deny check` 与当前源码镜像 Trivy HIGH/CRITICAL 扫描；策略见 [供应链与镜像安全门禁](supply-chain.md)。
 9. 同步客户端必须使用 v2 游标与 `kind` 字段；旧 `v1` 游标返回 `410 sync_reset_required`，按客户端状态机重新 snapshot。
 

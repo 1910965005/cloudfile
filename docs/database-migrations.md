@@ -2,15 +2,15 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效（F0 迁移安全网 + F2 统一 node 迁移） |
-| 当前已发布基线 | `v0.6.0` / `0001`–`0020`（`0018`–`0020` 为 F2 统一 node 迁移）；历史 `v0.5.13` / `0001`–`0017` |
+| 状态 | 当前有效（F0 迁移安全网 + F2 统一 node 迁移 + F3 增量迁移） |
+| 当前基线 | `v0.7.0` / `0001`–`0025`（`0018`–`0020` 为 F2 统一 node 迁移；`0021`–`0025` 为 F3 权限/标签/收藏/评论/搜索索引）；历史 `v0.6.0` / `0001`–`0020`、`v0.5.13` / `0001`–`0017` |
 | 迁移目录 | `crates/cloudfile/migrations/` |
 | 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
 | 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
 
 ## 1. 基本原则
 
-1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；`0018`–`0020` 随 `v0.6.0` 发布；修改或删除会导致已有数据库的 SQLx checksum 校验失败。F0/v0.5.9 与 F1/v0.5.13 未新增迁移。
+1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；`0018`–`0020` 随 `v0.6.0` 发布；`0021`–`0025` 随 `v0.7.0` 发布；修改或删除会导致已有数据库的 SQLx checksum 校验失败。F0/v0.5.9 与 F1/v0.5.13 未新增迁移。
 2. **只追加新迁移**：所有变更写入下一个连续编号的 `NNNN_description.sql`，不重排、不复用编号。
 3. **破坏性变更使用 expand / contract**：
    - 先新增兼容结构（表/列/索引/双写）；
@@ -30,6 +30,18 @@
 - 查询预检示例（同目录 file/folder 同名）：
   `SELECT space_id, parent_id, lower(name), count(*) FROM (SELECT space_id,parent_id,name FROM folder WHERE deleted_at IS NULL UNION ALL SELECT space_id,parent_id,name FROM file WHERE deleted_at IS NULL) n GROUP BY 1,2,3 HAVING count(*) > 1;`
 
+## F3 后续功能迁移（v0.7.0）
+
+F3 全部为增量、可在线/短停机执行的 append-only 迁移，不修改既有表列语义：
+
+- `0021_authz_enhancements.sql`：`node_grant` 增加 `effect`（`allow/deny`，默认 `allow`）与 `expires_at`，新增授权查找/过期索引。
+- `0022_tags.sql`：`tag`（空间字典/个人标签，作用域一致性与大小写不敏感唯一约束）与 `node_tag`（节点标签赋值，外键级联删除）。
+- `0023_favorites.sql`：`favorite`（`(user_id, node_id)` 主键，租户内用户/节点外键与列表索引）。
+- `0024_node_comments.sql`：`node_comment`（扁平评论、纯文本长度/NUL 约束、硬删除、节点/作者级联）。
+- `0025_search_indexes.sql`：`pg_trgm` 标签名/评论正文 GIN 索引、`node_tag` 过滤索引与统一搜索排序索引。
+
+升级 `v0.6.0` → `v0.7.0` 无需数据回填；既有 grant 默认等价 allow 且无过期。`scripts/released-migrations.sha256` 在发布时追加 `0021`–`0025` 摘要。
+
 ## 2. 已发布迁移校验
 
 `scripts/check-migrations.sh` 在 CI 中执行：
@@ -42,7 +54,9 @@
 
 ```bash
 cd crates/cloudfile/migrations
-sha256sum 0018_unified_node_model.sql 0019_unify_node_references.sql 0020_drop_legacy_node_tables.sql >> ../../../scripts/released-migrations.sha256
+sha256sum 0018_unified_node_model.sql 0019_unify_node_references.sql 0020_drop_legacy_node_tables.sql \
+  0021_authz_enhancements.sql 0022_tags.sql 0023_favorites.sql 0024_node_comments.sql 0025_search_indexes.sql \
+  >> ../../../scripts/released-migrations.sha256
 ```
 
 ## 3. 升级测试

@@ -1,5 +1,8 @@
 # cloudfile-cli 使用指南
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 > 状态：独立 CLI **`cloudfile-cli`**（`crates/cloudfile-cli`）已从服务端剥离；`cloudfile cli ...` 会自动查找并转交 `cloudfile-cli`。本页覆盖 CLI-1 ~ CLI-8（含交互式 shell、设备授权登录、语法/错误高亮与体验优化），完整架构/接口/同步状态格式见 [cloudfile-cli 架构与接口规范](../cli-architecture.md)。
 
 `cloudfile-cli` 是 cloudfile 的官方自动化/脚本客户端，也是未来桌面端/移动端同步与传输引擎的前身。它只通过公开 REST API 与 API Token 工作，不直连 PostgreSQL/对象存储。
@@ -455,3 +458,34 @@ echo "$CI_CLOUDFILE_TOKEN" | cloudfile-cli --token-stdin --json whoami
 - Android 首发以 Termux 原生构建与 NDK 交叉编译说明为主，不提供 GUI/Play 商店应用。
 
 更多架构/接口/同步状态格式/测试策略见 [cloudfile-cli 架构与接口规范](../cli-architecture.md)。
+
+
+## F3 命令（v0.7.0）
+
+```bash
+# 标签
+cloudfile-cli tags list-space <space>
+cloudfile-cli tags create-space <space> <name> [--color '#aabbcc']
+cloudfile-cli tags list-personal
+cloudfile-cli tags create-personal <name> [--color '#aabbcc']
+cloudfile-cli tags update <tag-id> [--name <name>] [--color '#aabbcc']
+cloudfile-cli tags delete <tag-id>
+cloudfile-cli tags get-node <target>
+cloudfile-cli tags set-node <target> [--space-tags id1,id2] [--personal-tags id1,id2]
+
+# 收藏
+cloudfile-cli favorites list [--limit 100] [--offset 0]
+cloudfile-cli favorites add <target>
+cloudfile-cli favorites remove <target>
+
+# 评论
+cloudfile-cli comments list <target>
+cloudfile-cli comments create <target> "<text>"
+cloudfile-cli comments edit <comment-id> "<text>"
+cloudfile-cli comments delete <comment-id>
+
+# 搜索扩展
+cloudfile-cli search report --scope tag --tag-ids <uuid,uuid> --favorite true --has-comments true
+```
+
+标签/收藏/评论不写入公共同步变更流；CLI `sync` 命令也不下发这些对象，需通过上述命令或搜索刷新。

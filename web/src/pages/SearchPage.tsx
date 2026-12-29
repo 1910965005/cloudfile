@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { listSpaceTags } from "../api/f3";
 import { searchFiles, type SearchHit } from "../api/extras";
+import { fetchSpaces } from "../api/workspace";
 import { describeEntryType, formatBytes, formatDate } from "../format";
 
 export function SearchPage() {
@@ -23,13 +25,40 @@ export function SearchPage() {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "file" | "folder">("all");
+  const [scope, setScope] = useState<"all" | "name" | "tag" | "comment" | "favorite">("all");
+  const [favorite, setFavorite] = useState<"any" | "true" | "false">("any");
+  const [hasCommentsOnly, setHasCommentsOnly] = useState(false);
+  const [tagId, setTagId] = useState("");
+
+  const tagsQuery = useQuery({
+    queryKey: ["search-tags"],
+    queryFn: async () => {
+      const spaces = await fetchSpaces();
+      const lists = await Promise.all(
+        spaces.map((space) => listSpaceTags(space.id).catch(() => [])),
+      );
+      const byId = new Map<string, { id: string; name: string; spaceId: string | null }>();
+      for (const tags of lists) {
+        for (const tag of tags) {
+          if (!byId.has(tag.id)) {
+            byId.set(tag.id, { id: tag.id, name: tag.name, spaceId: tag.spaceId });
+          }
+        }
+      }
+      return Array.from(byId.values());
+    },
+  });
 
   const resultsQuery = useQuery({
-    queryKey: ["search", query, kind],
+    queryKey: ["search", query, kind, scope, favorite, hasCommentsOnly, tagId],
     queryFn: () =>
       searchFiles({
         q: query,
         kind: kind === "all" ? null : kind,
+        scope: scope === "all" ? null : scope,
+        favorite: favorite === "any" ? null : favorite === "true",
+        hasComments: hasCommentsOnly ? true : null,
+        tagIds: tagId ? [tagId] : null,
         limit: 100,
         offset: 0,
       }),
@@ -97,7 +126,7 @@ export function SearchPage() {
           <p className="eyebrow">Search</p>
           <h1 id="search-title">全局搜索</h1>
           <p className="page-desc">
-            跨你有权访问的空间搜索文件和文件夹名称；可按类型筛选。结果按最近修改时间排序。
+            跨你有权访问的空间搜索名称、标签、评论与收藏；不做文件内容全文检索。
           </p>
         </div>
       </header>
@@ -123,6 +152,49 @@ export function SearchPage() {
           <option value="file">仅文件</option>
           <option value="folder">仅文件夹</option>
         </select>
+        <select
+          aria-label="匹配范围"
+          value={scope}
+          onChange={(event) =>
+            setScope(event.target.value as "all" | "name" | "tag" | "comment" | "favorite")
+          }
+        >
+          <option value="all">全部字段</option>
+          <option value="name">仅名称</option>
+          <option value="tag">仅标签</option>
+          <option value="comment">仅评论</option>
+          <option value="favorite">仅收藏</option>
+        </select>
+        <select
+          aria-label="收藏筛选"
+          value={favorite}
+          onChange={(event) => setFavorite(event.target.value as "any" | "true" | "false")}
+        >
+          <option value="any">收藏不限</option>
+          <option value="true">仅已收藏</option>
+          <option value="false">仅未收藏</option>
+        </select>
+        <select
+          aria-label="标签筛选"
+          value={tagId}
+          onChange={(event) => setTagId(event.target.value)}
+        >
+          <option value="">标签不限</option>
+          {(tagsQuery.data ?? []).map((tag) => (
+            <option key={tag.id} value={tag.id}>
+              {tag.name}
+            </option>
+          ))}
+        </select>
+        <label className="search-page-input">
+          <input
+            aria-label="仅显示有评论"
+            type="checkbox"
+            checked={hasCommentsOnly}
+            onChange={(event) => setHasCommentsOnly(event.target.checked)}
+          />
+          <span>仅有评论</span>
+        </label>
         <button className="button primary" type="submit" disabled={!draft.trim()}>
           <Search size={16} />
           搜索
@@ -178,8 +250,21 @@ export function SearchPage() {
                 >
                   {hit.name}
                 </button>
+                {hit.favorite ? <span aria-label="已收藏">★</span> : null}
+                {hit.commentSnippet ? (
+                  <span className="file-meta">评论匹配：{hit.commentSnippet}</span>
+                ) : null}
               </div>
-              <span className="file-meta">{hitTypeLabel(hit)}</span>
+              <span className="file-meta">
+                {hitTypeLabel(hit)}
+                {hit.matchedFields && hit.matchedFields.length > 0
+                  ? ` · ${hit.matchedFields.join("/")}`
+                  : ""}
+                {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
+                {hit.tags && hit.tags.length > 0
+                  ? ` · 标签: ${hit.tags.map((tag) => tag.name).join(", ")}`
+                  : ""}
+              </span>
               <span className="file-meta">{hit.spaceName}</span>
               <span className="file-meta">
                 {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}

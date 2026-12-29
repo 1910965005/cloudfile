@@ -221,3 +221,10 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 - **F1 统一配置 schema（v0.5.13 起）**：配置声明/解析/校验集中在 `crates/cloudfile/src/config/schema.rs`；启动严格校验失败退出，capabilities 同源派生；配置文档/`.env.example` 由 schema 生成并在 CI 检查漂移；生产/开发/测试差异与变量表见 [配置参考](configuration.md)，验收见 [F1 验收](f1-acceptance.md)。
 - **F0 数据安全网（v0.5.9 起）**：升级前运行 `scripts/check-migrations.sh` 并备份；升级后运行 `cloudfile db check`；迁移规范/升级测试见 [数据库迁移与升级规范](database-migrations.md)，备份/恢复与演练见 [备份、恢复与恢复演练](backup-restore.md)，F0 验收清单见 [F0 验收](f0-acceptance.md)。
 - **供应链**：CI 已执行 `cargo deny check` 与当前源码 `cloudfile`/`cloudfile-web` 镜像 Trivy HIGH/CRITICAL 扫描（仅忽略未修复项），策略与豁免见 [供应链与镜像安全门禁](supply-chain.md)；SBOM/cosign 后置。
+
+
+## 9. v0.7.0 F3 升级与部署边界
+
+- `v0.7.0` 从 `v0.6.0` 增量升级：新增 append-only 迁移 `0021`–`0025`（`node_grant` 过期/deny、标签、收藏、评论、搜索索引），不修改既有已发布迁移；既有 grant 默认等价 allow 且无过期，无需数据回填。
+- 仍建议升级前停止旧栈并按 [备份恢复](backup-restore.md) 备份数据库/对象存储/TOTP 密钥；启动后运行 `cloudfile db check` 与 `cloudfile config check --role api --json` 并执行 HTTP/HTTPS Compose 冒烟。回滚通过恢复备份 + `v0.6.0` 镜像；不支持旧二进制与已升级 schema 混跑。
+- 权限/接口保持 `/api/v1` 与 sync v2 兼容；新增标签/收藏/评论/搜索/`include` 接口与批量授权端点见 [API 契约](api-contract.md)。标签/收藏/评论不进入公共同步流；`include` 聚合在后端批量查询，避免前端逐行请求。

@@ -1,5 +1,8 @@
 # 安全测试与基线（Wiki）
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 本页面向管理员、运维与开发者，概述 cloudfile 的安全测试范围、已修复问题和生产安全要求。完整矩阵与命令见 [全方位安全测试与加固](../security-testing.md)。
 
 > 当前生产安全基线是 `v0.6.0`，包含 F2 统一 node schema/权限/回收站/API 与 sync v2 回归、F1 统一配置 schema/严格启动校验/secret 脱敏/生成文档漂移检查，F0 迁移安全网/只读 `db check`/备份恢复演练/`cargo deny` 与当前源码镜像扫描，以及 M18/M19/M20 安全回归。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。

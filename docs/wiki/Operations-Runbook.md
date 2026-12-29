@@ -1,5 +1,8 @@
 # 运维 Runbook（Wiki 版）
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
 > 当前生产支持版本为 `v0.6.0`（F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；未创建 `v0.5.0` tag）。`v0.6.0` 破坏性迁移 `0018`–`0020` 需停机备份后执行；旧 `v1` 同步游标返回 `410 sync_reset_required`。M21-M23 仍冻结。M17 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
@@ -208,3 +211,11 @@ FROM task WHERE status = 'dead' ORDER BY completed_at DESC LIMIT 20;
 | 页面 404/刷新失败（生产） | Web Nginx SPA fallback/代理路由 | 确认 `/files/*`/`/settings`/`/admin/*` 回退 `index.html`；`/api` 不被 SPA 捕获 |
 
 更多 FAQ 见 [故障排查与 FAQ](Troubleshooting-FAQ.md)。
+
+
+## F3 运维补充（v0.7.0）
+
+- 升级 `v0.6.0` → `v0.7.0` 执行增量迁移 `0021`–`0025`，无数据回填；升级前仍按 [备份恢复](../backup-restore.md) 备份，升级后运行 `cloudfile db check` 与 `config check --role api --json`。
+- `db check` 新增 `node_tag_space_mismatch`、`orphan_node_comment`（错误）与 `expired_node_grant`（警告）；过期 grant 不参与有效权限，可按需清理。
+- 回收站恢复会恢复标签/收藏/评论可见性；purge 会级联删除标签赋值、收藏与评论。标签/收藏/评论不进入公共 `sync_change`，审计检索 action：`tag.*`、`node.tags_updated`、`favorite.*`、`comment.*`。
+- 搜索新增标签名/评论正文 trigram 索引与统一搜索排序索引；评论正文仅命中时返回截断片段，不做文件内容全文检索。

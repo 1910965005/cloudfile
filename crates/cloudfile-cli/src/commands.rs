@@ -235,6 +235,10 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
             updated_before,
             min_size,
             max_size,
+            scope,
+            tag_ids,
+            favorite,
+            has_comments,
             limit,
             offset,
         } => {
@@ -251,12 +255,19 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
                     updated_before,
                     min_size,
                     max_size,
+                    scope,
+                    tag_ids,
+                    favorite,
+                    has_comments,
                     limit,
                     offset,
                 },
             )
             .await
         }
+        Command::Tags { action } => cmd_tags(&client, &config, &output, action).await,
+        Command::Favorites { action } => cmd_favorites(&client, &config, &output, action).await,
+        Command::Comments { action } => cmd_comments(&client, &config, &output, action).await,
         Command::Activity {
             limit,
             offset,
@@ -305,6 +316,9 @@ fn print_completion(shell: CompletionShell) {
         "restore",
         "share",
         "search",
+        "tags",
+        "favorites",
+        "comments",
         "activity",
         "file-requests",
         "directory",
@@ -2890,6 +2904,10 @@ struct SearchOptions {
     updated_before: Option<String>,
     min_size: Option<i64>,
     max_size: Option<i64>,
+    scope: Option<String>,
+    tag_ids: Option<String>,
+    favorite: Option<bool>,
+    has_comments: Option<bool>,
     limit: Option<i64>,
     offset: Option<i64>,
 }
@@ -2918,6 +2936,10 @@ async fn cmd_search(
     push_opt("updatedBefore", options.updated_before);
     push_opt("minSize", options.min_size.map(|v| v.to_string()));
     push_opt("maxSize", options.max_size.map(|v| v.to_string()));
+    push_opt("scope", options.scope);
+    push_opt("tagIds", options.tag_ids);
+    push_opt("favorite", options.favorite.map(|v| v.to_string()));
+    push_opt("hasComments", options.has_comments.map(|v| v.to_string()));
     push_opt("limit", options.limit.map(|v| v.to_string()));
     push_opt("offset", options.offset.map(|v| v.to_string()));
     let value = client
@@ -2982,6 +3004,367 @@ async fn cmd_search(
         }
     }
     Ok(())
+}
+
+async fn cmd_tags(
+    client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
+    output: &Output,
+    action: TagsAction,
+) -> CliResult<()> {
+    match action {
+        TagsAction::ListSpace { space } => {
+            let space_id = resolve_default_space(client, config, Some(&space))
+                .await?
+                .id;
+            let value = client
+                .get_json(&format!("/api/v1/spaces/{space_id}/tags"))
+                .await?;
+            emit_tag_list(output, &value);
+        }
+        TagsAction::CreateSpace { space, name, color } => {
+            let space_id = resolve_default_space(client, config, Some(&space))
+                .await?
+                .id;
+            let value = client
+                .post_json(
+                    &format!("/api/v1/spaces/{space_id}/tags"),
+                    &json!({ "name": name, "color": color }),
+                )
+                .await?;
+            emit_created_tag(output, &value);
+        }
+        TagsAction::ListPersonal => {
+            let value = client.get_json("/api/v1/tags/personal").await?;
+            emit_tag_list(output, &value);
+        }
+        TagsAction::CreatePersonal { name, color } => {
+            let value = client
+                .post_json(
+                    "/api/v1/tags/personal",
+                    &json!({ "name": name, "color": color }),
+                )
+                .await?;
+            emit_created_tag(output, &value);
+        }
+        TagsAction::Update {
+            tag_id,
+            name,
+            color,
+        } => {
+            let mut body = serde_json::Map::new();
+            if let Some(name) = name {
+                body.insert("name".to_owned(), Value::String(name));
+            }
+            if let Some(color) = color {
+                body.insert("color".to_owned(), Value::String(color));
+            }
+            let value = client
+                .send_json(
+                    Method::PATCH,
+                    &format!("/api/v1/tags/{tag_id}"),
+                    Some(&Value::Object(body)),
+                )
+                .await?;
+            emit_created_tag(output, &value);
+        }
+        TagsAction::Delete { tag_id } => {
+            client
+                .delete_json(&format!("/api/v1/tags/{tag_id}"))
+                .await?;
+            output.emit_value(
+                &json!({ "deleted": true, "tagId": tag_id }),
+                Some(format!("deleted tag {tag_id}")),
+            );
+        }
+        TagsAction::GetNode { target } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            let value = client
+                .get_json(&format!("/api/v1/nodes/{}/tags", node.id))
+                .await?;
+            emit_node_tags(output, &value);
+        }
+        TagsAction::SetNode {
+            target,
+            space_tags,
+            personal_tags,
+        } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            let mut body = serde_json::Map::new();
+            if let Some(ids) = space_tags {
+                body.insert(
+                    "spaceTagIds".to_owned(),
+                    json!(ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
+                );
+            }
+            if let Some(ids) = personal_tags {
+                body.insert(
+                    "personalTagIds".to_owned(),
+                    json!(ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
+                );
+            }
+            let value = client
+                .put_json(
+                    &format!("/api/v1/nodes/{}/tags", node.id),
+                    &Value::Object(body),
+                )
+                .await?;
+            emit_node_tags(output, &value);
+        }
+    }
+    Ok(())
+}
+
+fn emit_tag_list(output: &Output, value: &Value) {
+    if output.json {
+        output.print_json(value);
+        return;
+    }
+    let rows: Vec<Vec<String>> = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|tag| {
+            vec![
+                tag.get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                tag.get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                tag.get("color")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+            ]
+        })
+        .collect();
+    output.table(&["ID", "NAME", "COLOR"], &rows);
+}
+
+fn emit_created_tag(output: &Output, value: &Value) {
+    if output.json {
+        output.print_json(value);
+        return;
+    }
+    output.line(format!(
+        "{} {}",
+        value.get("id").and_then(Value::as_str).unwrap_or(""),
+        value.get("name").and_then(Value::as_str).unwrap_or("")
+    ));
+}
+
+fn emit_node_tags(output: &Output, value: &Value) {
+    if output.json {
+        output.print_json(value);
+        return;
+    }
+    let names: Vec<&str> = ["space", "personal"]
+        .iter()
+        .flat_map(|group| {
+            value
+                .get(*group)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|tag| tag.get("name").and_then(Value::as_str))
+        })
+        .collect();
+    output.line(if names.is_empty() {
+        "(no tags)".to_owned()
+    } else {
+        names
+            .iter()
+            .map(|name| format!("#{name}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+}
+
+async fn cmd_favorites(
+    client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
+    output: &Output,
+    action: FavoritesAction,
+) -> CliResult<()> {
+    match action {
+        FavoritesAction::List { limit, offset } => {
+            let params = vec![
+                ("limit", limit.unwrap_or(100).to_string()),
+                ("offset", offset.unwrap_or(0).to_string()),
+            ];
+            let value = client
+                .get_json(&format!("/api/v1/favorites{}", query_string(&params)))
+                .await?;
+            if output.json {
+                output.print_json(&value);
+            } else {
+                let rows: Vec<Vec<String>> = value
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|item| {
+                        vec![
+                            item.get("kind")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("spaceName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            item.get("nodeId")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["KIND", "NAME", "SPACE", "ID"], &rows);
+            }
+        }
+        FavoritesAction::Add { target } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            client
+                .send_json(
+                    Method::PUT,
+                    &format!("/api/v1/nodes/{}/favorite", node.id),
+                    None,
+                )
+                .await?;
+            output.emit_value(
+                &json!({ "favorite": true, "nodeId": node.id }),
+                Some(format!("favorited {}", node.id)),
+            );
+        }
+        FavoritesAction::Remove { target } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            client
+                .delete_json(&format!("/api/v1/nodes/{}/favorite", node.id))
+                .await?;
+            output.emit_value(
+                &json!({ "favorite": false, "nodeId": node.id }),
+                Some(format!("unfavorited {}", node.id)),
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn cmd_comments(
+    client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
+    output: &Output,
+    action: CommentsAction,
+) -> CliResult<()> {
+    match action {
+        CommentsAction::List {
+            target,
+            limit,
+            offset,
+        } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            let params = vec![
+                ("limit", limit.unwrap_or(100).to_string()),
+                ("offset", offset.unwrap_or(0).to_string()),
+            ];
+            let value = client
+                .get_json(&format!(
+                    "/api/v1/nodes/{}/comments{}",
+                    node.id,
+                    query_string(&params)
+                ))
+                .await?;
+            if output.json {
+                output.print_json(&value);
+            } else {
+                let rows: Vec<Vec<String>> = value
+                    .get("items")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|comment| {
+                        vec![
+                            comment
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            comment
+                                .get("authorName")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            comment
+                                .get("createdAt")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            comment
+                                .get("body")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        ]
+                    })
+                    .collect();
+                output.table(&["ID", "AUTHOR", "CREATED", "BODY"], &rows);
+            }
+        }
+        CommentsAction::Create { target, body } => {
+            let node = resolve_node_any(client, config, &target).await?;
+            let value = client
+                .post_json(
+                    &format!("/api/v1/nodes/{}/comments", node.id),
+                    &json!({ "body": body }),
+                )
+                .await?;
+            emit_comment(output, &value);
+        }
+        CommentsAction::Edit { comment_id, body } => {
+            let value = client
+                .send_json(
+                    Method::PATCH,
+                    &format!("/api/v1/comments/{comment_id}"),
+                    Some(&json!({ "body": body })),
+                )
+                .await?;
+            emit_comment(output, &value);
+        }
+        CommentsAction::Delete { comment_id } => {
+            client
+                .delete_json(&format!("/api/v1/comments/{comment_id}"))
+                .await?;
+            output.emit_value(
+                &json!({ "deleted": true, "commentId": comment_id }),
+                Some(format!("deleted comment {comment_id}")),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn emit_comment(output: &Output, value: &Value) {
+    if output.json {
+        output.print_json(value);
+        return;
+    }
+    output.line(format!(
+        "{} {}: {}",
+        value.get("id").and_then(Value::as_str).unwrap_or(""),
+        value
+            .get("authorName")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        value.get("body").and_then(Value::as_str).unwrap_or("")
+    ));
 }
 
 async fn cmd_activity(

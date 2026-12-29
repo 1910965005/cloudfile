@@ -1,5 +1,8 @@
 # 故障排查与 FAQ
 
+> **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
+
+
 ## 1. 本地开发环境
 
 ### Q1：`docker compose` 拉取镜像失败 / `web` 服务无法构建（401 等）
@@ -139,3 +142,12 @@ sudo docker compose logs --tail=100 api web-dev
 
 - 查看 API 日志/请求 ID、`/readyz`、`/metrics`、`/api/v1/admin/ops/summary`。
 - 文档：[快速开始](Getting-Started.md)、[用户手册](User-Guide.md)、[管理员手册](Admin-Guide.md)、[部署指南](Deployment-Guide.md)、[运维 Runbook](Operations-Runbook.md)、[API 指南](API-Guide.md)。
+
+
+## F3 常见问题
+
+- **搜索为何搜不到文件内容？** 设计边界：只检索节点名称、可见空间/个人标签与评论正文，不做文件内容/OCR 全文检索，未来也无规划。
+- **共享节点没有出现在搜索？** 确认权限为未过期的 `allow` 节点授权且未被祖先/节点级 `deny` 覆盖；可用 `GET /api/v1/nodes/{node_id}/permissions/effective` 查看有效角色与 grant 来源。
+- **标签/收藏/评论为什么不触发同步？** 它们不进入公共 `sync_change`，客户端应通过独立 API、搜索或 `include=tags,favorite,commentCount` 刷新。
+- **回收站/权限丢失后收藏或评论去哪了？** 收藏/标签/评论在回收站期间和失去访问权限后隐藏但保留；恢复节点或恢复权限后重新可见，purge 会级联删除。
+- **评论编辑/删除权限？** 仅作者可编辑；作者可删除自己的评论；空间 admin/owner 或平台管理员可删除任意评论；删除硬删除并保留审计元数据。
