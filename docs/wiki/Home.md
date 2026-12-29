@@ -1,5 +1,5 @@
 # cloudfile Wiki · 操作手册首页
-> **F4 进行中**：Web 全站重做为 WinUI 3 + OneDrive 单设计系统（仅一套 token 的 light/dark + 跟随系统），含品牌/PWA、全站页面、异步/分页/URL 筛选/无障碍/响应式与 CLI 质量优化；规范见 [F4 规范](../f4-web-cli-optimization.md)，最终目标 `v0.8.0`。
+> **v0.8.0 F4 已发布**：Web 全站重做为 WinUI 3 + OneDrive 单设计系统（仅一套 token 的 light/dark + 跟随系统），含品牌/PWA、全站页面、异步/分页/URL 筛选/无障碍/响应式、CLI 质量优化与 Playwright 视觉回归门禁；详见 [F4 验收](../f4-acceptance.md)、[F4 规范](../f4-web-cli-optimization.md) 与 [发布说明](Release-Notes.md)。
 
 
 > **v0.7.0 F3 状态**：标签、收藏、扁平评论、统一搜索（名称+可见标签+评论+收藏，不做内容全文检索）、统一权限/deny/过期/批量授权与 `include` 聚合已实现；新增迁移 `0021`–`0025`；标签/收藏/评论不进入公共 `sync_change`。详见 [当前状态](../STATUS.md)、[F3 验收](../f3-acceptance.md) 与 [API 契约](../api-contract.md)。
@@ -12,9 +12,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.7.0` 已发布**（F3 标签/收藏/评论/统一搜索/统一权限增强 + F2 统一 node 模型 + F1 配置 schema + F0 数据安全网，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.8.0` 已发布**（F4 Web/CLI 体验与质量优化 + F3 标签/收藏/评论/统一搜索/统一权限增强 + F2 统一 node 模型 + F1 配置 schema + F0 数据安全网，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.7.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.7.0)（F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.8.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.0)（F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -43,10 +43,10 @@
 | [API 契约与接口规范](../api-contract.md) | 集成开发者/评审 | 统一认证/错误/分页/异步/能力 Token 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](../cli-architecture.md) | 开发者/评审 | CLI 拆分/自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [项目详细规划](../project-planning.md) | 项目负责人/开发 | 当前基线、v0.9 收敛状态、7.1-7.6 路线图、任务拆分、里程碑、风险 |
-| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.6.0（F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
+| [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.8.0（F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
 | [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
-| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前大阶段 F0 的目标与完成记录 |
+| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前大阶段 F4 与历史阶段的目标、PR 与验证记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
 | [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.x 范围：M18 共享限流、M19 边缘/部署、M20 TOTP；M17 已取消 |
 | [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 修订决策、架构、接口目标、缺口与验收清单 |
@@ -77,20 +77,21 @@
 - 文件请求、搜索、活动、Webhook：`/r/{token}` 公开提交页、`/api/v1/search` 元数据搜索（`pg_trgm` GIN 索引加速名称模糊查询）、`/api/v1/activity` 审计时间线、平台管理员审计 JSON/CSV 导出与 Webhook + HMAC-SHA256 重试/死信
 - WebDAV：独立 `cloudfile-dav` 服务、`/dav/`、Token Basic/Bearer、锁、版本覆盖、回收站、配额 507、限流、`/settings/webdav` 引导
 - CLI：独立 `cloudfile-cli`（`cloudfile cli` 自动发现转交）；配置 profile/临时 Token、完整元数据/分享/回收站/版本/搜索/活动/文件请求命令、proxy/direct/分片并发/CRC64NVME/续传传输、快照+游标本地同步 pull/push/status/watch；Linux/Windows/Android 构建
-- Web：Nextcloud 式应用壳、稳定 ID 路由、主题 Token、位置栏融合面包屑与路径跳转、搜索类型图标与详情直达、居中简化登录页、移动端 `100dvh` 侧边栏与安全区适配、PWA manifest/Service Worker（仅缓存静态壳）
+- Web：WinUI 3 + OneDrive 单设计系统（light/dark/system）、BrandMark/favicon/PWA manifest/Service Worker（仅缓存静态壳）、稳定 ID 路由与响应式应用壳、Files/Search/Favorites/详情抽屉/Shares/Trash/Activity/Settings/WebDAV/Admin/认证/公开页统一重做；收藏/标签/评论乐观更新与失败回滚、评论硬删除确认、统一分页 20/50/100/200 默认 50、搜索 URL 仅保存筛选条件、详情抽屉 dialog 焦点/ARIA/移动端
 - 设置/管理：主题、API Token、上传偏好、WebDAV 引导、管理员运维总览/空间配额/应急模式
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、多队列 Worker 隔离、任务归档与指标、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/后续**
 - 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
-- Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；Playwright/E2E 按决定暂缓
+- Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；搜索不做文件内容/OCR 全文检索（已有 Playwright 路由 mock 截图视觉回归门禁，未接入完整后端 E2E）
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
 - **v0.5.9 已发布（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `cloudfile db check`、PostgreSQL 备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描；无新增迁移与 Web 界面变更。见 [F0 验收](../f0-acceptance.md)。
+- **v0.8.0 已发布（F4）**：WinUI 3 + OneDrive 单设计系统与 light/dark/system、品牌/PWA、全站 Web 重做、异步/乐观/确认/分页/URL 筛选/无障碍/响应式、CLI 质量、独立测试与 Playwright 视觉回归门禁；无新增迁移（保持 `0001`–`0025`）；详见 [F4 验收](../f4-acceptance.md) 与 [发布说明](Release-Notes.md)。
 - **v0.7.0 已发布（F3）**：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论（硬删除）、统一搜索（名称/可见标签/评论/收藏）与 `include` 聚合；迁移 `0021`–`0025`；详见 [F3 验收](../f3-acceptance.md) 与 [发布说明](Release-Notes.md)。
 - **v0.6.0 已发布（F2）**：统一 node 主表与引用/权限/回收站；`/api/v1` 多态路径与 `nodeType` 清理为 `nodeId` + `kind`；同步游标 v2；`0018`–`0020` 迁移；升级前停机备份，详见 [F2 验收](../f2-acceptance.md) 与 [API 契约](../api-contract.md) 第 13 节。
 - **v0.5.13 已发布（F1）**：统一配置 schema/严格启动校验/失败退出、capabilities 同源配置、配置文档与 `.env.example` 生成/CI 漂移检查、生产/开发/测试差异矩阵；无新增业务 API/数据库迁移/Web 界面变更。见 [配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
-- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.6.0`，M21-M23 冻结能力勿用于生产
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.8.0`，M21-M23 冻结能力勿用于生产
 
 ## 5. 重要安全提示
 

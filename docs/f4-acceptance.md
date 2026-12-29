@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | F4-A–F4-E 已合并；F4-F 视觉回归基线与全量 CI 验证中，`v0.8.0` 发布待执行 |
+| 状态 | 已完成并随 `v0.8.0` 发布（PR #49–#54；Release workflow run `52493020672` 第 2 次尝试成功） |
 | 版本 | `v0.8.0`（非破坏性增量：无 API/数据库迁移变更；Web 全站统一重做 + CLI 质量） |
 | 基线 | `v0.7.0`；无新增数据库迁移（保持 `0001`–`0025`） |
 | 规范 | [F4 Web/CLI 体验与质量优化规范](f4-web-cli-optimization.md) |
 | 验收记录 | [PROGRESS.md](../PROGRESS.md)、[STATUS.md](STATUS.md) |
-| 发布验证 | 待 `v0.8.0` tag 与 Release workflow 完成后回填 |
+| 发布验证 | `v0.8.0` tag（最终 `main` merge `bb65119`）Release workflow run `52493020672`（第 2 次尝试）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release 4 assets（3 平台归档 + `SHA256SUMS`）与 HTTP/HTTPS Compose 冒烟全部通过；首次 Compose smoke 的 HTTPS 因 runner 宿主 443 端口占用失败，仅重跑失败 job 后通过 |
 
 ## 1. 范围与决策
 
@@ -30,7 +30,7 @@
 | F4-C | SearchPage URL 筛选/清空/标签错误/摘要/分页；FavoritesPage 分页/乐观取消；Shares/Trash/Activity 错误/重试/响应式 | PR #51 全量 CI |
 | F4-D | PublicTopbar/公开页面统一；登录/MFA/设备/设置/安全/WebDAV/管理页面无障碍/错误/加载状态 | PR #52 全量 CI |
 | F4-E | CLI 默认表格稳定、`--detail` 新字段、`--json` 完整、文本规范化、空结果、参数校验、help 与 mock 测试 | PR #53 全量 CI（Rust 含 CLI mock 测试） |
-| F4-F | 独立 Web mock/测试、CLI 测试、Playwright 视觉回归与快照、文档、版本 `0.8.0`、Release 验证 | 全量 CI + 视觉回归 + Release workflow |
+| F4-F | 独立 Web mock/测试（9 个测试文件/72 项）、CLI 测试、Playwright 视觉回归 6 张基线（files light/dark/tablet、search light、favorites mobile、details light）、文档、版本 `0.8.0`、Release 验证 | PR #54 全量 CI（含视觉回归对比）+ Release workflow run `52493020672` |
 
 ## 3. 验收清单
 
@@ -40,10 +40,11 @@
 - [x] 详情抽屉区块化/错误重试/乐观更新/评论确认/焦点管理与 ARIA
 - [x] CLI 表格稳定/`--detail`/`--json`/校验/测试
 - [x] 独立 Web/CLI 测试与共享 mock 工具
-- [ ] 最终发版前截图/视觉回归测试接入并通过（F4-F）
-- [ ] 全量 CI 与 `v0.8.0` Release workflow 验证并回填（F4-F）
+- [x] 最终发版前截图/视觉回归测试接入并通过（F4-F）
+- [x] 全量 CI 与 `v0.8.0` Release workflow 验证并回填（F4-F）
 
 ## 4. 升级与发布
 
 - `v0.8.0` 无数据库迁移、无 API 变更；从 `v0.7.0` 正常升级即可，支持回滚镜像至 `v0.7.0`。
-- 发布前执行全量 CI（含视觉回归）、构建并推送 `v0.8.0` tag，Release workflow 验证 CLI 三平台归档/`SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release assets 与 HTTP/HTTPS Compose 冒烟；完成后回填本页、STATUS、Release Notes 与 PROGRESS。
+- 已创建并推送 `v0.8.0` tag（最终 `main` merge commit `bb65119`）；Release workflow run `52493020672`（第 2 次尝试）成功：CLI Linux/Windows/Android 归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 4 assets 与单实例 HTTP/HTTPS Compose 冒烟全部通过。首次 Compose smoke 的 HTTPS 因 runner 宿主 443 端口占用失败，仅重跑失败 job 后通过。
+- 批次 PR：#49（`1b9e8eb`）、#50（`9adbacf`）、#51（`8ef6c9c`）、#52（`629e737`）、#53（`043d901`）、#54（`bb65119`）均全量 CI 通过并保留分支/merge commit；已回填本页、STATUS、Release Notes 与 PROGRESS。
