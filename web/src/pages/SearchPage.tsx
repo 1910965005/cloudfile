@@ -10,7 +10,6 @@ import {
   FileVideo,
   Folder,
   Presentation,
-  RefreshCw,
   Search,
   Star,
   X,
