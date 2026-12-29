@@ -222,5 +222,8 @@ async fn migration_aborts_on_cross_kind_name_collision(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .expect("lookup node table");
-    assert!(node_table.is_none(), "failed migration left node table behind");
+    assert!(
+        node_table.is_none(),
+        "failed migration left node table behind"
+    );
 }
