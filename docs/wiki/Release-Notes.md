@@ -1,6 +1,18 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.7.0`（F3 后续功能：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论、统一搜索（名称/标签/评论/收藏）与 `include` 聚合；包含 `v0.6.0` F2 统一 node 模型、F1、F0、M18/M19/M20）。`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.8.0`（F4 Web/CLI 体验与质量优化：WinUI 3 + OneDrive 单设计系统与 light/dark/system 主题、品牌/PWA、全站 Web 页面重做、异步状态/乐观更新/评论确认/共享分页/URL 筛选/无障碍/响应式、CLI 输出质量、独立测试与 Playwright 视觉回归；包含 `v0.7.0` F3 统一权限增强/标签/收藏/评论/统一搜索、`v0.6.0` F2 统一 node 模型、F1、F0、M18/M19/M20）。`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.18 v0.8.0 发布：F4 Web/CLI 体验与质量优化（2026-12-29）
+
+- **版本策略**：F4 仅最终发布 `v0.8.0`，F4-A–F4-F 中间批次不单独打 tag，保留独立分支、PR 与 merge commit 供复核。`v0.8.0` 为增量版本，无数据库迁移（保持 `0001`–`0025`）、无 API/数据库契约变更；从 `v0.7.0` 正常升级即可，支持回滚镜像至 `v0.7.0`。
+- **F4-A 设计系统/主题/品牌**：彻底移除旧 Fluent/Material/Apple 多主题包，统一为 WinUI 3 + OneDrive Web 单设计系统；仅一套语义 design token 的 light/dark 颜色与 system 跟随系统（`cloudfile.appearance` 持久化）；重做 `BrandMark`/favicon/PWA 图标、`manifest.webmanifest` 主题色与动态 `theme-color`；重写基础样式与设置页外观。PR #49（merge `1b9e8eb`）。
+- **F4-B 文件页与详情体验**：统一 Web 请求层 `http.ts` 与 AsyncState/Pagination/FavoriteToggle；FilesPage 统一重做与收藏按行乐观更新；FileDetailsDrawer 拆分基础详情/NodeTagsSection/NodeCommentsSection，区块级加载/错误/重试；标签/评论乐观更新与失败回滚、评论硬删除确认、草稿保留；详情抽屉 `role="dialog"`、焦点陷阱/恢复、Escape、滚动锁与 360/390/768/宽屏响应式。PR #50（merge `9adbacf`）。
+- **F4-C 搜索/收藏/共享/回收站/活动**：收藏、评论与搜索统一分页 `20/50/100/200` 默认 `50`；SearchPage 筛选写入 URL（`q/kind/scope/favorite/hasComments/tagId`，不含分页）、清空筛选、标签筛选错误重试、命中摘要/标签/评论片段；FavoritesPage 分页与乐观取消回滚；SharesPage/TrashPage/ActivityPage 统一错误提示/重试/响应式/aria-live。PR #51（merge `8ef6c9c`）。
+- **F4-D 认证/公开/设置/管理页面**：登录/MFA/设备授权、公开分享/文件请求（统一 PublicTopbar）、设置/安全/WebDAV、管理后台统一单设计系统与加载/错误/重试状态、无障碍提示和移动端布局。PR #52（merge `629e737`）。
+- **F4-E CLI 质量**：默认人类可读表格列保持稳定；新增信息放入 `--detail`（搜索命中字段/标签/收藏/评论数/评论片段，标签/收藏/评论时间与 scope 等）；`--json` 始终输出完整原始响应；多行/长文本单行化、统一空结果提示、`tags set-node`/`tags update` 等参数校验、help 示例与 CLI mock 测试。PR #53（merge `043d901`）。
+- **F4-F 测试/视觉回归/文档/版本**：新增独立 Web 测试 9 个文件/72 项（分页、收藏按钮、主题、搜索 URL/错误重试、收藏分页/乐观回滚、详情抽屉标签/评论/确认/焦点）与共享 mock；Playwright 视觉回归 6 张 Linux 基线（files light/dark/tablet 768、search light、favorites mobile 390、details light）接入 CI 门禁；版本统一 `0.8.0`（crates/Cargo.lock/Web/OpenAPI/配置 schema/生成配置文档与生产 `.env.example`）；新增 [F4 验收](../f4-acceptance.md) 并同步文档。PR #54（merge `bb65119`）。
+- **验证与发布**：F4-A–F4-F PR #49–#54 全量 CI（Rust、OpenAPI contract + Web 含 Playwright 视觉回归对比、边缘限速、供应链门禁、当前源码 Compose/overlay/备份恢复）全部通过；已创建并推送 `v0.8.0` tag（最终 `main` merge `bb65119`），Release workflow run `52493020672`（第 2 次尝试）成功完成 CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 4 assets（3 平台归档 + `SHA256SUMS`）以及单实例 HTTP 与 HTTPS/Caddy Compose 冒烟。首次 Compose smoke 的 HTTPS 因 runner 宿主 443 端口占用失败，仅重跑失败 job 后通过。
+- **已知不包含**：新增业务功能/API/数据库契约变更；文件内容/OCR 全文检索；标签/收藏/评论进入公共 `sync_change`；M21-M23 组织/RBAC/Passkey；桌面客户端、App SDK、计费/支付。
 
 ## 0.17 v0.7.0 发布：F3 后续功能与统一权限增强（2026-12-29）
 

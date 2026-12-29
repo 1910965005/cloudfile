@@ -16,7 +16,7 @@
 | F4-C | PR #51 / merge `8ef6c9c`；SearchPage（URL 筛选、清空、摘要、分页）、FavoritesPage（分页/乐观取消）、共享/回收站/活动页面统一重做 | 不单独发布（保留分支/commit） |
 | F4-D | PR #52 / merge `629e737`；登录/MFA/设备授权、公开分享、文件请求、设置/安全/WebDAV、管理后台统一重做 | 不单独发布（保留分支/commit） |
 | F4-E | PR #53 / merge `043d901`；CLI 默认表格稳定、`--detail` 扩展、`--json` 完整、空态/长文本/错误/参数校验/help 与测试 | 不单独发布（保留分支/commit） |
-| F4-F | PR #54（待合并）；独立 Web/CLI 测试补强、可访问性/移动端（360/390/768/宽屏）、最终发版前截图/视觉回归、文档验收、`v0.8.0` 发布 | v0.8.0 |
+| F4-F | PR #54 / merge `bb65119`；独立 Web/CLI 测试补强、可访问性/移动端（360/390/768/宽屏）、最终发版前截图/视觉回归、文档验收、`v0.8.0` 发布 | v0.8.0 |
 
 ## 批次 F4-A：设计系统、主题与品牌基础
 
@@ -61,11 +61,13 @@
 
 ## 批次 F4-F：测试、文档、验收与 v0.8.0 发布
 
-- [ ] F1 Web 独立测试文件与共享 mock 工具：新增页面/区块/错误重试/乐观回滚/确认/分页/URL 筛选/键盘/aria 测试
-- [ ] F2 可访问性与响应式验收：360/390/768/桌面宽屏、焦点可见、对比度、减少动画、无横向滚动
-- [ ] F3 最终发版前引入截图/视觉回归测试并接入 CI 门禁
-- [ ] F4 全量 CI（Rust/OpenAPI+Web/边缘/供应链/当前源码/overlay/备份恢复）、CLI/Web 回归与文档收口
-- [ ] F5 版本统一 `0.8.0`，更新 OpenAPI/TS schema/配置示例；创建 `v0.8.0` tag 并完成 Release workflow 验证与回填
+- [x] F1 Web 独立测试文件与共享 mock 工具：新增页面/区块/错误重试/乐观回滚/确认/分页/URL 筛选/键盘/aria 测试
+- [x] F2 可访问性与响应式验收：360/390/768/桌面宽屏、焦点可见、对比度、减少动画、无横向滚动
+- [x] F3 最终发版前引入截图/视觉回归测试并接入 CI 门禁
+- [x] F4 全量 CI（Rust/OpenAPI+Web/边缘/供应链/当前源码/overlay/备份恢复）、CLI/Web 回归与文档收口
+- [x] F5 版本统一 `0.8.0`，更新 OpenAPI/TS schema/配置示例；创建 `v0.8.0` tag 并完成 Release workflow 验证与回填
+
+**F4-F 验证记录**：PR #54（merge `bb65119`）全量 CI 通过（Rust、OpenAPI contract + Web 含 Playwright 6 张视觉回归截图对比、边缘限速、供应链门禁、当前源码 Compose/overlay/备份恢复）；`v0.8.0` tag 指向 `bb65119`；Release workflow run `52493020672`（第 2 次尝试）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release 4 assets（3 平台归档 + `SHA256SUMS`）与 HTTP/HTTPS Compose 冒烟全部通过（首次 Compose smoke 的 HTTPS 因 runner 宿主 443 端口占用失败，仅重跑该 job 后通过）。
 
 ## F3 版本与 PR 规划（已完成）
 
