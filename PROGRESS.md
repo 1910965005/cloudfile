@@ -10,59 +10,68 @@
 
 | 批次 | PR 内容 | 版本 |
 | --- | --- | --- |
-| F3-A | 统一权限内核、有效权限解释、搜索共享节点可见性修复、`node_grant` 过期/显式 deny/批量授权 | 不单独发布（保留分支/commit） |
-| F3-B | 空间标签字典 + 个人标签、节点标签批量替换、复制标签/移动保留语义 | 不单独发布（保留分支/commit） |
-| F3-C | 个人收藏（file/folder）、回收站隐藏/恢复/purge、收藏列表 | 不单独发布（保留分支/commit） |
-| F3-D | 扁平评论、硬删除、评论列表/创建/编辑/删除、回收站/purge/审计 | 不单独发布（保留分支/commit） |
-| F3-E | 统一搜索（名称/标签/评论/收藏）、读取聚合 include、索引与分页 | 不单独发布（保留分支/commit） |
-| F3-F | Web/CLI/OpenAPI/文档、完整回归、升级测试、`v0.7.0` 验收与发布 | v0.7.0 |
+| F3-A | 统一权限内核、有效权限解释、搜索共享节点可见性修复、`node_grant` 过期/显式 deny/批量授权 | PR #42 / merge `711f3de`（分支 `feat/f3-a-authz` 保留） |
+| F3-B | 空间标签字典 + 个人标签、节点标签批量替换、复制标签/移动保留语义 | PR #43 / merge `8d94284`（分支 `feat/f3-b-tags` 保留） |
+| F3-C | 个人收藏（file/folder）、回收站隐藏/恢复/purge、收藏列表 | PR #44 / merge `53ce02b`（分支 `feat/f3-c-favorites` 保留） |
+| F3-D | 扁平评论、硬删除、评论列表/创建/编辑/删除、回收站/purge/审计 | PR #45 / merge `8c78bd3`（分支 `feat/f3-d-comments` 保留） |
+| F3-E | 统一搜索（名称/标签/评论/收藏）、读取聚合 include、索引与分页 | PR #46 / merge `379c1d4`（分支 `feat/f3-e-search` 保留） |
+| F3-F | Web/CLI/OpenAPI/文档、完整回归、升级测试、`v0.7.0` 验收与发布 | PR #47 / merge `7f1b55d`（分支 `feat/f3-f-clients` 保留）→ `v0.7.0` |
 
 ## 批次 F3-A：统一权限内核与权限增强
 
-- [ ] A1 新增 `authz` 模块：统一 Permission/节点有效权限/祖先链 allow+deny+过期计算，替换 metadata effective_role 内部实现
-- [ ] A2 迁移 `0021_authz_enhancements.sql`：`node_grant.effect(allow/deny)`、`expires_at` 与索引；过期授予不参与有效权限
-- [ ] A3 权限增强 API：单节点 grant 支持 `effect/expiresAt`；`POST/DELETE /api/v1/grants/bulk` 原子批量授权/撤销（≤200 项）
-- [ ] A4 `GET /api/v1/nodes/{node_id}/permissions/effective`：返回当前用户有效角色、基础角色、来源与生效/过期 grant 解释
-- [ ] A5 修复 `/api/v1/search` 权限过滤：包含 `node_grant` 共享/继承节点，排除 deny/过期/staging/回收站；批量权限查询避免逐行 N+1
-- [ ] A6 权限矩阵/跨租户/deny/过期/批量原子性/搜索共享节点测试；`db check` 增加 grant 过期/effect 检查
+- [x] A1 新增 `authz` 模块：统一 Permission/节点有效权限/祖先链 allow+deny+过期计算，替换 metadata effective_role 内部实现
+- [x] A2 迁移 `0021_authz_enhancements.sql`：`node_grant.effect(allow/deny)`、`expires_at` 与索引；过期授予不参与有效权限
+- [x] A3 权限增强 API：单节点 grant 支持 `effect/expiresAt`；`POST/DELETE /api/v1/grants/bulk` 原子批量授权/撤销（≤200 项）
+- [x] A4 `GET /api/v1/nodes/{node_id}/permissions/effective`：返回当前用户有效角色、基础角色、来源与生效/过期 grant 解释
+- [x] A5 修复 `/api/v1/search` 权限过滤：包含 `node_grant` 共享/继承节点，排除 deny/过期/staging/回收站；批量权限查询避免逐行 N+1
+- [x] A6 权限矩阵/跨租户/deny/过期/批量原子性/搜索共享节点测试；`db check` 增加 grant 过期/effect 检查
 
 ## 批次 F3-B：标签（空间级字典 + 个人标签）
 
-- [ ] B1 迁移 `0022_tags.sql`：`tag`（space/personal scope）与 `node_tag`，唯一约束/索引/FK
-- [ ] B2 标签领域与 API：空间标签 CRUD、个人标签 CRUD、节点标签读取与批量替换 `PUT /api/v1/nodes/{node_id}/tags`
-- [ ] B3 权限：空间 viewer+ 读、editor+ 打空间标签/创建空间标签、admin/owner 改删空间标签；个人标签仅本人可见/可管理；共享节点可打个人标签
-- [ ] B4 生命周期：回收站保留、恢复恢复、purge 级联删除赋值；复制节点复制标签（目标空间同名复用/创建，复制操作者个人标签）；移动保留
-- [ ] B5 标签审计、`db check` 不变量、集成测试与 Web/CLI 基础支持
+- [x] B1 迁移 `0022_tags.sql`：`tag`（space/personal scope）与 `node_tag`，唯一约束/索引/FK
+- [x] B2 标签领域与 API：空间标签 CRUD、个人标签 CRUD、节点标签读取与批量替换 `PUT /api/v1/nodes/{node_id}/tags`
+- [x] B3 权限：空间 viewer+ 读、editor+ 打空间标签/创建空间标签、admin/owner 改删空间标签；个人标签仅本人可见/可管理；共享节点可打个人标签
+- [x] B4 生命周期：回收站保留、恢复恢复、purge 级联删除赋值；复制节点复制标签（目标空间同名复用/创建，复制操作者个人标签）；移动保留
+- [x] B5 标签审计、`db check` 不变量、集成测试与 Web/CLI 基础支持
 
 ## 批次 F3-C：个人收藏
 
-- [ ] C1 迁移 `0023_favorites.sql`：`favorite(user_id,node_id)` PK/索引/FK
-- [ ] C2 收藏 API：`GET /api/v1/favorites`、`PUT/DELETE /api/v1/nodes/{node_id}/favorite`
-- [ ] C3 仅允许 viewer+ 活跃节点；回收站隐藏、恢复恢复、purge 删除；节点详情/搜索返回 favorite
-- [ ] C4 收藏分页/权限/跨租户/生命周期测试与 Web/CLI 支持
+- [x] C1 迁移 `0023_favorites.sql`：`favorite(user_id,node_id)` PK/索引/FK
+- [x] C2 收藏 API：`GET /api/v1/favorites`、`PUT/DELETE /api/v1/nodes/{node_id}/favorite`
+- [x] C3 仅允许 viewer+ 活跃节点；回收站隐藏、恢复恢复、purge 删除；节点详情/搜索返回 favorite
+- [x] C4 收藏分页/权限/跨租户/生命周期测试与 Web/CLI 支持
 
 ## 批次 F3-D：扁平评论（硬删除）
 
-- [ ] D1 迁移 `0024_node_comments.sql`：`node_comment`（扁平结构、硬删除、审计保留）
-- [ ] D2 评论 API：`GET/POST /api/v1/nodes/{node_id}/comments`、`PATCH/DELETE /api/v1/comments/{comment_id}`
-- [ ] D3 权限/生命周期：viewer+ 可评论，作者可编辑/删除，空间 admin/owner/平台管理员可删除他人评论；回收站隐藏、恢复恢复、purge 删除；不做匿名/公开分享评论/提及/通知
-- [ ] D4 评论长度/纯文本安全/分页/审计/`db check`/集成测试与 Web/CLI 支持
+- [x] D1 迁移 `0024_node_comments.sql`：`node_comment`（扁平结构、硬删除、审计保留）
+- [x] D2 评论 API：`GET/POST /api/v1/nodes/{node_id}/comments`、`PATCH/DELETE /api/v1/comments/{comment_id}`
+- [x] D3 权限/生命周期：viewer+ 可评论，作者可编辑/删除，空间 admin/owner/平台管理员可删除他人评论；回收站隐藏、恢复恢复、purge 删除；不做匿名/公开分享评论/提及/通知
+- [x] D4 评论长度/纯文本安全/分页/审计/`db check`/集成测试与 Web/CLI 支持
 
 ## 批次 F3-E：统一搜索与读取聚合
 
-- [ ] E1 迁移 `0025_search_indexes.sql`：标签名/评论正文 trigram 索引及相关组合索引
-- [ ] E2 `/api/v1/search` 扩展：保留现有参数/字段；支持 `scope=all|name|tag|comment|favorite`、`tagIds`、`favorite`、`hasComments`；返回 `tags/favorite/commentCount/matchedFields/commentSnippet?`
-- [ ] E3 单 SQL/批量聚合：匹配节点名+空间/个人标签+评论正文，按节点合并去重，权限过滤统一 authz，排序 name>tag>comment 后 updatedAt/nodeId
-- [ ] E4 读取聚合：搜索默认返回摘要；文件/目录列表与详情支持 `include=tags,favorite,commentCount`，不逐行 HTTP/SQL 查询；评论仅打开时按页加载
-- [ ] E5 搜索/索引/权限/分页/聚合查询测试与 Web/CLI 搜索更新
+- [x] E1 迁移 `0025_search_indexes.sql`：标签名/评论正文 trigram 索引及相关组合索引
+- [x] E2 `/api/v1/search` 扩展：保留现有参数/字段；支持 `scope=all|name|tag|comment|favorite`、`tagIds`、`favorite`、`hasComments`；返回 `tags/favorite/commentCount/matchedFields/commentSnippet?`
+- [x] E3 单 SQL/批量聚合：匹配节点名+空间/个人标签+评论正文，按节点合并去重，权限过滤统一 authz，排序 name>tag>comment 后 updatedAt/nodeId
+- [x] E4 读取聚合：搜索默认返回摘要；文件/目录列表与详情支持 `include=tags,favorite,commentCount`，不逐行 HTTP/SQL 查询；评论仅打开时按页加载
+- [x] E5 搜索/索引/权限/分页/聚合查询测试与 Web/CLI 搜索更新
 
 ## 批次 F3-F：客户端、文档、验收与 v0.7.0 发布
 
-- [ ] F1 Web：标签管理/节点标签、收藏列表与 toggle、评论列表/编辑/删除、搜索筛选与摘要展示、文件列表/详情 include 聚合
-- [ ] F2 CLI：tags/favorites/comments/search 命令与 API 对齐；同步不引入评论/收藏/标签公共变更流
-- [ ] F3 OpenAPI/TS schema、API/架构/数据模型/权限/搜索/迁移/不变量/部署/运维/Wiki/Release Notes 文档更新，新增 `docs/f3-acceptance.md`
-- [ ] F4 完整回归/旧库升级（v0.6.0→最新）/schema parity/幂等/并发、F0 备份恢复演练、Compose 冒烟
-- [ ] F5 版本统一 `0.7.0`，创建 `v0.7.0` tag 并完成 Release workflow 验证与回填
+- [x] F1 Web：标签管理/节点标签、收藏列表与 toggle、评论列表/编辑/删除、搜索筛选与摘要展示、文件列表/详情 include 聚合
+- [x] F2 CLI：tags/favorites/comments/search 命令与 API 对齐；同步不引入评论/收藏/标签公共变更流
+- [x] F3 OpenAPI/TS schema、API/架构/数据模型/权限/搜索/迁移/不变量/部署/运维/Wiki/Release Notes 文档更新，新增 `docs/f3-acceptance.md`
+- [x] F4 完整回归/旧库升级（v0.6.0→最新）/schema parity/幂等/并发、F0 备份恢复演练、Compose 冒烟
+- [x] F5 版本统一 `0.7.0`，创建 `v0.7.0` tag 并完成 Release workflow 验证与回填
+
+
+## F3 合并与发布验证记录（2026-12-29）
+
+- **合并方式**：F3-A 使用 squash merge（`711f3de`）；F3-B–F3-F 使用 merge commit（`8d94284`、`53ce02b`、`8c78bd3`、`379c1d4`、`7f1b55d`）以保留中间分支/提交链供复核；所有远程 F3 分支保留，未创建中间 tag。
+- **PR 全量 CI（Rust workspace + integration、OpenAPI contract + Web、Edge limits、Supply chain、Current-source Compose + overlays）**：PR #42 全绿；PR #43 `a2884e4` 全绿；PR #44 `cecedae` 经 RustFS 临时故障重跑 Rust job 后全绿；PR #45 `2860926` 全绿；PR #46 `40f95de` 全绿；PR #47 `4ea27d0` 全绿。测试覆盖 `f3_authz`、`f3_tags`、`f3_favorites`、`f3_comments`、`f3_search`、`migration_safety`（v0.5.2 种子升级到 `0025`、schema parity、幂等/并发）、`integrity_check` 与 Web/CLI 回归；`docs/configuration.md`/Compose `.env.example` 生成漂移检查通过。
+- **迁移与校验**：后续迁移 `0021`–`0025` append-only；`scripts/released-migrations.sha256` 已追加 `0021`–`0025` 校验值；`bash scripts/check-migrations.sh` 通过（25 migrations）。
+- **发布**：创建并推送 `v0.7.0` tag（目标 `7f1b55d`）；Release workflow run `52467649714` 验证 CLI 三平台归档/`SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟。发布后回填文档提交（本提交）记录验收结果；`docs/f3-acceptance.md`、`docs/STATUS.md`、`docs/wiki/Release-Notes.md` 同步更新。
+
 
 ## F2 版本与 PR 规划（已完成）
 

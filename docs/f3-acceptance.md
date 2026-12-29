@@ -2,10 +2,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | F3-A–F3-E 已完成并合并；F3-F 客户端/文档/回归与 `v0.7.0` 发布验证进行中 |
+| 状态 | F3-A–F3-F 已完成并合并；`v0.7.0` 已发布并完成 Release workflow 验证 |
 | 版本 | `v0.7.0`（非破坏性增量；统一 `v0.6.0` 的 `node` 模型、`/api/v1` 路径与 sync v2） |
 | 基线 | `v0.6.0`；新增 append-only 迁移 `0021`–`0025` |
 | 验收记录 | [PROGRESS.md](../PROGRESS.md)、[STATUS.md](STATUS.md) |
+| 发布验证 | `v0.7.0` Release workflow run `52467649714` 成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过 |
 | 决策记录 | 中间批次保留独立分支与 PR merge commit 供复核，不创建中间 tag；仅最终发布 `v0.7.0` |
 
 ## 1. 目标与范围
@@ -52,7 +53,7 @@ F3 在 F2 统一 `node` 模型之上交付后续协作能力，并先将权限�
 
 - 自动化测试：`f3_authz`、`f3_tags`、`f3_favorites`、`f3_comments`、`f3_search` 集成测试；`migration_safety` 旧库升级/schema parity/幂等/并发；`integrity_check` 不变量；Web Vitest/typecheck/build；CLI mock/真实 API 测试。
 - CI 要求：每个 F3 中间 PR 全量绿灯后合并；保留分支、PR 号与 merge commit SHA 供复核，不创建中间 tag。
-- 发布验证（回填）：待 `v0.7.0` tag 与 Release workflow 完成后记录 run ID、CLI 三平台归档/`SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release assets 与 HTTP/HTTPS Compose 冒烟结果。
+- 发布验证：`v0.7.0` tag 指向 `7f1b55d`；Release workflow run `52467649714` 成功完成 CLI 三平台归档与 `SHA256SUMS`（Linux x86_64、Windows x86_64、Android arm64-v8a）、`cloudfile`/`cloudfile-web` 正式镜像推送、GitHub Release 4 assets 上传与单实例 HTTP/HTTPS Caddy Compose 冒烟；F3 中间批次不创建 tag，PR #42–#47 合并记录见 PROGRESS。
 
 ## 6. 已知边界
 
