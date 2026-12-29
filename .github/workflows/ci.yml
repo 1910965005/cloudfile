@@ -166,8 +166,20 @@ jobs:
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
       - name: Web visual regression
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'update-visual') }}
         working-directory: web
         run: pnpm test:visual
+      - name: Update visual snapshots (PR labeled update-visual)
+        if: ${{ contains(github.event.pull_request.labels.*.name, 'update-visual') }}
+        working-directory: web
+        run: pnpm test:visual -- --update-snapshots
+      - name: Upload visual snapshots (PR labeled update-visual)
+        if: ${{ contains(github.event.pull_request.labels.*.name, 'update-visual') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-snapshots
+          path: web/e2e/visual.spec.ts-snapshots
+          if-no-files-found: warn
       - name: Validate low-memory development compose overlay
         run: |
           docker compose -f compose.yaml -f compose.lowmem.yaml config -q
