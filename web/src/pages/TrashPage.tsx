@@ -261,12 +261,12 @@ export function TrashPage() {
       ) : null}
 
       {trashQuery.isPending ? (
-        <div className="route-loading">
+        <div className="route-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           正在加载回收站…
         </div>
       ) : trashQuery.isError ? (
-        <div className="empty-state">
+        <div className="empty-state" role="alert">
           <h2>无法读取回收站</h2>
           <p className="form-error">{trashQuery.error.message}</p>
           <button className="button secondary" type="button" onClick={() => trashQuery.refetch()}>

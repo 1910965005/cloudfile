@@ -361,7 +361,7 @@ export function SharesPage() {
             {receivedQuery.isPending ? (
               <p className="settings-note">正在加载收到的共享…</p>
             ) : receivedQuery.isError ? (
-              <div className="empty-state compact-empty">
+              <div className="empty-state compact-empty" role="alert">
                 <p className="form-error">{receivedQuery.error.message}</p>
                 <button className="button secondary compact" type="button" onClick={() => receivedQuery.refetch()}>
                   重试
@@ -485,7 +485,7 @@ export function SharesPage() {
             {outgoingQuery.isPending ? (
               <p className="settings-note">正在加载共享授权…</p>
             ) : outgoingQuery.isError ? (
-              <div className="empty-state compact-empty">
+              <div className="empty-state compact-empty" role="alert">
                 <p className="form-error">{outgoingQuery.error.message}</p>
                 <button className="button secondary compact" type="button" onClick={() => outgoingQuery.refetch()}>
                   重试
@@ -636,7 +636,7 @@ export function SharesPage() {
                 {membersQuery.isPending ? (
                   <p className="settings-note">正在加载空间成员…</p>
                 ) : membersQuery.isError ? (
-                  <div className="empty-state compact-empty">
+                  <div className="empty-state compact-empty" role="alert">
                     <p className="form-error">{membersQuery.error.message}</p>
                     <button className="button secondary compact" type="button" onClick={() => membersQuery.refetch()}>
                       重试
@@ -716,7 +716,7 @@ export function SharesPage() {
           {publicQuery.isPending ? (
             <p className="settings-note">正在加载公开链接…</p>
           ) : publicQuery.isError ? (
-            <div className="empty-state compact-empty">
+            <div className="empty-state compact-empty" role="alert">
               <p className="form-error">{publicQuery.error.message}</p>
               <button className="button secondary compact" type="button" onClick={() => publicQuery.refetch()}>
                 重试

@@ -10,39 +10,121 @@ import {
   FileVideo,
   Folder,
   Presentation,
-  RefreshCw,
   Search,
+  Star,
+  X,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
-import { listSpaceTags } from "../api/f3";
+import { listPersonalTags, listSpaceTags } from "../api/f3";
 import { searchFiles, type SearchHit } from "../api/extras";
 import { fetchSpaces } from "../api/workspace";
+import { SectionError } from "../components/AsyncState";
+import { Pagination } from "../components/Pagination";
 import { describeEntryType, formatBytes, formatDate } from "../format";
+
+type SearchKind = "all" | "file" | "folder";
+type SearchScope = "all" | "name" | "tag" | "comment" | "favorite";
+type FavoriteFilter = "any" | "true" | "false";
+
+interface SearchFilterState {
+  q: string;
+  kind: SearchKind;
+  scope: SearchScope;
+  favorite: FavoriteFilter;
+  hasCommentsOnly: boolean;
+  tagId: string;
+}
+
+function readInitialFilters(): SearchFilterState {
+  const params =
+    typeof window === "undefined"
+      ? new URLSearchParams()
+      : new URLSearchParams(window.location.search);
+  const kindParam = params.get("kind");
+  const scopeParam = params.get("scope");
+  const favoriteParam = params.get("favorite");
+  const hasCommentsParam = params.get("hasComments");
+  return {
+    q: params.get("q") ?? "",
+    kind: kindParam === "file" || kindParam === "folder" ? kindParam : "all",
+    scope:
+      scopeParam === "name" ||
+      scopeParam === "tag" ||
+      scopeParam === "comment" ||
+      scopeParam === "favorite"
+        ? scopeParam
+        : "all",
+    favorite:
+      favoriteParam === "true" || favoriteParam === "false" ? favoriteParam : "any",
+    hasCommentsOnly: hasCommentsParam === "true",
+    tagId: params.get("tagId") ?? "",
+  };
+}
+
+const matchedFieldLabels: Record<string, string> = {
+  name: "名称",
+  spaceTag: "空间标签",
+  personalTag: "个人标签",
+  comment: "评论",
+};
 
 export function SearchPage() {
   const navigate = useNavigate();
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<"all" | "file" | "folder">("all");
-  const [scope, setScope] = useState<"all" | "name" | "tag" | "comment" | "favorite">("all");
-  const [favorite, setFavorite] = useState<"any" | "true" | "false">("any");
-  const [hasCommentsOnly, setHasCommentsOnly] = useState(false);
-  const [tagId, setTagId] = useState("");
+  const initial = readInitialFilters();
+  const [draft, setDraft] = useState(initial.q);
+  const [query, setQuery] = useState(initial.q);
+  const [kind, setKind] = useState<SearchKind>(initial.kind);
+  const [scope, setScope] = useState<SearchScope>(initial.scope);
+  const [favorite, setFavorite] = useState<FavoriteFilter>(initial.favorite);
+  const [hasCommentsOnly, setHasCommentsOnly] = useState(initial.hasCommentsOnly);
+  const [tagId, setTagId] = useState(initial.tagId);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query.trim());
+    if (kind !== "all") params.set("kind", kind);
+    if (scope !== "all") params.set("scope", scope);
+    if (favorite !== "any") params.set("favorite", favorite);
+    if (hasCommentsOnly) params.set("hasComments", "true");
+    if (tagId) params.set("tagId", tagId);
+    const suffix = params.toString();
+    const next = `${window.location.pathname}${suffix ? `?${suffix}` : ""}`;
+    window.history.replaceState(window.history.state, "", next);
+  }, [query, kind, scope, favorite, hasCommentsOnly, tagId]);
 
   const tagsQuery = useQuery({
     queryKey: ["search-tags"],
     queryFn: async () => {
-      const spaces = await fetchSpaces();
-      const lists = await Promise.all(
-        spaces.map((space) => listSpaceTags(space.id).catch(() => [])),
+      const [spaces, personalTags] = await Promise.all([fetchSpaces(), listPersonalTags()]);
+      const spaceLists = await Promise.all(
+        spaces.map(async (space) => {
+          const tags = await listSpaceTags(space.id);
+          return tags.map((tag) => ({ ...tag, spaceName: space.name }));
+        }),
       );
-      const byId = new Map<string, { id: string; name: string; spaceId: string | null }>();
-      for (const tags of lists) {
-        for (const tag of tags) {
-          if (!byId.has(tag.id)) {
-            byId.set(tag.id, { id: tag.id, name: tag.name, spaceId: tag.spaceId });
-          }
+      const byId = new Map<
+        string,
+        { id: string; name: string; personal: boolean; spaceName: string | null }
+      >();
+      for (const tag of personalTags) {
+        byId.set(tag.id, {
+          id: tag.id,
+          name: tag.name,
+          personal: true,
+          spaceName: null,
+        });
+      }
+      for (const list of spaceLists) {
+        for (const tag of list) {
+          byId.set(tag.id, {
+            id: tag.id,
+            name: tag.name,
+            personal: false,
+            spaceName: tag.spaceName,
+          });
         }
       }
       return Array.from(byId.values());
@@ -50,7 +132,7 @@ export function SearchPage() {
   });
 
   const resultsQuery = useQuery({
-    queryKey: ["search", query, kind, scope, favorite, hasCommentsOnly, tagId],
+    queryKey: ["search", query, kind, scope, favorite, hasCommentsOnly, tagId, page, pageSize],
     queryFn: () =>
       searchFiles({
         q: query,
@@ -59,16 +141,37 @@ export function SearchPage() {
         favorite: favorite === "any" ? null : favorite === "true",
         hasComments: hasCommentsOnly ? true : null,
         tagIds: tagId ? [tagId] : null,
-        limit: 100,
-        offset: 0,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
     enabled: query.trim().length > 0,
+    placeholderData: (previous) => previous,
     retry: false,
   });
+
+  useEffect(() => {
+    if (!resultsQuery.data) return;
+    const totalPages = Math.max(1, Math.ceil(resultsQuery.data.total / pageSize));
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [resultsQuery.data, page, pageSize]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setQuery(draft.trim());
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setDraft("");
+    setQuery("");
+    setKind("all");
+    setScope("all");
+    setFavorite("any");
+    setHasCommentsOnly(false);
+    setTagId("");
+    setPage(1);
   }
 
   function openHit(hit: SearchHit) {
@@ -77,20 +180,18 @@ export function SearchPage() {
         to: "/files/space/$spaceId/folder/$folderId",
         params: { spaceId: hit.spaceId, folderId: hit.nodeId },
       });
+    } else if (hit.parentId) {
+      void navigate({
+        to: "/files/space/$spaceId/folder/$folderId",
+        params: { spaceId: hit.spaceId, folderId: hit.parentId },
+        search: { file: hit.nodeId },
+      });
     } else {
-      if (hit.parentId) {
-        void navigate({
-          to: "/files/space/$spaceId/folder/$folderId",
-          params: { spaceId: hit.spaceId, folderId: hit.parentId },
-          search: { file: hit.nodeId },
-        });
-      } else {
-        void navigate({
-          to: "/files/space/$spaceId",
-          params: { spaceId: hit.spaceId },
-          search: { file: hit.nodeId },
-        });
-      }
+      void navigate({
+        to: "/files/space/$spaceId",
+        params: { spaceId: hit.spaceId },
+        search: { file: hit.nodeId },
+      });
     }
   }
 
@@ -118,6 +219,13 @@ export function SearchPage() {
   }
 
   const items = resultsQuery.data?.items ?? [];
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    kind !== "all" ||
+    scope !== "all" ||
+    favorite !== "any" ||
+    hasCommentsOnly ||
+    tagId !== "";
 
   return (
     <section className="page-stack" aria-labelledby="search-title">
@@ -133,12 +241,13 @@ export function SearchPage() {
 
       <form className="search-page-form" onSubmit={handleSubmit}>
         <label className="search-page-input">
-          <Search size={18} />
+          <Search size={18} aria-hidden="true" />
           <input
             aria-label="搜索文件或文件夹"
             type="search"
-            placeholder="输入名称关键词，例如：报告 / 项目"
+            placeholder="输入关键词，例如：报告 / 项目"
             value={draft}
+            maxLength={200}
             onChange={(event) => setDraft(event.target.value)}
             autoFocus
           />
@@ -146,7 +255,10 @@ export function SearchPage() {
         <select
           aria-label="搜索类型"
           value={kind}
-          onChange={(event) => setKind(event.target.value as "all" | "file" | "folder")}
+          onChange={(event) => {
+            setKind(event.target.value as SearchKind);
+            setPage(1);
+          }}
         >
           <option value="all">全部类型</option>
           <option value="file">仅文件</option>
@@ -155,9 +267,10 @@ export function SearchPage() {
         <select
           aria-label="匹配范围"
           value={scope}
-          onChange={(event) =>
-            setScope(event.target.value as "all" | "name" | "tag" | "comment" | "favorite")
-          }
+          onChange={(event) => {
+            setScope(event.target.value as SearchScope);
+            setPage(1);
+          }}
         >
           <option value="all">全部字段</option>
           <option value="name">仅名称</option>
@@ -168,7 +281,10 @@ export function SearchPage() {
         <select
           aria-label="收藏筛选"
           value={favorite}
-          onChange={(event) => setFavorite(event.target.value as "any" | "true" | "false")}
+          onChange={(event) => {
+            setFavorite(event.target.value as FavoriteFilter);
+            setPage(1);
+          }}
         >
           <option value="any">收藏不限</option>
           <option value="true">仅已收藏</option>
@@ -177,29 +293,49 @@ export function SearchPage() {
         <select
           aria-label="标签筛选"
           value={tagId}
-          onChange={(event) => setTagId(event.target.value)}
+          disabled={tagsQuery.isPending}
+          onChange={(event) => {
+            setTagId(event.target.value);
+            setPage(1);
+          }}
         >
-          <option value="">标签不限</option>
+          <option value="">{tagsQuery.isPending ? "正在加载标签…" : "标签不限"}</option>
           {(tagsQuery.data ?? []).map((tag) => (
             <option key={tag.id} value={tag.id}>
-              {tag.name}
+              {tag.personal ? "个人" : (tag.spaceName ?? "空间")} · {tag.name}
             </option>
           ))}
         </select>
-        <label className="search-page-input">
+        <label className="search-page-input compact-check">
           <input
             aria-label="仅显示有评论"
             type="checkbox"
             checked={hasCommentsOnly}
-            onChange={(event) => setHasCommentsOnly(event.target.checked)}
+            onChange={(event) => {
+              setHasCommentsOnly(event.target.checked);
+              setPage(1);
+            }}
           />
           <span>仅有评论</span>
         </label>
+        {hasActiveFilters ? (
+          <button className="button ghost" type="button" onClick={clearFilters}>
+            <X size={15} aria-hidden="true" />
+            清空筛选
+          </button>
+        ) : null}
         <button className="button primary" type="submit" disabled={!draft.trim()}>
-          <Search size={16} />
+          <Search size={16} aria-hidden="true" />
           搜索
         </button>
       </form>
+
+      {tagsQuery.isError ? (
+        <SectionError
+          message={`标签筛选加载失败：${tagsQuery.error.message}`}
+          onRetry={() => void tagsQuery.refetch()}
+        />
+      ) : null}
 
       {query.trim() === "" ? (
         <div className="empty-state">
@@ -207,85 +343,120 @@ export function SearchPage() {
             <Search size={28} />
           </div>
           <h2>开始搜索</h2>
-          <p>输入文件名或文件夹名关键词，跨空间查找内容。</p>
+          <p>输入名称、标签或评论关键词，跨空间查找内容。</p>
         </div>
       ) : resultsQuery.isPending ? (
-        <div className="route-loading">
+        <div className="route-loading" aria-live="polite">
           <span className="spinner" aria-hidden="true" />
           正在搜索…
         </div>
       ) : resultsQuery.isError ? (
-        <div className="empty-state">
-          <h2>搜索失败</h2>
-          <p className="form-error">{resultsQuery.error.message}</p>
-          <button className="button secondary" type="button" onClick={() => resultsQuery.refetch()}>
-            <RefreshCw size={16} />
-            重试
-          </button>
-        </div>
+        <SectionError
+          message={`搜索失败：${resultsQuery.error.message}`}
+          onRetry={() => void resultsQuery.refetch()}
+        />
       ) : items.length === 0 ? (
         <div className="empty-state">
           <h2>没有匹配结果</h2>
-          <p>尝试更换关键词或取消类型筛选。</p>
+          <p>尝试更换关键词或清空筛选条件。</p>
+          {hasActiveFilters ? (
+            <button className="button secondary" type="button" onClick={clearFilters}>
+              清空筛选
+            </button>
+          ) : null}
         </div>
       ) : (
-        <div className="file-table">
-          <div className="search-result-summary cell-muted">
-            找到 {resultsQuery.data?.total ?? items.length} 个结果
-          </div>
-          {items.map((hit) => (
-            <div className="file-row search-hit-row" role="row" key={`${hit.kind}-${hit.nodeId}`}>
-              <div className="file-name-cell">
-                <span
-                  className={`entry-icon ${hit.kind === "folder" ? "folder" : `search-${hit.kind}-icon`}`}
-                  aria-hidden="true"
-                >
-                  <HitIcon hit={hit} />
-                </span>
-                <button
-                  type="button"
-                  className="file-name folder-link file-name-button"
-                  title={hit.name}
-                  onClick={() => openHit(hit)}
-                >
-                  {hit.name}
-                </button>
-                {hit.favorite ? <span aria-label="已收藏">★</span> : null}
-                {hit.commentSnippet ? (
-                  <span className="file-meta">评论匹配：{hit.commentSnippet}</span>
-                ) : null}
-              </div>
-              <span className="file-meta">
-                {hitTypeLabel(hit)}
-                {hit.matchedFields && hit.matchedFields.length > 0
-                  ? ` · ${hit.matchedFields.join("/")}`
-                  : ""}
-                {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
-                {hit.tags && hit.tags.length > 0
-                  ? ` · 标签: ${hit.tags.map((tag) => tag.name).join(", ")}`
-                  : ""}
-              </span>
-              <span className="file-meta">{hit.spaceName}</span>
-              <span className="file-meta">
-                {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
-              </span>
-              <span className="file-meta">{formatDate(hit.updatedAt)}</span>
-              <div className="search-hit-actions">
-                <button
-                  type="button"
-                  className="button secondary compact"
-                  aria-label={hit.kind === "folder" ? `进入目录 ${hit.name}` : `查看文件详情 ${hit.name}`}
-                  onClick={() => openHit(hit)}
-                >
-                  {hit.kind === "folder" ? "进入" : "详情"}
-                </button>
-              </div>
+        <>
+          <div className="file-table">
+            <div className="search-result-summary cell-muted" role="status">
+              找到 {resultsQuery.data?.total ?? items.length} 个结果
             </div>
-          ))}
+            {items.map((hit) => (
+              <div
+                className="file-row search-hit-row"
+                role="row"
+                key={`${hit.kind}-${hit.nodeId}`}
+              >
+                <div className="file-name-cell">
+                  <span
+                    className={`entry-icon ${hit.kind === "folder" ? "folder" : "search-file-icon"}`}
+                    aria-hidden="true"
+                  >
+                    <HitIcon hit={hit} />
+                  </span>
+                  <button
+                    type="button"
+                    className="file-name folder-link file-name-button"
+                    title={hit.name}
+                    onClick={() => openHit(hit)}
+                  >
+                    {hit.name}
+                  </button>
+                  {hit.favorite ? (
+                    <Star size={14} fill="currentColor" aria-label="已收藏" />
+                  ) : null}
+                  {hit.tags && hit.tags.length > 0 ? (
+                    <span className="tag-list">
+                      {hit.tags.map((tag) => (
+                        <span
+                          key={tag.id}
+                          className={`tag-chip${tag.ownerUserId ? " personal" : ""}`}
+                        >
+                          #{tag.name}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                  {hit.commentSnippet ? (
+                    <span className="file-meta">评论匹配：{hit.commentSnippet}</span>
+                  ) : null}
+                </div>
+                <span className="file-meta">
+                  {hitTypeLabel(hit)}
+                  {hit.matchedFields && hit.matchedFields.length > 0
+                    ? ` · ${hit.matchedFields
+                        .map((field) => matchedFieldLabels[field] ?? field)
+                        .join("/")}`
+                    : ""}
+                  {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
+                </span>
+                <span className="file-meta">{hit.spaceName}</span>
+                <span className="file-meta">
+                  {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
+                </span>
+                <span className="file-meta">{formatDate(hit.updatedAt)}</span>
+                <div className="search-hit-actions">
+                  <button
+                    type="button"
+                    className="button secondary compact"
+                    aria-label={
+                      hit.kind === "folder"
+                        ? `进入目录 ${hit.name}`
+                        : `查看文件详情 ${hit.name}`
+                    }
+                    onClick={() => openHit(hit)}
+                  >
+                    {hit.kind === "folder" ? "进入" : "详情"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <Pagination
+            total={resultsQuery.data?.total ?? 0}
+            page={page}
+            pageSize={pageSize}
+            disabled={resultsQuery.isFetching}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
           <div className="workspace-notice">
             需要进入所在目录查看完整路径与版本？<Link to="/files">返回文件页</Link>
           </div>
-        </div>
+        </>
       )}
     </section>
   );
