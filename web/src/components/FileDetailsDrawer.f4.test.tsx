@@ -325,6 +325,10 @@ describe("FileDetailsDrawer F4", () => {
     const editBox = screen.getByRole("textbox", { name: "编辑评论" });
     fireEvent.change(editBox, { target: { value: "edited own comment" } });
     fireEvent.submit(editBox.closest("form")!);
+    await waitFor(() => {
+      const patch = api.calls.find((call) => call.method === "PATCH");
+      expect(patch?.body).toEqual({ body: "edited own comment" });
+    });
     expect(await screen.findByText("edited own comment")).toBeInTheDocument();
 
     // Hard-delete requires confirmation.
