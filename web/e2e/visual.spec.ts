@@ -372,7 +372,6 @@ test.beforeEach(async ({ page }) => {
 test("files page light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
   await expect(page.getByText("report.txt")).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "个人空间用量" })).toBeVisible();
   await expect(page.locator(".upload-drawer")).toBeHidden();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("files-light.png", { fullPage: true });
@@ -382,7 +381,6 @@ test("files page dark desktop", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("cloudfile.appearance", "dark"));
   await page.goto(`/files/space/${spaceId}`);
   await expect(page.getByText("report.txt")).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "个人空间用量" })).toBeVisible();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("files-dark.png", { fullPage: true });
 });
@@ -391,7 +389,6 @@ test("files page tablet 768", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`/files/space/${spaceId}`);
   await expect(page.getByText("report.txt")).toBeVisible();
-  await expect(page.getByRole("progressbar", { name: "个人空间用量" })).toBeVisible();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("files-tablet.png", { fullPage: true });
 });

@@ -47,7 +47,6 @@ import { FileActionMenu } from "../components/FileActionMenu";
 import { CopyDialog } from "../components/CopyDialog";
 import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
-import { StorageUsage } from "../components/StorageUsage";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { BatchMoveDialog } from "../components/BatchMoveDialog";
 import { MoveDialog } from "../components/MoveDialog";
@@ -668,11 +667,6 @@ export function FilesPage() {
         </div>
       ) : null}
 
-      {currentSpace?.kind === "personal" ? (
-        <div className="files-storage-strip">
-          <StorageUsage compact />
-        </div>
-      ) : null}
 
       {selectedEntries.length > 0 ? (
         <div className="batch-bar" role="region" aria-label="批量操作">
