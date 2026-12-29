@@ -18,12 +18,12 @@
 
 ## 批次 F2-A：node schema 扩展、回填与迁移安全网
 
-- [ ] A1 新增 `0018_unified_node_model.sql`：单一 `node` 主表、kind/字段约束、父节点 folder 约束、统一名称唯一索引、搜索/回收站/空间索引
-- [ ] A2 回填 file/folder 到 node（保留 UUID/parent/名称/时间/删除/回收站/staging/版本/blob 字段）
-- [ ] A3 迁移前预检：跨类型同名冲突、非法父子/租户/空间关系、关键多态孤儿引用；失败时明确报错且不产生半成品
-- [ ] A4 添加临时 file/folder ↔ node 双向同步触发器（带递归保护，仅供中间 PR 保持 CI/旧代码可用）
-- [ ] A5 扩展 v0.5.13 升级种子与测试：升级到最新 node 模型、数据/引用完整性、新旧 schema 一致、幂等、并发迁移、冲突失败用例
-- [ ] A6 `db check` 增加 node 与旧表临时同步一致性检查并更新文档
+- [x] A1 新增 `0018_unified_node_model.sql`：单一 `node` 主表、kind/字段约束、父节点 folder 约束、统一名称唯一索引、搜索/回收站/空间索引
+- [x] A2 回填 file/folder 到 node（保留 UUID/parent/名称/时间/删除/回收站/staging/版本/blob 字段）
+- [x] A3 迁移前预检：跨类型同名冲突、非法父子/租户/空间关系、关键多态孤儿引用；失败时明确报错且不产生半成品
+- [x] A4 添加临时 file/folder ↔ node 双向同步触发器（带递归保护，仅供中间 PR 保持 CI/旧代码可用）
+- [x] A5 扩展 v0.5.13 升级种子与测试：升级到最新 node 模型、数据/引用完整性、新旧 schema 一致、幂等、并发迁移、冲突失败用例
+- [x] A6 `db check` 增加 node 与旧表临时同步一致性检查并更新文档
 
 ## 批次 F2-B：领域核心、权限与回收站统一
 
@@ -143,6 +143,7 @@
 
 ## 完成记录
 
+- 2026-12-29：F2-A（A1–A6）完成，PR #36；新增 `0018_unified_node_model.sql`（单一 node 表、类型/字段/父目录约束、统一名称唯一索引与搜索/回收站/空间索引、旧 file/folder 回填、跨类型同名/ID 冲突预检、临时双向同步触发器）、`node_model` 触发器/冲突迁移测试与 v0.5.13 升级断言；`db check` 新增 `node_legacy_sync_drift` 检查；全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复）通过。
 - 2026-12-29：F1-D（D1–D3）完成，PR #34/#35；版本统一升级为 `0.5.13`（crates/Cargo.lock/Web/OpenAPI/schema/生成模板），新增 F1 验收与配置参考文档，同步 STATUS/部署/运维/开发/安全/规划/Wiki/Release Notes 文档并记录严格配置校验兼容性说明；PR #34 全量 CI（Rust、OpenAPI/Web 含配置文档与模板 diff、边缘回归、供应链、当前源码/overlay/API 容器 config check/备份恢复演练）通过；创建并推送 `v0.5.13` tag，Release workflow run `52414375948` 成功，CLI 三平台归档与 SHA256SUMS、正式 `cloudfile`/`cloudfile-web` 镜像、GitHub Release（4 assets）与 HTTP/HTTPS/Caddy Compose 冒烟全部通过；F1-A–F1-D 全部完成。
 - 2026-12-29：F1-C（C1–C4）完成，PR #33；新增配置文档/`docs/configuration.md`、根 `.env.example`（dev）、`deploy/compose/.env.example`（prod）生成命令与 CI diff 检查；新增生产/开发/测试差异矩阵、schema 变量漂移与运行时直接读环境变量扫描测试；源码栈 API 容器内执行 `cloudfile config check`；OpenAPI/Web、Rust、边缘与当前源码/backup drill CI 全绿。
 - 2026-12-29：F1-B（B1–B4）完成，PR #32；API/Worker/DAV/Preview/Migrate/DB check/Admin reset 启动统一解析并严格校验配置；AppState/Worker/DAV/Preview 注入配置并移除请求/Worker 路径直接读环境变量；capabilities 从同一校验配置派生并保留 WebDAV readiness probe；更新 TOTP/API/版本/回收站等测试并全量 CI（含当前源码与备份恢复演练）通过。

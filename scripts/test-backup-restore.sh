@@ -67,8 +67,9 @@ wait_ready() {
 
 wait_postgres() {
   local attempt
-  for attempt in $(seq 1 60); do
-    if "${compose[@]}" exec -T postgres pg_isready -U cloudfile -d cloudfile >/dev/null 2>&1; then
+  for attempt in $(seq 1 90); do
+    if "${compose[@]}" exec -T postgres sh -c \
+      'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT 1"' >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
