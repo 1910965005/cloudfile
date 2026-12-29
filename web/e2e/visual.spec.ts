@@ -131,6 +131,10 @@ async function installMockApi(page: Page) {
           isPlatformAdmin: false,
           createdAt: now,
           updatedAt: now,
+          avatarUrl: null,
+          avatarUpdatedAt: null,
+          statusEmoji: "📅",
+          statusText: "会议中",
         },
         method: "api_token",
         sessionId: null,
@@ -211,7 +215,91 @@ async function installMockApi(page: Page) {
       );
     }
     if (path === "/api/v1/auth/sessions") return json([]);
-    if (path === "/api/v1/auth/api-tokens") return json([]);
+    if (path === "/api/v1/auth/me/storage") {
+      return json({
+        spaceId,
+        spaceName: space.name,
+        quotaBytes: 10 * 1024 * 1024 * 1024,
+        usedBytes: 2 * 1024 * 1024 * 1024,
+        reservedBytes: 128 * 1024 * 1024,
+        remainingBytes: 8 * 1024 * 1024 * 1024 - 128 * 1024 * 1024,
+        fileCount: 128,
+        folderCount: 12,
+        updatedAt: now,
+      });
+    }
+    if (path === "/api/v1/auth/api-tokens") {
+      return json([
+        {
+          id: "019b0000-0000-7000-8000-000000000911",
+          name: "backup-cli",
+          tokenPrefix: "cf_backup_1",
+          scopes: ["spaces:read", "spaces:write"],
+          expiresAt: "2027-06-01T00:00:00Z",
+          revokedAt: null,
+          lastUsedAt: now,
+          createdAt: now,
+        },
+        {
+          id: "019b0000-0000-7000-8000-000000000912",
+          name: "old-laptop",
+          tokenPrefix: "cf_old_lap",
+          scopes: ["spaces:read"],
+          expiresAt: null,
+          revokedAt: now,
+          lastUsedAt: null,
+          createdAt: now,
+        },
+      ]);
+    }
+    if (path === "/api/v1/shares/public-links") {
+      return json([
+        {
+          id: "019b0000-0000-7000-8000-000000000921",
+          kind: "file",
+          nodeId: fileId,
+          name: "report.txt",
+          spaceId,
+          spaceName: space.name,
+          tokenPrefix: "550e8400-e29",
+          token: "550e8400-e29b-41d4-a716-446655440000",
+          permission: "read",
+          expiresAt: "2026-12-31T00:00:00Z",
+          revokedAt: null,
+          createdAt: now,
+          lastAccessedAt: now,
+          passwordProtected: true,
+          maxDownloads: 10,
+          downloadCount: 2,
+          maxViews: 20,
+          viewCount: 5,
+          pinnedVersionId: null,
+          pinnedVersionNo: null,
+        },
+        {
+          id: "019b0000-0000-7000-8000-000000000922",
+          kind: "folder",
+          nodeId: folderId,
+          name: "Projects",
+          spaceId,
+          spaceName: space.name,
+          tokenPrefix: "cfsh_legacy",
+          token: null,
+          permission: "read",
+          expiresAt: null,
+          revokedAt: "2026-01-02T00:00:00Z",
+          createdAt: now,
+          lastAccessedAt: null,
+          passwordProtected: false,
+          maxDownloads: null,
+          downloadCount: 0,
+          maxViews: null,
+          viewCount: 0,
+          pinnedVersionId: null,
+          pinnedVersionNo: null,
+        },
+      ]);
+    }
     if (path === `/api/v1/files/${fileId}/versions`) {
       return json([
         {
@@ -362,4 +450,30 @@ test("details versions tab light desktop", async ({ page }) => {
   await expect(dialog.getByText("当前 v2")).toBeVisible();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("details-versions-light.png", { fullPage: true });
+});
+
+test("public links management desktop", async ({ page }) => {
+  await page.goto("/shares?tab=public");
+  await expect(page.getByText("550e8400-e29b-41d4-a716-446655440000")).toBeVisible();
+  await page.getByRole("button", { name: "编辑" }).first().click();
+  await expect(page.getByRole("form", { name: "编辑公开链接 report.txt" })).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("public-links-light.png", { fullPage: true });
+});
+
+test("api tokens management desktop", async ({ page }) => {
+  await page.goto("/settings/tokens");
+  await expect(page.getByText("backup-cli")).toBeVisible();
+  await page.getByRole("button", { name: /已撤销/ }).click();
+  await expect(page.getByText("old-laptop")).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("tokens-light.png", { fullPage: true });
+});
+
+test("account profile and status desktop", async ({ page }) => {
+  await page.goto("/settings/account");
+  await expect(page.getByRole("heading", { name: "账户", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("显示名称")).toHaveValue("Mock User");
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("account-profile-light.png", { fullPage: true });
 });
