@@ -287,6 +287,20 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
 
     checker
         .check(
+            "orphan_node_comment",
+            Severity::Error,
+            "node comments reference a missing node or author",
+            "SELECT c.id::text, count(*) OVER() AS total \
+             FROM node_comment c \
+             LEFT JOIN node n ON n.id = c.node_id AND n.tenant_id = c.tenant_id \
+             LEFT JOIN app_user u ON u.id = c.author_id AND u.tenant_id = c.tenant_id \
+             WHERE n.id IS NULL OR u.id IS NULL \
+             ORDER BY c.id LIMIT 5",
+        )
+        .await?;
+
+    checker
+        .check(
             "node_tag_space_mismatch",
             Severity::Error,
             "space tags are assigned to nodes outside their owning space",
