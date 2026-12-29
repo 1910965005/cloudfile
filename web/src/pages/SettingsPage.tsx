@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  Check,
   Copy,
   KeyRound,
   Monitor,
@@ -38,31 +37,7 @@ import {
   type PreferredUploadMode,
 } from "../features/uploads/preferences";
 import { formatDate } from "../format";
-import {
-  modeLabels,
-  themeLabels,
-  useTheme,
-  type ThemeMode,
-  type ThemeName,
-} from "../theme/ThemeProvider";
-
-const themes: Array<{ id: ThemeName; description: string; swatches: string[] }> = [
-  {
-    id: "fluent",
-    description: "Mica/Acrylic 灵感表面、精细层级与生产力密度，默认主题。",
-    swatches: ["#0b6e69", "#eef2f5", "#13202b"],
-  },
-  {
-    id: "material",
-    description: "Material 3 语义色与更大圆角、留白，预留主题包。",
-    swatches: ["#1a73e8", "#f8f8fb", "#1b1b21"],
-  },
-  {
-    id: "apple",
-    description: "Apple HIG / Liquid Glass 层次与克制视觉，预留主题包。",
-    swatches: ["#007aff", "#f5f5f7", "#1d1d1f"],
-  },
-];
+import { modeLabels, useTheme, type ThemeMode } from "../theme/ThemeProvider";
 
 const modes: Array<{ id: ThemeMode; icon: typeof Sun }> = [
   { id: "light", icon: Sun },
@@ -100,7 +75,7 @@ export function SettingsPage() {
     enabled: Boolean(authMe.data),
     retry: false,
   });
-  const { theme, mode, resolvedMode, setTheme, setMode } = useTheme();
+  const { mode, resolvedMode, setMode } = useTheme();
   const user = authMe.data?.user;
 
   const [tokenName, setTokenName] = useState("");
@@ -337,38 +312,11 @@ export function SettingsPage() {
               <Palette size={20} />
             </div>
             <div>
-              <h2>外观主题</h2>
+              <h2>外观</h2>
               <p>
-                当前：{themeLabels[theme]} · {modeLabels[mode]}（实际 {modeLabels[resolvedMode]}）
+                当前：{modeLabels[mode]}（实际显示 {modeLabels[resolvedMode]}）
               </p>
             </div>
-          </div>
-
-          <div className="theme-grid" role="radiogroup" aria-label="主题风格">
-            {themes.map((item) => {
-              const active = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={`theme-card${active ? " active" : ""}`}
-                  onClick={() => setTheme(item.id)}
-                >
-                  <span className="theme-swatches" aria-hidden="true">
-                    {item.swatches.map((color) => (
-                      <i key={color} style={{ background: color }} />
-                    ))}
-                  </span>
-                  <span className="theme-card-title">
-                    {themeLabels[item.id]}
-                    {active ? <Check size={16} /> : null}
-                  </span>
-                  <span className="theme-card-desc">{item.description}</span>
-                </button>
-              );
-            })}
           </div>
 
           <div className="mode-row">
@@ -396,7 +344,7 @@ export function SettingsPage() {
 
           <p className="settings-note">
             <ShieldCheck size={15} />
-            主题使用语义 Token 模块化实现；后续主题包只扩展 Token，不改变业务组件逻辑。
+            cloudfile 使用单一设计系统：浅色与深色两套语义 Token，跟随系统时自动切换。
           </p>
         </article>
 

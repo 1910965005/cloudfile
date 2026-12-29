@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Check, MonitorSmartphone, ShieldAlert, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { BrandMark } from "../components/BrandMark";
 import {
   type DeviceLookupResponse,
   approveDeviceAuthorization,
@@ -86,11 +87,7 @@ export function DeviceAuthorizationPage() {
     <div className="login-page login-centered-page">
       <div className="login-centered-shell">
         <div className="brand login-centered-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
+          <BrandMark className="brand-mark" />
           <span>cloudfile</span>
         </div>
 

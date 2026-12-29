@@ -171,7 +171,7 @@ http/、协议网关协议层（WebDAV 等）
 2. **状态**：服务端状态用 TanStack Query，query key 以资源为中心；mutation 成功后精确 invalidation（目录/路径/空间/回收站/分享等）；SSE 仅做缓存失效提示。
 3. **路由/权限**：路由稳定 ID；未登录重定向 `/login?next=`；管理员路由双重守卫（前端 + API）；空间角色能力集中在 `features/files/permissions.ts` 等 helper，不在组件散落字符串比较。
 4. **UI 反馈**：所有异步页面具备 loading/skeleton、empty、error/retry、forbidden/not-found 状态；破坏性操作必须确认；Toast 通知成功/失败但不替代错误态；无假功能/假数据。
-5. **主题/可访问性**：语义 Token（`theme/tokens.css`），默认 Fluent，light/dark/system，首屏无闪烁；键盘可达、焦点可见、Esc/方向键/焦点管理；`prefers-reduced-motion`/`prefers-reduced-transparency` 降级；移动端响应式。
+5. **主题/可访问性**：单一 WinUI 3 + OneDrive 设计系统语义 Token（`theme/tokens.css`），仅 light/dark 两套颜色 + system 跟随系统，首屏无闪烁，移除多主题包；键盘可达、焦点可见、Esc/方向键/焦点管理；`prefers-reduced-motion` 降级；360/390/768/桌面宽屏响应式验收。
 6. **安全**：渲染用户内容转义（React 默认）；不把 token/分享明文写 localStorage/日志；`/s/*` 独立布局不展示当前登录用户信息；API 错误 message 可读但不暴露内部堆栈。
 7. **WebDAV/连接引导**：设置页提供 `/settings/webdav` 配置引导，必须从实际 capability API 读取网关是否启用/挂载路径；未启用时明确说明，不显示假连接成功；展示端点、认证方式、客户端示例、Token 创建/撤销入口与安全提示。
 8. **测试**：核心交互组件测试覆盖成功/失败/权限/确认弹窗/键盘；类型检查/构建/测试通过；新增 API 变更先同步生成类型。

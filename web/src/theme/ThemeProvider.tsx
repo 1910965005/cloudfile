@@ -7,34 +7,34 @@ import {
   type ReactNode,
 } from "react";
 
-export type ThemeName = "fluent" | "material" | "apple";
 export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedThemeMode = "light" | "dark";
 
-const THEME_KEY = "cloudfile.theme";
-const MODE_KEY = "cloudfile.mode";
-const THEMES: ThemeName[] = ["fluent", "material", "apple"];
+const APPEARANCE_KEY = "cloudfile.appearance";
 const MODES: ThemeMode[] = ["light", "dark", "system"];
+const THEME_COLORS: Record<ResolvedThemeMode, string> = {
+  light: "#f3f3f3",
+  dark: "#1f1f1f",
+};
 
 interface ThemeContextValue {
-  theme: ThemeName;
   mode: ThemeMode;
-  resolvedMode: "light" | "dark";
-  setTheme: (theme: ThemeName) => void;
+  resolvedMode: ResolvedThemeMode;
   setMode: (mode: ThemeMode) => void;
   cycleMode: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+function readStoredMode(): ThemeMode {
   if (typeof window === "undefined") {
-    return fallback;
+    return "system";
   }
   try {
-    const value = window.localStorage.getItem(key);
-    return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+    const value = window.localStorage.getItem(APPEARANCE_KEY);
+    return value && (MODES as string[]).includes(value) ? (value as ThemeMode) : "system";
   } catch {
-    return fallback;
+    return "system";
   }
 }
 
@@ -46,10 +46,7 @@ function systemPrefersDark(): boolean {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeName>(() =>
-    readStored(THEME_KEY, THEMES, "fluent"),
-  );
-  const [mode, setModeState] = useState<ThemeMode>(() => readStored(MODE_KEY, MODES, "system"));
+  const [mode, setModeState] = useState<ThemeMode>(readStoredMode);
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
 
   useEffect(() => {
@@ -66,30 +63,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return undefined;
   }, []);
 
-  const resolvedMode = mode === "system" ? (systemDark ? "dark" : "light") : mode;
+  const resolvedMode: ResolvedThemeMode =
+    mode === "system" ? (systemDark ? "dark" : "light") : mode;
 
   useEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
     const root = document.documentElement;
-    root.dataset.theme = theme;
     root.dataset.mode = resolvedMode;
+    delete root.dataset.theme;
     root.style.colorScheme = resolvedMode;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) {
+      themeColor.setAttribute("content", THEME_COLORS[resolvedMode]);
+    }
     try {
-      window.localStorage.setItem(THEME_KEY, theme);
-      window.localStorage.setItem(MODE_KEY, mode);
+      window.localStorage.setItem(APPEARANCE_KEY, mode);
     } catch {
       // Ignore storage failures (private mode / disabled storage).
     }
-  }, [theme, mode, resolvedMode]);
+  }, [mode, resolvedMode]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
-      theme,
       mode,
       resolvedMode,
-      setTheme: (next) => setThemeState(THEMES.includes(next) ? next : "fluent"),
       setMode: (next) => setModeState(MODES.includes(next) ? next : "system"),
       cycleMode: () =>
         setModeState((current) => {
@@ -98,7 +97,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           return "light";
         }),
     }),
-    [theme, mode, resolvedMode],
+    [mode, resolvedMode],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -112,14 +111,8 @@ export function useTheme(): ThemeContextValue {
   return context;
 }
 
-export const themeLabels: Record<ThemeName, string> = {
-  fluent: "Windows Fluent",
-  material: "Google Material",
-  apple: "Apple HIG",
-};
-
 export const modeLabels: Record<ThemeMode, string> = {
   light: "浅色",
   dark: "深色",
-  system: "自动",
+  system: "跟随系统",
 };
