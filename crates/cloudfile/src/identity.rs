@@ -1150,6 +1150,13 @@ pub async fn list_api_tokens(pool: &PgPool, user_id: Uuid) -> Result<Vec<ApiToke
     Ok(tokens)
 }
 
+#[derive(Debug, FromRow)]
+struct ApiTokenPurgeRow {
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+    name: String,
+}
+
 /// Update editable metadata of one API token owned by the user.
 pub async fn update_api_token(
     pool: &PgPool,
@@ -1211,19 +1218,17 @@ pub async fn purge_api_token(
 ) -> Result<(), IdentityError> {
     let mut tx = pool.begin().await?;
     let user = fetch_user(&mut tx, user_id).await?;
-    let record: Option<(Option<DateTime<Utc>>, Option<DateTime<Utc>>, String)> = sqlx::query_as(
+    let record = sqlx::query_as::<_, ApiTokenPurgeRow>(
         "SELECT revoked_at, expires_at, name FROM api_token \
          WHERE id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(token_id)
     .bind(user_id)
     .fetch_optional(&mut *tx)
-    .await?;
-    let Some((revoked_at, expires_at, name)) = record else {
-        return Err(IdentityError::NotFound);
-    };
-    let expired = expires_at.is_some_and(|expiry| expiry <= Utc::now());
-    if revoked_at.is_none() && !expired {
+    .await?
+    .ok_or(IdentityError::NotFound)?;
+    let expired = record.expires_at.is_some_and(|expiry| expiry <= Utc::now());
+    if record.revoked_at.is_none() && !expired {
         return Err(IdentityError::Conflict(
             "API token must be revoked or expired before deletion".to_owned(),
         ));
@@ -1239,7 +1244,7 @@ pub async fn purge_api_token(
             .tenant(user.tenant_id)
             .actor(user_id)
             .target("api_token", token_id)
-            .metadata(json!({ "name": name })),
+            .metadata(json!({ "name": record.name })),
     )
     .await?;
     tx.commit().await?;

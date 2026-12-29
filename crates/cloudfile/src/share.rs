@@ -1426,6 +1426,18 @@ async fn fetch_public_link_item(
     .ok_or(ShareError::NotFound)
 }
 
+#[derive(Debug, FromRow)]
+struct ShareLinkUpdateRow {
+    tenant_id: Uuid,
+    node_id: Uuid,
+    created_by: Option<Uuid>,
+    revoked_at: Option<DateTime<Utc>>,
+    download_count: i64,
+    view_count: i64,
+    password_hash: Option<String>,
+    node_kind: Option<String>,
+}
+
 /// Update a share link owned by the actor. The payload is a full replacement
 /// for editable fields; count observations and timestamps are read-only.
 pub async fn update_share_link(
@@ -1444,39 +1456,24 @@ pub async fn update_share_link(
     let max_views = validate_limit("maxViews", options.max_views)?;
 
     let mut tx = pool.begin().await?;
-    let existing: Option<(
-        Uuid,
-        Uuid,
-        Option<Uuid>,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
-        i64,
-        i64,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT sl.tenant_id, sl.node_id, sl.created_by, sl.expires_at, sl.revoked_at, \
-                sl.download_count, sl.view_count, sl.password_hash, n.kind \
+    let existing = sqlx::query_as::<_, ShareLinkUpdateRow>(
+        "SELECT sl.tenant_id, sl.node_id, sl.created_by, sl.revoked_at, \
+                sl.download_count, sl.view_count, sl.password_hash, n.kind AS node_kind \
          FROM share_link sl LEFT JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
          WHERE sl.id = $1 FOR UPDATE OF sl",
     )
     .bind(link_id)
     .fetch_optional(&mut *tx)
-    .await?;
-    let Some((
-        tenant_id,
-        node_id,
-        created_by,
-        _old_expires,
-        old_revoked_at,
-        download_count,
-        view_count,
-        old_password_hash,
-        node_kind,
-    )) = existing
-    else {
-        return Err(ShareError::NotFound);
-    };
+    .await?
+    .ok_or(ShareError::NotFound)?;
+    let tenant_id = existing.tenant_id;
+    let node_id = existing.node_id;
+    let created_by = existing.created_by;
+    let old_revoked_at = existing.revoked_at;
+    let download_count = existing.download_count;
+    let view_count = existing.view_count;
+    let old_password_hash = existing.password_hash;
+    let node_kind = existing.node_kind;
     if created_by != Some(actor_id) {
         return Err(ShareError::NotFound);
     }

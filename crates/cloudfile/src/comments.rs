@@ -135,33 +135,38 @@ struct AuthorProfile {
     status_text: Option<String>,
 }
 
+#[derive(FromRow)]
+struct AuthorProfileRow {
+    display_name: String,
+    avatar_object_key: Option<String>,
+    avatar_updated_at: Option<DateTime<Utc>>,
+    status_emoji: Option<String>,
+    status_text: Option<String>,
+}
+
 async fn author_profile(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     author_id: Uuid,
 ) -> Result<AuthorProfile, CommentError> {
-    let row: Option<(
-        String,
-        Option<String>,
-        Option<DateTime<Utc>>,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(
+    let row = sqlx::query_as::<_, AuthorProfileRow>(
         "SELECT display_name, avatar_object_key, avatar_updated_at, status_emoji, status_text \
-             FROM app_user WHERE id = $1 AND tenant_id = $2",
+         FROM app_user WHERE id = $1 AND tenant_id = $2",
     )
     .bind(author_id)
     .bind(tenant_id)
     .fetch_optional(&mut *conn)
-    .await?;
-    let Some((name, avatar_key, avatar_updated_at, status_emoji, status_text)) = row else {
-        return Err(CommentError::NotFound);
-    };
+    .await?
+    .ok_or(CommentError::NotFound)?;
     Ok(AuthorProfile {
-        name,
-        avatar_url: identity::avatar_url(author_id, avatar_key.is_some(), avatar_updated_at),
-        status_emoji,
-        status_text,
+        name: row.display_name,
+        avatar_url: identity::avatar_url(
+            author_id,
+            row.avatar_object_key.is_some(),
+            row.avatar_updated_at,
+        ),
+        status_emoji: row.status_emoji,
+        status_text: row.status_text,
     })
 }
 
