@@ -136,13 +136,16 @@ export function FileDetailsDrawer({
         className="details-drawer"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="file-details-title"
+        aria-labelledby="file-details-dialog-title"
         tabIndex={-1}
       >
+        <span id="file-details-dialog-title" className="sr-only">
+          文件详情
+        </span>
         <div className="details-head">
           <div>
             <p className="card-label">Details</p>
-            <h2 id="file-details-title">详情</h2>
+            <h2>详情</h2>
           </div>
           <button
             ref={closeButtonRef}
