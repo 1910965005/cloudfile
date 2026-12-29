@@ -42,6 +42,52 @@ pub struct SpaceQuota {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PersonalStorage {
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub quota: SpaceQuota,
+    pub file_count: i64,
+    pub folder_count: i64,
+}
+
+/// Personal-space quota, usage and active item counts for the current user.
+pub async fn personal_storage(
+    pool: &PgPool,
+    user_id: Uuid,
+    default_quota_bytes: i64,
+) -> Result<PersonalStorage, QuotaError> {
+    let space: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM space WHERE owner_user_id = $1 AND kind = 'personal'")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((space_id, space_name)) = space else {
+        return Err(QuotaError::NotFound);
+    };
+    let quota = ensure_space_quota(pool, space_id, default_quota_bytes).await?;
+    let (file_count, folder_count): (i64, i64) = sqlx::query_as(
+        "SELECT \
+             (SELECT COUNT(*) FROM node \
+              WHERE tenant_id = $1 AND space_id = $2 AND kind = 'file' \
+                AND deleted_at IS NULL)::bigint, \
+             (SELECT COUNT(*) FROM node \
+              WHERE tenant_id = $1 AND space_id = $2 AND kind = 'folder' \
+                AND deleted_at IS NULL AND staging_job_id IS NULL)::bigint",
+    )
+    .bind(quota.tenant_id)
+    .bind(space_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(PersonalStorage {
+        space_id,
+        space_name,
+        quota,
+        file_count,
+        folder_count,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaDrift {
     pub tenant_id: Uuid,

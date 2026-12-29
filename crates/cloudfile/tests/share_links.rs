@@ -218,7 +218,7 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
     assert_eq!(response.status(), StatusCode::CREATED);
     let created = json_body(response).await;
     let token = created["token"].as_str().expect("token").to_owned();
-    assert!(token.starts_with("cfsh_"));
+    assert!(Uuid::parse_str(&token).is_ok());
     let link_id = created["link"]["id"].as_str().expect("link id").to_owned();
     assert_eq!(created["link"]["kind"], "file");
     assert_eq!(created["link"]["permission"], "read");
@@ -229,6 +229,13 @@ async fn file_and_folder_share_links_crud_expiry_and_public_access(pool: PgPool)
         .expect("token hash");
     assert_eq!(hash.len(), 64);
     assert_ne!(hash, token);
+    let stored_token: Option<String> =
+        sqlx::query_scalar("SELECT token FROM share_link WHERE id = $1")
+            .bind(Uuid::parse_str(&link_id).expect("link uuid"))
+            .fetch_one(&pool)
+            .await
+            .expect("stored token");
+    assert_eq!(stored_token.as_deref(), Some(token.as_str()));
 
     // Create requires editor role in the source space.
     let response = send(

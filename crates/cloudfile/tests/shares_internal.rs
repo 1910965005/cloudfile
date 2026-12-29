@@ -252,12 +252,8 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::CREATED);
     let created = json_body(response).await;
-    assert!(
-        created["token"]
-            .as_str()
-            .expect("token")
-            .starts_with("cfsh_")
-    );
+    let created_token = created["token"].as_str().expect("token").to_owned();
+    assert!(Uuid::parse_str(&created_token).is_ok());
     let response = send(
         &app,
         request(
@@ -274,13 +270,8 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["name"], "Shared");
     assert_eq!(items[0]["kind"], "folder");
-    assert!(
-        items[0]["tokenPrefix"]
-            .as_str()
-            .expect("prefix")
-            .starts_with("cfsh_")
-    );
-    assert!(items[0].get("token").is_none());
+    assert_eq!(items[0]["tokenPrefix"].as_str().expect("prefix").len(), 12);
+    assert_eq!(items[0]["token"], created_token);
 
     // Revoking the grant removes Bob's received share and folder access.
     let response = send(

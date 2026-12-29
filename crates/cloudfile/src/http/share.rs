@@ -89,9 +89,26 @@ impl From<ShareLink> for ShareLinkDto {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedShareLinkResponse {
-    /// Plaintext share token; shown only once at creation.
+    /// Plaintext share token (also available later from owner link management).
     pub token: String,
     pub link: ShareLinkDto,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateShareLinkRequest {
+    pub expires_at: Option<DateTime<Utc>>,
+    /// New password to set; omit/None to keep the existing password.
+    pub password: Option<String>,
+    /// Remove the existing password.
+    #[serde(default)]
+    pub clear_password: bool,
+    pub max_downloads: Option<i64>,
+    pub max_views: Option<i64>,
+    pub pinned_version_id: Option<Uuid>,
+    /// Full desired revocation state (`false` re-enables an unexpired link).
+    #[serde(default)]
+    pub revoked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -642,6 +659,73 @@ pub async fn revoke_share_link(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Update editable share link fields owned by the current user.
+#[utoipa::path(
+    put,
+    path = "/api/v1/share-links/{link_id}",
+    tag = "shares",
+    operation_id = "updateShareLink",
+    params(("link_id" = Uuid, Path, description = "Share link ID")),
+    request_body = UpdateShareLinkRequest,
+    responses(
+        (status = 200, description = "Share link updated", body = PublicLinkItemDto),
+        (status = 400, description = "Invalid request", body = ErrorResponse),
+        (status = 403, description = "API token lacks spaces:write", body = ErrorResponse),
+        (status = 404, description = "Share link not found", body = ErrorResponse)
+    )
+)]
+pub async fn update_share_link(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(link_id): Path<Uuid>,
+    Json(request): Json<UpdateShareLinkRequest>,
+) -> Result<Json<PublicLinkItemDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_WRITE)?;
+    let item = share::update_share_link(
+        db,
+        context.user.id,
+        link_id,
+        share::UpdateShareLinkOptions {
+            expires_at: request.expires_at,
+            password: request.password,
+            clear_password: request.clear_password,
+            max_downloads: request.max_downloads,
+            max_views: request.max_views,
+            pinned_version_id: request.pinned_version_id,
+            revoked: request.revoked,
+        },
+    )
+    .await?;
+    Ok(Json(PublicLinkItemDto::from(item)))
+}
+
+/// Rotate a share link token owned by the current user.
+#[utoipa::path(
+    post,
+    path = "/api/v1/share-links/{link_id}/rotate-token",
+    tag = "shares",
+    operation_id = "rotateShareLinkToken",
+    params(("link_id" = Uuid, Path, description = "Share link ID")),
+    responses(
+        (status = 200, description = "Share link token rotated", body = PublicLinkItemDto),
+        (status = 403, description = "API token lacks spaces:write", body = ErrorResponse),
+        (status = 404, description = "Share link not found", body = ErrorResponse)
+    )
+)]
+pub async fn rotate_share_link_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(link_id): Path<Uuid>,
+) -> Result<Json<PublicLinkItemDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_WRITE)?;
+    let item = share::rotate_share_link_token(db, context.user.id, link_id).await?;
+    Ok(Json(PublicLinkItemDto::from(item)))
+}
+
 /// Resolve public share metadata. No authentication; token is capability.
 #[utoipa::path(
     get,
@@ -1029,6 +1113,17 @@ pub struct ShareListQuery {
     pub offset: Option<i64>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicLinkListQuery {
+    /// Page size (1-200, default 50).
+    pub limit: Option<i64>,
+    /// Offset (default 0).
+    pub offset: Option<i64>,
+    /// Include revoked links for owner management (default false).
+    pub include_revoked: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceivedShareDto {
@@ -1121,6 +1216,7 @@ pub struct PublicLinkItemDto {
     pub space_id: Option<Uuid>,
     pub space_name: Option<String>,
     pub token_prefix: String,
+    pub token: Option<String>,
     pub permission: String,
     pub expires_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
@@ -1145,6 +1241,7 @@ impl From<share::PublicLinkItem> for PublicLinkItemDto {
             space_id: item.space_id,
             space_name: item.space_name,
             token_prefix: item.token_prefix,
+            token: item.token,
             permission: item.permission,
             expires_at: item.expires_at,
             revoked_at: item.revoked_at,
@@ -1261,7 +1358,7 @@ pub async fn list_outgoing_shares(
     Ok(Json(rows.into_iter().map(OutgoingShareDto::from).collect()))
 }
 
-/// List the current user's active public share links (metadata only).
+/// List the current user's public share links for owner management.
 #[utoipa::path(
     get,
     path = "/api/v1/shares/public-links",
@@ -1269,7 +1366,8 @@ pub async fn list_outgoing_shares(
     operation_id = "listMyPublicLinks",
     params(
         ("limit" = Option<i64>, Query, description = "Page size (1-200, default 50)"),
-        ("offset" = Option<i64>, Query, description = "Offset (default 0)")
+        ("offset" = Option<i64>, Query, description = "Offset (default 0)"),
+        ("includeRevoked" = Option<bool>, Query, description = "Include revoked links (default false)")
     ),
     responses(
         (status = 200, description = "Public share links created by current user", body = Vec<PublicLinkItemDto>),
@@ -1279,7 +1377,7 @@ pub async fn list_outgoing_shares(
 pub async fn list_my_public_links(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<ShareListQuery>,
+    Query(query): Query<PublicLinkListQuery>,
 ) -> Result<Json<Vec<PublicLinkItemDto>>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
@@ -1289,6 +1387,7 @@ pub async fn list_my_public_links(
         context.user.id,
         query.limit.unwrap_or(50),
         query.offset.unwrap_or(0),
+        query.include_revoked.unwrap_or(false),
     )
     .await?;
     Ok(Json(

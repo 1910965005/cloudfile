@@ -13,6 +13,7 @@ use crate::{
         error::{ApiError, ErrorResponse},
         session::{authenticate, database, require_scope},
     },
+    identity,
     spaces::{self, Space, SpaceRole, Team, TeamRole},
     state::AppState,
 };
@@ -347,6 +348,9 @@ pub struct DirectoryUserDto {
     pub id: Uuid,
     pub display_name: String,
     pub email: Option<String>,
+    pub avatar_url: Option<String>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -363,6 +367,9 @@ pub struct SpaceMemberDto {
     pub user_id: Uuid,
     pub display_name: String,
     pub email: Option<String>,
+    pub avatar_url: Option<String>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
     pub role: String,
     pub created_at: DateTime<Utc>,
 }
@@ -400,9 +407,16 @@ pub async fn search_directory_users(
     Ok(Json(
         rows.into_iter()
             .map(|row| DirectoryUserDto {
+                avatar_url: identity::avatar_url(
+                    row.id,
+                    row.avatar_object_key.is_some(),
+                    row.avatar_updated_at,
+                ),
                 id: row.id,
                 display_name: row.display_name,
                 email: row.email,
+                status_emoji: row.status_emoji,
+                status_text: row.status_text,
             })
             .collect(),
     ))
@@ -473,9 +487,16 @@ pub async fn list_space_members(
     Ok(Json(
         rows.into_iter()
             .map(|row| SpaceMemberDto {
+                avatar_url: identity::avatar_url(
+                    row.user_id,
+                    row.avatar_object_key.is_some(),
+                    row.avatar_updated_at,
+                ),
                 user_id: row.user_id,
                 display_name: row.display_name,
                 email: row.email,
+                status_emoji: row.status_emoji,
+                status_text: row.status_text,
                 role: row.role,
                 created_at: row.created_at,
             })
