@@ -333,6 +333,7 @@ export function SharesPage() {
                     className="shared-space-card"
                     to="/files/space/$spaceId"
                     params={{ spaceId: space.id }}
+                    search={{ from: "shares" }}
                   >
                     <Folder size={20} />
                     <span className="cell-stack">
@@ -407,6 +408,7 @@ export function SharesPage() {
                               className="button secondary compact"
                               to="/files/space/$spaceId/folder/$folderId"
                               params={{ spaceId: item.spaceId, folderId: item.nodeId }}
+                              search={{ from: "shares" }}
                             >
                               打开
                             </Link>

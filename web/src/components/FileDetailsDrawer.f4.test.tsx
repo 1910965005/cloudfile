@@ -243,7 +243,8 @@ describe("FileDetailsDrawer F4", () => {
     const closeButton = within(dialog).getByRole("button", { name: "关闭文件详情" });
     await waitFor(() => expect(document.activeElement).toBe(closeButton));
 
-    // Wait for section content so several focusable controls exist.
+    // Open the tags tab lazily so section content and focusable controls exist.
+    fireEvent.click(within(dialog).getByRole("tab", { name: "标签" }));
     await within(dialog).findByRole("button", { name: "#beta" });
     const focusable = within(dialog).getAllByRole("button");
     const last = focusable.at(-1)!;
@@ -265,6 +266,7 @@ describe("FileDetailsDrawer F4", () => {
   it("optimistically toggles tags, sends group replacement and rolls back failures", async () => {
     const api = installDrawerApi();
     renderDrawer();
+    fireEvent.click(screen.getByRole("tab", { name: "标签" }));
     const betaButton = await screen.findByRole("button", { name: "#beta" });
     expect(betaButton).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(betaButton);
@@ -291,6 +293,7 @@ describe("FileDetailsDrawer F4", () => {
   it("paginates comments, edits/deletes with confirmation and preserves failed drafts", async () => {
     const api = installDrawerApi({ failCreateComment: true });
     renderDrawer();
+    fireEvent.click(screen.getByRole("tab", { name: "评论" }));
     expect(await screen.findByText("own comment")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "删除评论" })).toBeInTheDocument();
 
@@ -353,5 +356,52 @@ describe("FileDetailsDrawer F4", () => {
     fireEvent.submit(box.closest("form")!);
     expect((await screen.findAllByText("comment failed")).length).toBeGreaterThan(0);
     expect(box).toHaveValue("draft text");
+  });
+
+  it("shows tabs, mounts sections lazily and supports keyboard tab navigation", async () => {
+    const api = installDrawerApi();
+    renderDrawer();
+    const dialog = await screen.findByRole("dialog", { name: "文件详情" });
+    const overviewTab = within(dialog).getByRole("tab", { name: "概览" });
+    const tagsTab = within(dialog).getByRole("tab", { name: "标签" });
+    const commentsTab = within(dialog).getByRole("tab", { name: "评论" });
+    const versionsTab = within(dialog).getByRole("tab", { name: "版本历史" });
+
+    expect(overviewTab).toHaveAttribute("aria-selected", "true");
+    expect(tagsTab).toHaveAttribute("aria-selected", "false");
+    expect(
+      api.calls.some(
+        (call) =>
+          call.method === "GET" &&
+          (call.url.pathname.endsWith("/tags") || call.url.pathname.endsWith("/comments")),
+      ),
+    ).toBe(false);
+
+    tagsTab.focus();
+    fireEvent.keyDown(tagsTab, { key: "ArrowRight" });
+    await waitFor(() => expect(commentsTab).toHaveAttribute("aria-selected", "true"));
+    expect(document.activeElement).toBe(commentsTab);
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) => call.method === "GET" && call.url.pathname.endsWith("/comments"),
+        ),
+      ).toBe(true),
+    );
+
+    commentsTab.focus();
+    fireEvent.keyDown(commentsTab, { key: "End" });
+    await waitFor(() => expect(versionsTab).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) => call.method === "GET" && call.url.pathname.endsWith("/versions"),
+        ),
+      ).toBe(true),
+    );
+
+    fireEvent.click(overviewTab);
+    await waitFor(() => expect(overviewTab).toHaveAttribute("aria-selected", "true"));
+    expect(within(dialog).getByRole("button", { name: "重命名" })).toBeInTheDocument();
   });
 });

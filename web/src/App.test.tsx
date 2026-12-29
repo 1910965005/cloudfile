@@ -1593,7 +1593,7 @@ describe("App shell and routes", () => {
   it("creates an API token with one-time plaintext and revokes it", async () => {
     mockApi();
 
-    renderAppAt("/settings");
+    renderAppAt("/settings/tokens");
 
     expect(await screen.findByText("尚未创建 API Token。")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Token 名称"), { target: { value: "backup-cli" } });
@@ -1623,8 +1623,8 @@ describe("App shell and routes", () => {
   it("saves local upload preferences", async () => {
     mockApi();
 
-    renderAppAt("/settings");
-    await screen.findByRole("heading", { name: "设置" });
+    renderAppAt("/settings/uploads");
+    await screen.findByRole("heading", { name: "上传偏好" });
 
     fireEvent.change(screen.getByLabelText("默认上传方式"), { target: { value: "proxy" } });
     fireEvent.change(screen.getByLabelText("分片并发数"), { target: { value: "6" } });
@@ -2203,7 +2203,7 @@ describe("App shell and routes", () => {
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
     fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
 
-    expect(await screen.findByText("版本历史")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("tab", { name: "版本历史" }));
     expect(await screen.findByText("当前 v2")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "下载版本 v1" })).toHaveAttribute(
       "href",

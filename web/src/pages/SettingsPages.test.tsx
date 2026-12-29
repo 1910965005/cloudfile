@@ -1,0 +1,54 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  installF4Fetch,
+  jsonResponse,
+  renderAppAt,
+} from "../test/f4";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "/");
+});
+
+describe("settings navigation and subpages", () => {
+  it("moves dynamic sections to subpages and keeps overview cards aligned", async () => {
+    installF4Fetch(({ url, method }) => {
+      if (method === "GET" && url.pathname === "/api/v1/auth/api-tokens") {
+        return jsonResponse([]);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/auth/sessions") {
+        return jsonResponse([]);
+      }
+      return undefined;
+    });
+
+    renderAppAt("/settings");
+    expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "设置分类" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "创建 Token" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存偏好" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "管理 API Token" }));
+    expect(await screen.findByRole("heading", { name: "API Token" })).toBeInTheDocument();
+    await waitFor(() => {
+      const activeNav = screen.getByRole("link", { name: "API Token" });
+      expect(activeNav).toHaveAttribute("aria-current", "page");
+    });
+    expect(screen.getByRole("button", { name: "创建 Token" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "活跃会话" }));
+    expect(await screen.findByRole("heading", { name: "活跃会话" })).toBeInTheDocument();
+    expect(screen.getByText("撤销其他会话")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "上传偏好" }));
+    expect(await screen.findByRole("heading", { name: "上传偏好" })).toBeInTheDocument();
+    expect(screen.getByLabelText("默认上传方式")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "账户" }));
+    expect(await screen.findByRole("heading", { name: "账户" })).toBeInTheDocument();
+    expect(screen.getByText("Mock User")).toBeInTheDocument();
+  });
+});

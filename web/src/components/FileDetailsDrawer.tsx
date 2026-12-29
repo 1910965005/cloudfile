@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 
 import type { EntryWithMeta } from "../api/f3";
 import type { FolderDto } from "../api/workspace";
@@ -39,6 +39,8 @@ interface FileDetailsDrawerProps {
   onUploadVersion: () => void;
   onFileRequest: () => void;
 }
+
+type DetailsTab = "overview" | "tags" | "comments" | "versions";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -73,6 +75,53 @@ export function FileDetailsDrawer({
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [activeTab, setActiveTab] = useState<DetailsTab>("overview");
+  const [mountedTabs, setMountedTabs] = useState<Set<DetailsTab>>(
+    () => new Set(["overview"]),
+  );
+  const isFolder = entry.kind === "folder";
+
+  useEffect(() => {
+    setActiveTab("overview");
+    setMountedTabs(new Set(["overview"]));
+  }, [entry.id]);
+
+  const tabs: Array<{ id: DetailsTab; label: string }> = [
+    { id: "overview", label: "概览" },
+    { id: "tags", label: "标签" },
+    { id: "comments", label: "评论" },
+    ...(!isFolder ? [{ id: "versions" as const, label: "版本历史" }] : []),
+  ];
+
+  function selectTab(tab: DetailsTab) {
+    setActiveTab(tab);
+    setMountedTabs((previous) => {
+      if (previous.has(tab)) return previous;
+      const next = new Set(previous);
+      next.add(tab);
+      return next;
+    });
+  }
+
+  function handleTabKeyDown(
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    current: DetailsTab,
+  ) {
+    const index = tabs.findIndex((tab) => tab.id === current);
+    if (index < 0) return;
+    let nextIndex = index;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex]!;
+    selectTab(nextTab.id);
+    drawerRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-details-tab="${nextTab.id}"]`)
+      ?.focus();
+  }
 
   useEffect(() => {
     const previousActive =
@@ -118,7 +167,6 @@ export function FileDetailsDrawer({
     };
   }, []);
 
-  const isFolder = entry.kind === "folder";
   const previewable = !isFolder && isPreviewableImage(entry.contentType, entry.name);
   const entryTypeLabel = describeEntryType(entry);
   const parentPath = path.length > 0 ? `/${path.map((folder) => folder.name).join("/")}` : "/";
@@ -172,120 +220,188 @@ export function FileDetailsDrawer({
           </div>
         </div>
 
-        <dl className="detail-list">
-          <div>
-            <dt>类型</dt>
-            <dd>{entryTypeLabel}</dd>
-          </div>
-          {!isFolder ? (
-            <div>
-              <dt>大小</dt>
-              <dd>{formatBytes(entry.sizeBytes ?? 0)}</dd>
-            </div>
-          ) : null}
-          <div>
-            <dt>所属空间</dt>
-            <dd>{spaceName}</dd>
-          </div>
-          <div>
-            <dt>父目录</dt>
-            <dd>
-              <code>{parentPath}</code>
-            </dd>
-          </div>
-          <div>
-            <dt>创建时间</dt>
-            <dd>{formatDate(entry.createdAt)}</dd>
-          </div>
-          <div>
-            <dt>修改时间</dt>
-            <dd>{formatDate(entry.updatedAt)}</dd>
-          </div>
-          <div>
-            <dt>{isFolder ? "目录 ID" : "文件 ID"}</dt>
-            <dd className="detail-id">{entry.id}</dd>
-          </div>
-          <div>
-            <dt>收藏</dt>
-            <dd>
-              <FavoriteToggle
-                favorite={Boolean(entry.favorite)}
-                pending={favoritePending}
-                onToggle={onToggleFavorite}
-                label={entry.name}
-                showLabel
-              />
-            </dd>
-          </div>
-        </dl>
+        <div className="details-tabs" role="tablist" aria-label="详情分类">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`details-tab-${tab.id}`}
+              data-details-tab={tab.id}
+              aria-selected={activeTab === tab.id}
+              aria-controls={`details-panel-${tab.id}`}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              className={`details-tab${activeTab === tab.id ? " active" : ""}`}
+              onClick={() => selectTab(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-        <NodeTagsSection nodeId={entry.id} spaceId={entry.spaceId} canEdit={canEdit} />
-        <NodeCommentsSection
-          nodeId={entry.id}
-          canManageComments={canManageComments}
-        />
+        <div
+          className="details-panels"
+          id="details-panel-overview"
+          role="tabpanel"
+          aria-labelledby="details-tab-overview"
+          hidden={activeTab !== "overview"}
+        >
+          <dl className="detail-list">
+            <div>
+              <dt>类型</dt>
+              <dd>{entryTypeLabel}</dd>
+            </div>
+            {!isFolder ? (
+              <div>
+                <dt>大小</dt>
+                <dd>{formatBytes(entry.sizeBytes ?? 0)}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>所属空间</dt>
+              <dd>{spaceName}</dd>
+            </div>
+            <div>
+              <dt>父目录</dt>
+              <dd>
+                <code>{parentPath}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>创建时间</dt>
+              <dd>{formatDate(entry.createdAt)}</dd>
+            </div>
+            <div>
+              <dt>修改时间</dt>
+              <dd>{formatDate(entry.updatedAt)}</dd>
+            </div>
+            <div>
+              <dt>{isFolder ? "目录 ID" : "文件 ID"}</dt>
+              <dd className="detail-id">{entry.id}</dd>
+            </div>
+            <div>
+              <dt>收藏</dt>
+              <dd>
+                <FavoriteToggle
+                  favorite={Boolean(entry.favorite)}
+                  pending={favoritePending}
+                  onToggle={onToggleFavorite}
+                  label={entry.name}
+                  showLabel
+                />
+              </dd>
+            </div>
+          </dl>
+
+          <div className="details-actions">
+            {!isFolder && previewable ? (
+              <button className="button secondary" type="button" onClick={onPreview}>
+                <Eye size={16} />
+                预览
+              </button>
+            ) : null}
+            {!isFolder ? (
+              <button
+                className="button secondary"
+                type="button"
+                disabled={downloading}
+                onClick={onDownload}
+              >
+                <Download size={16} />
+                下载
+              </button>
+            ) : null}
+            {canEdit ? (
+              <>
+                {!isFolder ? (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={onUploadVersion}
+                  >
+                    <Copy size={16} />
+                    上传新版本
+                  </button>
+                ) : null}
+                <button className="button secondary" type="button" onClick={onRename}>
+                  <Pencil size={16} />
+                  重命名
+                </button>
+                <button className="button secondary" type="button" onClick={onCopy}>
+                  <Copy size={16} />
+                  复制到…
+                </button>
+                <button className="button secondary" type="button" onClick={onMove}>
+                  <FolderInput size={16} />
+                  移动到…
+                </button>
+                <button className="button secondary" type="button" onClick={onShare}>
+                  <Share2 size={16} />
+                  分享链接
+                </button>
+                {isFolder ? (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={onFileRequest}
+                  >
+                    <Share2 size={16} />
+                    文件请求
+                  </button>
+                ) : null}
+                <button className="button danger" type="button" onClick={onDelete}>
+                  <Trash2 size={16} />
+                  删除
+                </button>
+              </>
+            ) : (
+              <p className="settings-note">当前空间角色为只读，无法执行修改操作。</p>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="details-panels"
+          id="details-panel-tags"
+          role="tabpanel"
+          aria-labelledby="details-tab-tags"
+          hidden={activeTab !== "tags"}
+        >
+          {mountedTabs.has("tags") ? (
+            <NodeTagsSection nodeId={entry.id} spaceId={entry.spaceId} canEdit={canEdit} />
+          ) : null}
+        </div>
+
+        <div
+          className="details-panels"
+          id="details-panel-comments"
+          role="tabpanel"
+          aria-labelledby="details-tab-comments"
+          hidden={activeTab !== "comments"}
+        >
+          {mountedTabs.has("comments") ? (
+            <NodeCommentsSection
+              nodeId={entry.id}
+              canManageComments={canManageComments}
+            />
+          ) : null}
+        </div>
 
         {!isFolder ? (
-          <FileVersionsList fileId={entry.id} canEdit={canEdit} />
+          <div
+            className="details-panels"
+            id="details-panel-versions"
+            role="tabpanel"
+            aria-labelledby="details-tab-versions"
+            hidden={activeTab !== "versions"}
+          >
+            {mountedTabs.has("versions") ? (
+              <FileVersionsList fileId={entry.id} canEdit={canEdit} />
+            ) : null}
+          </div>
         ) : null}
 
-        <div className="details-actions">
-          {!isFolder && previewable ? (
-            <button className="button secondary" type="button" onClick={onPreview}>
-              <Eye size={16} />
-              预览
-            </button>
-          ) : null}
-          {!isFolder ? (
-            <button
-              className="button secondary"
-              type="button"
-              disabled={downloading}
-              onClick={onDownload}
-            >
-              <Download size={16} />
-              下载
-            </button>
-          ) : null}
-          {canEdit ? (
-            <>
-              {!isFolder ? (
-                <button className="button secondary" type="button" onClick={onUploadVersion}>
-                  <Copy size={16} />
-                  上传新版本
-                </button>
-              ) : null}
-              <button className="button secondary" type="button" onClick={onRename}>
-                <Pencil size={16} />
-                重命名
-              </button>
-              <button className="button secondary" type="button" onClick={onCopy}>
-                <Copy size={16} />
-                复制到…
-              </button>
-              <button className="button secondary" type="button" onClick={onMove}>
-                <FolderInput size={16} />
-                移动到…
-              </button>
-              <button className="button secondary" type="button" onClick={onShare}>
-                <Share2 size={16} />
-                分享链接
-              </button>
-              {isFolder ? (
-                <button className="button secondary" type="button" onClick={onFileRequest}>
-                  <Share2 size={16} />
-                  文件请求
-                </button>
-              ) : null}
-              <button className="button danger" type="button" onClick={onDelete}>
-                <Trash2 size={16} />
-                删除
-              </button>
-            </>
-          ) : (
-            <p className="settings-note">当前空间角色为只读，无法执行修改操作。</p>
-          )}
-        </div>
       </aside>
     </>
   );

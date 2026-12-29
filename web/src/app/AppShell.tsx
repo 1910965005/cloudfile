@@ -30,6 +30,7 @@ import { BrandMark } from "../components/BrandMark";
 import { UploadManager } from "../components/UploadManager";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { useTheme } from "../theme/ThemeProvider";
+import type { UploadQueueItem } from "../features/uploads/types";
 import { AppShellActionsContext } from "./AppShellContext";
 import { useEffect } from "react";
 
@@ -43,13 +44,14 @@ const methodLabels: Record<string, string> = {
 export function AppShell() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const location = useRouterState({ select: (state) => state.location });
+  const pathname = location.pathname;
   const { mode, resolvedMode, cycleMode } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
-  const uploadQueueRef = useRef<((files: File[]) => void) | null>(null);
+  const uploadQueueRef = useRef<((items: UploadQueueItem[]) => void) | null>(null);
   const registerUploadEnqueue = useCallback(
-    (handler: ((files: File[]) => void) | null) => {
+    (handler: ((items: UploadQueueItem[]) => void) | null) => {
       uploadQueueRef.current = handler;
     },
     [],
@@ -104,19 +106,23 @@ export function AppShell() {
   const canEdit = currentSpace ? canEditSpace(currentSpace.role) : false;
   const user = authMe.data?.user;
   const isFilesPage = pathname.startsWith("/files");
-  const pageTitle = pathname.startsWith("/settings")
-    ? "设置"
-    : pathname.startsWith("/admin")
-      ? "管理后台"
-      : pathname.startsWith("/trash")
-        ? "回收站"
-        : pathname.startsWith("/shares")
-          ? "共享"
-          : pathname.startsWith("/search")
-            ? "搜索"
-            : pathname.startsWith("/activity")
-              ? "活动"
-              : "文件";
+  const fromShares =
+    isFilesPage && new URLSearchParams(location.searchStr ?? "").get("from") === "shares";
+  const pageTitle = fromShares
+    ? "共享"
+    : pathname.startsWith("/settings")
+      ? "设置"
+      : pathname.startsWith("/admin")
+        ? "管理后台"
+        : pathname.startsWith("/trash")
+          ? "回收站"
+          : pathname.startsWith("/shares")
+            ? "共享"
+            : pathname.startsWith("/search")
+              ? "搜索"
+              : pathname.startsWith("/activity")
+                ? "活动"
+                : "文件";
 
   const modeIcon = useMemo(() => {
     if (mode === "system") return <Monitor size={16} />;
@@ -145,10 +151,25 @@ export function AppShell() {
     openUpload: () => setUploadOpen(true),
     enqueueFiles: (files: File[]) => {
       const handler = uploadQueueRef.current;
-      if (!handler || files.length === 0) {
+      if (!handler || !currentSpaceId || !isFilesPage || files.length === 0) {
         return false;
       }
-      handler(files);
+      handler(
+        files.map((file) => ({
+          file,
+          spaceId: currentSpaceId,
+          parentId: currentFolderId,
+        })),
+      );
+      setUploadOpen(true);
+      return true;
+    },
+    enqueueItems: (items: UploadQueueItem[]) => {
+      const handler = uploadQueueRef.current;
+      if (!handler || items.length === 0) {
+        return false;
+      }
+      handler(items);
       setUploadOpen(true);
       return true;
     },
@@ -175,7 +196,7 @@ export function AppShell() {
 
           <nav className="sidebar-nav">
             <Link
-              className={`side-link${isFilesPage ? " active" : ""}`}
+              className={`side-link${isFilesPage && !fromShares ? " active" : ""}`}
               to="/files"
               onClick={() => setSidebarOpen(false)}
             >
@@ -207,7 +228,7 @@ export function AppShell() {
               <span>活动</span>
             </Link>
             <Link
-              className={`side-link${pathname.startsWith("/shares") ? " active" : ""}`}
+              className={`side-link${pathname.startsWith("/shares") || fromShares ? " active" : ""}`}
               to="/shares"
               onClick={() => setSidebarOpen(false)}
             >
@@ -238,7 +259,7 @@ export function AppShell() {
                 <div className="sidebar-muted">暂无可用空间</div>
               ) : (
                 spaces.map((space) => {
-                  const active = space.id === currentSpaceId;
+                  const active = space.id === currentSpaceId && !fromShares;
                   return (
                     <Link
                       className={`space-link${active ? " active" : ""}`}

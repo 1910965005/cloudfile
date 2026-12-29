@@ -1,26 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  File,
-  FileArchive,
-  FileAudio,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileVideo,
-  Folder,
-  Presentation,
-  Search,
-  Star,
-  X,
-} from "lucide-react";
+import { Folder, Search, Star, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { listPersonalTags, listSpaceTags } from "../api/f3";
 import { searchFiles, type SearchHit } from "../api/extras";
 import { fetchSpaces } from "../api/workspace";
 import { SectionError } from "../components/AsyncState";
+import { FileThumbnail } from "../components/FileThumbnail";
+import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
+import { useFileViewMode } from "../features/files/view-mode";
 import { describeEntryType, formatBytes, formatDate } from "../format";
 
 type SearchKind = "all" | "file" | "folder";
@@ -81,6 +71,7 @@ export function SearchPage() {
   const [tagId, setTagId] = useState(initial.tagId);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [view, setView] = useFileViewMode();
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -201,21 +192,6 @@ export function SearchPage() {
       name: hit.name,
       contentType: hit.contentType,
     });
-  }
-
-  function HitIcon({ hit }: { hit: SearchHit }) {
-    if (hit.kind === "folder") return <Folder size={18} />;
-    const type = hitTypeLabel(hit);
-    if (type.startsWith("视频")) return <FileVideo size={18} />;
-    if (type.startsWith("音乐")) return <FileAudio size={18} />;
-    if (type.startsWith("图片")) return <FileImage size={18} />;
-    if (type.includes("Excel") || type.includes("CSV")) return <FileSpreadsheet size={18} />;
-    if (type.includes("PPT")) return <Presentation size={18} />;
-    if (type.includes("压缩包")) return <FileArchive size={18} />;
-    if (type.includes("文本") || type.includes("JSON") || type.includes("XML") || type.includes("网页")) {
-      return <FileText size={18} />;
-    }
-    return <File size={18} />;
   }
 
   const items = resultsQuery.data?.items ?? [];
@@ -367,36 +343,146 @@ export function SearchPage() {
         </div>
       ) : (
         <>
-          <div className="file-table">
+          <div className="collection-toolbar">
             <div className="search-result-summary cell-muted" role="status">
               找到 {resultsQuery.data?.total ?? items.length} 个结果
             </div>
-            {items.map((hit) => (
-              <div
-                className="file-row search-hit-row"
-                role="row"
-                key={`${hit.kind}-${hit.nodeId}`}
-              >
-                <div className="file-name-cell">
-                  <span
-                    className={`entry-icon ${hit.kind === "folder" ? "folder" : "search-file-icon"}`}
-                    aria-hidden="true"
-                  >
-                    <HitIcon hit={hit} />
+            <FileViewToggle value={view} onChange={setView} />
+          </div>
+          {view === "list" ? (
+            <div className="file-table" role="table" aria-label="搜索结果">
+              {items.map((hit) => (
+                <div
+                  className="file-row search-hit-row"
+                  role="row"
+                  key={`${hit.kind}-${hit.nodeId}`}
+                >
+                  <div className="file-name-cell">
+                    {hit.kind === "folder" ? (
+                      <span className="entry-icon folder" aria-hidden="true">
+                        <Folder size={20} />
+                      </span>
+                    ) : (
+                      <FileThumbnail
+                        fileId={hit.nodeId}
+                        name={hit.name}
+                        contentType={hit.contentType}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="file-name folder-link file-name-button"
+                      title={hit.name}
+                      onClick={() => openHit(hit)}
+                    >
+                      {hit.name}
+                    </button>
+                    {hit.favorite ? (
+                      <Star size={14} fill="currentColor" aria-label="已收藏" />
+                    ) : null}
+                    {hit.tags && hit.tags.length > 0 ? (
+                      <span className="tag-list">
+                        {hit.tags.map((tag) => (
+                          <span
+                            key={tag.id}
+                            className={`tag-chip${tag.ownerUserId ? " personal" : ""}`}
+                          >
+                            #{tag.name}
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                    {hit.commentSnippet ? (
+                      <span className="file-meta">评论匹配：{hit.commentSnippet}</span>
+                    ) : null}
+                  </div>
+                  <span className="file-meta">
+                    {hitTypeLabel(hit)}
+                    {hit.matchedFields && hit.matchedFields.length > 0
+                      ? ` · ${hit.matchedFields
+                          .map((field) => matchedFieldLabels[field] ?? field)
+                          .join("/")}`
+                      : ""}
+                    {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
                   </span>
-                  <button
-                    type="button"
-                    className="file-name folder-link file-name-button"
-                    title={hit.name}
-                    onClick={() => openHit(hit)}
-                  >
-                    {hit.name}
-                  </button>
-                  {hit.favorite ? (
-                    <Star size={14} fill="currentColor" aria-label="已收藏" />
+                  <span className="file-meta">{hit.spaceName}</span>
+                  <span className="file-meta">
+                    {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
+                  </span>
+                  <span className="file-meta">{formatDate(hit.updatedAt)}</span>
+                  <div className="search-hit-actions">
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      aria-label={
+                        hit.kind === "folder"
+                          ? `进入目录 ${hit.name}`
+                          : `查看文件详情 ${hit.name}`
+                      }
+                      onClick={() => openHit(hit)}
+                    >
+                      {hit.kind === "folder" ? "进入" : "详情"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="file-grid search-grid" aria-label="搜索结果">
+              {items.map((hit) => (
+                <article
+                  className="file-card search-card"
+                  key={`${hit.kind}-${hit.nodeId}`}
+                >
+                  <div className="file-card-preview">
+                    {hit.kind === "folder" ? (
+                      <span className="entry-icon folder large" aria-hidden="true">
+                        <Folder size={28} />
+                      </span>
+                    ) : (
+                      <FileThumbnail
+                        fileId={hit.nodeId}
+                        name={hit.name}
+                        contentType={hit.contentType}
+                      />
+                    )}
+                  </div>
+                  <div className="file-card-name">
+                    <button
+                      type="button"
+                      className="folder-link file-name-button"
+                      title={hit.name}
+                      onClick={() => openHit(hit)}
+                    >
+                      {hit.name}
+                    </button>
+                    {hit.favorite ? (
+                      <Star
+                        size={14}
+                        fill="currentColor"
+                        aria-label="已收藏"
+                        className="search-card-star"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="file-card-meta">
+                    {hitTypeLabel(hit)} · {hit.spaceName}
+                  </div>
+                  <div className="file-card-meta">
+                    {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)} ·{" "}
+                    {formatDate(hit.updatedAt)}
+                  </div>
+                  {hit.matchedFields && hit.matchedFields.length > 0 ? (
+                    <div className="file-card-meta">
+                      匹配：
+                      {hit.matchedFields
+                        .map((field) => matchedFieldLabels[field] ?? field)
+                        .join("/")}
+                      {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
+                    </div>
                   ) : null}
                   {hit.tags && hit.tags.length > 0 ? (
-                    <span className="tag-list">
+                    <div className="tag-list file-card-tags">
                       {hit.tags.map((tag) => (
                         <span
                           key={tag.id}
@@ -405,43 +491,29 @@ export function SearchPage() {
                           #{tag.name}
                         </span>
                       ))}
-                    </span>
+                    </div>
                   ) : null}
                   {hit.commentSnippet ? (
-                    <span className="file-meta">评论匹配：{hit.commentSnippet}</span>
+                    <div className="file-card-snippet">评论匹配：{hit.commentSnippet}</div>
                   ) : null}
-                </div>
-                <span className="file-meta">
-                  {hitTypeLabel(hit)}
-                  {hit.matchedFields && hit.matchedFields.length > 0
-                    ? ` · ${hit.matchedFields
-                        .map((field) => matchedFieldLabels[field] ?? field)
-                        .join("/")}`
-                    : ""}
-                  {(hit.commentCount ?? 0) > 0 ? ` · ${hit.commentCount} 条评论` : ""}
-                </span>
-                <span className="file-meta">{hit.spaceName}</span>
-                <span className="file-meta">
-                  {hit.kind === "folder" ? "—" : formatBytes(hit.sizeBytes ?? 0)}
-                </span>
-                <span className="file-meta">{formatDate(hit.updatedAt)}</span>
-                <div className="search-hit-actions">
-                  <button
-                    type="button"
-                    className="button secondary compact"
-                    aria-label={
-                      hit.kind === "folder"
-                        ? `进入目录 ${hit.name}`
-                        : `查看文件详情 ${hit.name}`
-                    }
-                    onClick={() => openHit(hit)}
-                  >
-                    {hit.kind === "folder" ? "进入" : "详情"}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+                  <div className="file-card-actions">
+                    <button
+                      type="button"
+                      className="button secondary compact"
+                      aria-label={
+                        hit.kind === "folder"
+                          ? `进入目录 ${hit.name}`
+                          : `查看文件详情 ${hit.name}`
+                      }
+                      onClick={() => openHit(hit)}
+                    >
+                      {hit.kind === "folder" ? "进入" : "详情"}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
           <Pagination
             total={resultsQuery.data?.total ?? 0}
             page={page}

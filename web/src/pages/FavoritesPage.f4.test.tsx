@@ -26,6 +26,7 @@ function favoriteItem(index: number) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.localStorage.clear();
   window.history.replaceState({}, "", "/");
 });
 
@@ -116,6 +117,30 @@ describe("FavoritesPage F4", () => {
     fireEvent.click(withinRow(row2, "取消收藏"));
     await waitFor(() => expect(screen.getByText("file-1.txt")).toBeInTheDocument());
     expect(await screen.findByText("delete failed")).toBeInTheDocument();
+  });
+
+  it("switches favorites between list and grid views and persists the preference", async () => {
+    installF4Fetch(({ url, method }) => {
+      if (method === "GET" && url.pathname === "/api/v1/favorites") {
+        return jsonResponse({
+          items: [favoriteItem(0), favoriteItem(1)],
+          total: 2,
+          limit: 50,
+          offset: 0,
+        });
+      }
+      return undefined;
+    });
+
+    renderAppAt("/favorites");
+    expect(await screen.findByText("file-0.txt")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "收藏列表" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "网格视图" }));
+    expect(screen.getByRole("button", { name: "网格视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("收藏列表")).toHaveClass("file-grid");
+    expect(screen.getByText("file-1.txt")).toBeInTheDocument();
+    expect(window.localStorage.getItem("cloudfile.files.view")).toBe("grid");
   });
 });
 

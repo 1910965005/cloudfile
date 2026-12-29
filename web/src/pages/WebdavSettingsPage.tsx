@@ -15,6 +15,7 @@ import { type FormEvent, useState } from "react";
 import { createApiToken } from "../api/auth";
 import { fetchCapabilities } from "../api/system";
 import { fetchSpaces } from "../api/workspace";
+import { SettingsNav } from "../components/SettingsNav";
 import { useToast } from "../app/ToastProvider";
 import { formatBytes } from "../format";
 
@@ -204,6 +205,7 @@ export function WebdavSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="webdav-settings-title">
+      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Settings · WebDAV</p>

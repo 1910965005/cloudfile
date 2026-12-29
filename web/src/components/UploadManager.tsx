@@ -3,7 +3,14 @@ import { type ChangeEvent, type DragEvent, useCallback, useEffect, useRef, useSt
 
 import { X } from "lucide-react";
 
+import { useToast } from "../app/ToastProvider";
 import { formatBytes } from "../format";
+import {
+  collectFileSources,
+  prepareUploadDataTransfer,
+  prepareUploadSources,
+} from "../features/uploads/directory-upload";
+import type { UploadQueueItem } from "../features/uploads/types";
 import {
   readUploadPreferences,
   UPLOAD_PREFERENCES_EVENT,
@@ -30,6 +37,7 @@ interface UploadTask {
   file: File;
   spaceId: string;
   parentId: string | null;
+  relativePath?: string;
   preferredMode: UploadMode | null;
   allowFallback: boolean;
   status: TaskStatus;
@@ -44,7 +52,7 @@ interface UploadManagerProps {
   canEdit: boolean;
   open: boolean;
   onClose: () => void;
-  registerEnqueue?: (handler: ((files: File[]) => void) | null) => void;
+  registerEnqueue?: (handler: ((items: UploadQueueItem[]) => void) | null) => void;
 }
 
 const statusLabels: Record<TaskStatus, string> = {
@@ -104,10 +112,14 @@ export function UploadManager({
   registerEnqueue,
 }: UploadManagerProps) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [mode, setMode] = useState<"auto" | UploadMode>(() => readUploadPreferences().mode);
   const [concurrency, setConcurrency] = useState(() => readUploadPreferences().concurrency);
   const [dragging, setDragging] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [preparationError, setPreparationError] = useState<string | null>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const controllers = useRef(new Map<string, AbortController>());
 
   const updateTask = useCallback(
@@ -215,18 +227,18 @@ export function UploadManager({
     };
   }, []);
 
-  const queueFiles = useCallback(
-    (files: File[]) => {
-      const targetSpaceId = spaceId;
-      if (!canEdit || !targetSpaceId || files.length === 0) {
+  const queueItems = useCallback(
+    (items: UploadQueueItem[]) => {
+      if (!canEdit || items.length === 0) {
         return;
       }
       const preferredMode = mode === "auto" ? null : mode;
-      const created: UploadTask[] = files.map((file) => ({
+      const created: UploadTask[] = items.map((item) => ({
         id: makeTaskId(),
-        file,
-        spaceId: targetSpaceId,
-        parentId,
+        file: item.file,
+        spaceId: item.spaceId,
+        parentId: item.parentId,
+        relativePath: item.relativePath,
         preferredMode,
         allowFallback: mode === "direct",
         status: "queued",
@@ -236,7 +248,50 @@ export function UploadManager({
       }));
       setTasks((previous) => [...previous, ...created]);
     },
-    [canEdit, mode, parentId, spaceId],
+    [canEdit, mode],
+  );
+
+  const prepareSources = useCallback(
+    async (sources: ReturnType<typeof collectFileSources>) => {
+      if (!spaceId) return;
+      if (sources.directories.length === 0) {
+        queueItems(
+          sources.files.map((source) => ({
+            file: source.file,
+            spaceId,
+            parentId,
+          })),
+        );
+        return;
+      }
+      setPreparing(true);
+      setPreparationError(null);
+      try {
+        const result = await prepareUploadSources({
+          spaceId,
+          parentId,
+          files: sources.files,
+          directories: sources.directories,
+        });
+        if (result.errors.length > 0) {
+          setPreparationError(result.errors.slice(0, 3).join("；"));
+        }
+        if (result.items.length > 0) {
+          queueItems(result.items);
+        }
+        if (result.folderCount > 0) {
+          await queryClient.invalidateQueries({ queryKey: ["entries", spaceId, parentId] });
+        }
+        if (result.items.length === 0 && result.folderCount > 0 && result.errors.length === 0) {
+          toast.notify(`已创建 ${result.folderCount} 个空文件夹`, "success");
+        }
+      } catch (error) {
+        setPreparationError(error instanceof Error ? error.message : "整理文件夹失败");
+      } finally {
+        setPreparing(false);
+      }
+    },
+    [parentId, queryClient, queueItems, spaceId, toast],
   );
 
   useEffect(() => {
@@ -250,20 +305,57 @@ export function UploadManager({
   }, []);
 
   useEffect(() => {
-    registerEnqueue?.(queueFiles);
+    registerEnqueue?.(queueItems);
     return () => registerEnqueue?.(null);
-  }, [registerEnqueue, queueFiles]);
+  }, [registerEnqueue, queueItems]);
+
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute("webkitdirectory", "");
+      folderInputRef.current.setAttribute("directory", "");
+    }
+  }, []);
+
+  function handlePickedFiles(files: File[]) {
+    if (!canEdit || !spaceId || files.length === 0) return;
+    const sources = collectFileSources(files);
+    void prepareSources(sources);
+  }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
-    queueFiles(files);
+    handlePickedFiles(files);
     event.target.value = "";
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  async function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    queueFiles(Array.from(event.dataTransfer.files));
+    if (!canEdit || !spaceId || preparing) return;
+    setPreparing(true);
+    setPreparationError(null);
+    try {
+      const result = await prepareUploadDataTransfer(spaceId, parentId, event.dataTransfer);
+      if (result.errors.length > 0) {
+        setPreparationError(result.errors.slice(0, 3).join("；"));
+      }
+      if (result.items.length > 0) {
+        queueItems(result.items);
+      }
+      if (result.folderCount > 0) {
+        await queryClient.invalidateQueries({ queryKey: ["entries", spaceId, parentId] });
+      }
+      if (result.items.length === 0 && result.folderCount > 0 && result.errors.length === 0) {
+        toast.notify(`已创建 ${result.folderCount} 个空文件夹`, "success");
+      }
+      if (result.items.length === 0 && result.folderCount === 0 && result.errors.length === 0) {
+        setPreparationError("未发现可上传的文件或文件夹");
+      }
+    } catch (error) {
+      setPreparationError(error instanceof Error ? error.message : "读取拖放内容失败");
+    } finally {
+      setPreparing(false);
+    }
   }
 
   function cancelTask(task: UploadTask) {
@@ -325,7 +417,7 @@ export function UploadManager({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
       >
-        <p>拖放文件到此处，或选择一个或多个文件。</p>
+        <p>{preparing ? "正在整理文件夹…" : "拖放文件或文件夹到此处，或选择文件。"}</p>
         <div className="upload-controls">
           <label className="mode-field">
             <span>上传方式</span>
@@ -347,10 +439,26 @@ export function UploadManager({
               multiple
               aria-label="选择文件"
               onChange={handleFileChange}
-              disabled={!canUpload}
+              disabled={!canUpload || preparing}
+            />
+          </label>
+          <label className={`button secondary upload-picker${canUpload ? "" : " disabled"}`}>
+            选择文件夹
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              aria-label="选择文件夹"
+              onChange={handleFileChange}
+              disabled={!canUpload || preparing}
             />
           </label>
         </div>
+        {preparationError ? (
+          <p className="form-error" role="alert">
+            {preparationError}
+          </p>
+        ) : null}
         {!canUpload ? (
           <p className="upload-hint">当前空间角色为只读或未选择空间，无法上传文件。</p>
         ) : (
@@ -374,11 +482,14 @@ export function UploadManager({
             const loaded = task.progress?.loadedBytes ?? 0;
             const total = task.progress?.totalBytes ?? task.file.size;
             const canCancel = task.status === "queued" || activeStatus(task.status);
+            const displayName = task.relativePath
+              ? `${task.relativePath}/${task.file.name}`
+              : task.file.name;
             return (
               <li key={task.id} className="upload-item" data-status={task.status}>
                 <div className="upload-item-head">
-                  <div className="upload-name" title={task.file.name}>
-                    {task.file.name}
+                  <div className="upload-name" title={displayName}>
+                    {displayName}
                   </div>
                   <span className={`task-status status-${task.status}`}>
                     {statusLabels[task.status]}
@@ -397,7 +508,7 @@ export function UploadManager({
                 <div
                   className="progress-track"
                   role="progressbar"
-                  aria-label={`${task.file.name} 上传进度`}
+                  aria-label={`${displayName} 上传进度`}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={percent}
@@ -439,7 +550,7 @@ export function UploadManager({
                   </div>
                 </div>
                 {task.error ? (
-                  <p className="form-error" role="alert">
+                  <p className="upload-item-error" role="alert">
                     {task.error}
                   </p>
                 ) : null}
