@@ -323,11 +323,8 @@ pub async fn delete_comment(
         let access =
             authz::require_permission_conn(&mut tx, actor_id, current.node_id, Permission::View)
                 .await?;
-        if current.author_id == actor_id {
-            allowed = true;
-        } else if matches!(access.base_role, Some(role) if role >= SpaceRole::Admin) {
-            allowed = true;
-        }
+        allowed = current.author_id == actor_id
+            || matches!(access.base_role, Some(role) if role >= SpaceRole::Admin);
     }
     if !allowed {
         return Err(CommentError::Forbidden);
