@@ -1316,13 +1316,9 @@ pub async fn set_grant_with_options(
 ) -> Result<(), MetadataError> {
     validate_grant_options(permission, expires_at)?;
     let mut tx = pool.begin().await?;
-    let access = authz::require_permission_conn(
-        &mut tx,
-        actor_id,
-        node.id(),
-        Permission::ManageGrants,
-    )
-    .await?;
+    let access =
+        authz::require_permission_conn(&mut tx, actor_id, node.id(), Permission::ManageGrants)
+            .await?;
     if access.kind != node.kind().as_str() {
         return Err(MetadataError::NotFound);
     }
@@ -1491,8 +1487,13 @@ pub async fn bulk_set_grants(
             Permission::ManageGrants,
         )
         .await?;
-        ensure_grantee_conn(&mut tx, access.tenant_id, entry.grantee_type, entry.grantee_id)
-            .await?;
+        ensure_grantee_conn(
+            &mut tx,
+            access.tenant_id,
+            entry.grantee_type,
+            entry.grantee_id,
+        )
+        .await?;
         upsert_grant_conn(
             &mut tx,
             actor_id,

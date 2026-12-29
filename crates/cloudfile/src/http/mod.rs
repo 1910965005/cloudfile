@@ -1,6 +1,6 @@
 pub mod activity;
-pub mod authz;
 pub mod auth;
+pub mod authz;
 pub mod copy;
 pub mod copy_job;
 pub mod device_auth;

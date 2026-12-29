@@ -167,10 +167,7 @@ struct NodeScopeRow {
     kind: String,
 }
 
-async fn active_actor_tenant(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-) -> Result<Uuid, AuthzError> {
+async fn active_actor_tenant(conn: &mut PgConnection, actor_id: Uuid) -> Result<Uuid, AuthzError> {
     sqlx::query_scalar::<_, Uuid>(
         "SELECT tenant_id FROM app_user WHERE id = $1 AND status = 'active'",
     )

@@ -9,12 +9,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    authz::GrantEffect,
     http::{
         error::{ApiError, ErrorResponse},
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
-    authz::GrantEffect,
     metadata::{self, DirectoryEntry, File, Folder, GranteeType},
     spaces::SpaceRole,
     state::AppState,
@@ -568,7 +568,12 @@ pub async fn set_grant(
     let grantee = grantee_from_parts(&grantee_type)?;
     let permission = SpaceRole::parse(&request.permission)
         .ok_or_else(|| ApiError::bad_request("permission must be viewer, editor or admin"))?;
-    let effect = match request.effect.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+    let effect = match request
+        .effect
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         None => GrantEffect::Allow,
         Some(value) => GrantEffect::parse(value)
             .ok_or_else(|| ApiError::bad_request("effect must be allow or deny"))?,

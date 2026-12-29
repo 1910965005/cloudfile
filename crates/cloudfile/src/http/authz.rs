@@ -99,9 +99,8 @@ fn parse_permission(value: &str) -> Result<SpaceRole, ApiError> {
 fn parse_effect(value: Option<&str>) -> Result<GrantEffect, ApiError> {
     match value.map(str::trim).filter(|value| !value.is_empty()) {
         None => Ok(GrantEffect::Allow),
-        Some(value) => GrantEffect::parse(value).ok_or_else(|| {
-            ApiError::bad_request("effect must be allow or deny".to_owned())
-        }),
+        Some(value) => GrantEffect::parse(value)
+            .ok_or_else(|| ApiError::bad_request("effect must be allow or deny".to_owned())),
     }
 }
 
