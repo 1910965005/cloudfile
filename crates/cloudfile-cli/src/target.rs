@@ -595,7 +595,7 @@ mod tests {
         );
         assert_eq!(
             query_string(&[("cursor", "v2:2:3".to_owned()), ("limit", "10".to_owned())]),
-            "?cursor=v1%3A2%3A3&limit=10"
+            "?cursor=v2%3A2%3A3&limit=10"
         );
     }
 }

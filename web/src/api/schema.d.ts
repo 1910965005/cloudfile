@@ -869,7 +869,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/grants/{node_type}/{node_id}": {
+    "/api/v1/nodes/{node_id}/grants": {
         parameters: {
             query?: never;
             header?: never;
@@ -886,7 +886,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/grants/{node_type}/{node_id}/{grantee_type}/{grantee_id}": {
+    "/api/v1/nodes/{node_id}/grants/{grantee_type}/{grantee_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -894,17 +894,17 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Grant or replace viewer/editor/admin access on a folder or file. */
+        /** Grant or replace viewer/editor/admin access on a node. */
         put: operations["setNodeGrant"];
         post?: never;
-        /** Remove an explicit grant from a folder or file. */
+        /** Remove an explicit grant from a node. */
         delete: operations["removeNodeGrant"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/nodes/{node_type}/{node_id}/share-links": {
+    "/api/v1/nodes/{node_id}/share-links": {
         parameters: {
             query?: never;
             header?: never;
@@ -1565,7 +1565,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/trash/{node_type}/{node_id}": {
+    "/api/v1/trash/{node_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1582,7 +1582,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/trash/{node_type}/{node_id}/restore": {
+    "/api/v1/trash/{node_id}/restore": {
         parameters: {
             query?: never;
             header?: never;
@@ -2343,9 +2343,9 @@ export interface components {
             granteeType: string;
             /** Format: uuid */
             id: string;
+            kind: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             permission: string;
             /** Format: date-time */
             updatedAt: string;
@@ -2373,10 +2373,10 @@ export interface components {
             granteeId: string;
             granteeName?: string | null;
             granteeType: string;
+            kind: string;
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             /** Format: uuid */
             parentId?: string | null;
             permission: string;
@@ -2486,6 +2486,7 @@ export interface components {
             expiresAt?: string | null;
             /** Format: uuid */
             id: string;
+            kind: string;
             /** Format: date-time */
             lastAccessedAt?: string | null;
             /** Format: int64 */
@@ -2495,7 +2496,6 @@ export interface components {
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             passwordProtected: boolean;
             permission: string;
             /** Format: uuid */
@@ -2530,10 +2530,10 @@ export interface components {
         };
         PublicShareDto: {
             contentType?: string | null;
+            kind: string;
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             passwordProtected: boolean;
             /** Format: int64 */
             sizeBytes?: number | null;
@@ -2544,8 +2544,8 @@ export interface components {
             contentType?: string | null;
             /** Format: uuid */
             id: string;
+            kind: string;
             name: string;
-            nodeType: string;
             /** Format: int64 */
             sizeBytes?: number | null;
             /** Format: date-time */
@@ -2579,10 +2579,10 @@ export interface components {
             /** Format: uuid */
             granteeId: string;
             granteeType: string;
+            kind: string;
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             /** Format: uuid */
             parentId?: string | null;
             permission: string;
@@ -2611,10 +2611,10 @@ export interface components {
             /** Format: uuid */
             createdBy?: string | null;
             createdByName?: string | null;
+            kind: string;
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             /** Format: uuid */
             parentId?: string | null;
             /** Format: int64 */
@@ -2682,6 +2682,7 @@ export interface components {
             expiresAt?: string | null;
             /** Format: uuid */
             id: string;
+            kind: string;
             /** Format: date-time */
             lastAccessedAt?: string | null;
             /** Format: int64 */
@@ -2690,7 +2691,6 @@ export interface components {
             maxViews?: number | null;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             passwordProtected: boolean;
             permission: string;
             /** Format: uuid */
@@ -2755,9 +2755,9 @@ export interface components {
             usedBytes: number;
         };
         SyncChangeDto: {
+            kind: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             operation: string;
             payload?: null | components["schemas"]["SyncNodeStateDto"];
             /** Format: int64 */
@@ -2790,9 +2790,9 @@ export interface components {
             updatedAt: string;
         };
         SyncSnapshotEntryDto: {
+            kind: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             payload: components["schemas"]["SyncNodeStateDto"];
         };
         SyncSnapshotQuery: {
@@ -2894,9 +2894,9 @@ export interface components {
         };
         TrashBatchItemDto: {
             error?: string | null;
+            kind: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             /** Format: int32 */
             position: number;
             /** Format: int64 */
@@ -2912,10 +2912,10 @@ export interface components {
             contentType?: string | null;
             /** Format: date-time */
             deletedAt: string;
+            kind: string;
             name: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
             /** Format: uuid */
             parentId?: string | null;
             /** Format: date-time */
@@ -2927,9 +2927,9 @@ export interface components {
             spaceName: string;
         };
         TrashEntryRef: {
+            kind: string;
             /** Format: uuid */
             nodeId: string;
-            nodeType: string;
         };
         UpdateSpaceQuotaRequest: {
             /** Format: int64 */
@@ -5221,8 +5221,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Node type: file or folder */
-                node_type: string;
                 /** @description Node ID */
                 node_id: string;
             };
@@ -5264,9 +5262,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description folder or file */
-                node_type: string;
-                /** @description Folder or file ID */
+                /** @description Node ID */
                 node_id: string;
                 /** @description user or team */
                 grantee_type: string;
@@ -5304,9 +5300,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description folder or file */
-                node_type: string;
-                /** @description Folder or file ID */
+                /** @description Node ID */
                 node_id: string;
                 /** @description user or team */
                 grantee_type: string;
@@ -5340,8 +5334,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Node type: file or folder */
-                node_type: string;
                 /** @description Node ID */
                 node_id: string;
             };
@@ -5383,8 +5375,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Node type: file or folder */
-                node_type: string;
                 /** @description Node ID */
                 node_id: string;
             };
@@ -6133,7 +6123,7 @@ export interface operations {
     getSyncChanges: {
         parameters: {
             query: {
-                /** @description Opaque cursor v1:<generation>:<seq> */
+                /** @description Opaque cursor v2:<generation>:<seq> */
                 cursor: string;
                 /** @description Page size (1-1000) */
                 limit?: number;
@@ -7052,8 +7042,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Node type: file or folder */
-                node_type: string;
                 /** @description Trashed node ID */
                 node_id: string;
             };
@@ -7084,8 +7072,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Node type: file or folder */
-                node_type: string;
                 /** @description Trashed node ID */
                 node_id: string;
             };
