@@ -289,14 +289,7 @@ pub async fn trash_folder(
     trash_node_with_kind(pool, actor_id, folder_id, Some("folder")).await
 }
 
-type RestoreNodeRow = (
-    Uuid,
-    Uuid,
-    String,
-    String,
-    Option<Uuid>,
-    Option<Uuid>,
-);
+type RestoreNodeRow = (Uuid, Uuid, String, String, Option<Uuid>, Option<Uuid>);
 
 async fn restore_node_with_kind(
     pool: &PgPool,
