@@ -156,6 +156,27 @@ async fn load_comment_for_update(
     .ok_or(CommentError::NotFound)
 }
 
+/// Batch comment counts for many nodes in one query.
+pub async fn comment_counts_for_nodes_conn(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    node_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, i64>, sqlx::Error> {
+    if node_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, (Uuid, i64)>(
+        "SELECT node_id, count(*)::bigint FROM node_comment \
+         WHERE tenant_id = $1 AND node_id = ANY($2::uuid[]) \
+         GROUP BY node_id",
+    )
+    .bind(tenant_id)
+    .bind(node_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// List comments for an accessible active node in chronological order.
 pub async fn list_comments(
     pool: &PgPool,

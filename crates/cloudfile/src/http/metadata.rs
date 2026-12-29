@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -10,14 +12,17 @@ use uuid::Uuid;
 
 use crate::{
     authz::GrantEffect,
+    comments, favorites,
     http::{
         error::{ApiError, ErrorResponse},
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
+        tags::NodeTagsDto,
     },
     metadata::{self, DirectoryEntry, File, Folder, GranteeType},
     spaces::SpaceRole,
     state::AppState,
+    tags::{self, NodeTags},
     trash,
 };
 
@@ -32,6 +37,12 @@ pub struct FolderDto {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<NodeTagsDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorite: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_count: Option<i64>,
 }
 
 impl From<Folder> for FolderDto {
@@ -45,6 +56,9 @@ impl From<Folder> for FolderDto {
             created_by: folder.created_by,
             created_at: folder.created_at,
             updated_at: folder.updated_at,
+            tags: None,
+            favorite: None,
+            comment_count: None,
         }
     }
 }
@@ -66,6 +80,12 @@ pub struct FileDto {
     // Retained version count; populated by the single-file detail endpoint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<NodeTagsDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorite: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_count: Option<i64>,
 }
 
 impl From<File> for FileDto {
@@ -83,6 +103,9 @@ impl From<File> for FileDto {
             created_at: file.created_at,
             updated_at: file.updated_at,
             version_count: None,
+            tags: None,
+            favorite: None,
+            comment_count: None,
         }
     }
 }
@@ -100,6 +123,12 @@ pub struct EntryDto {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<NodeTagsDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorite: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_count: Option<i64>,
 }
 
 impl From<DirectoryEntry> for EntryDto {
@@ -116,6 +145,9 @@ impl From<DirectoryEntry> for EntryDto {
                 created_by: folder.created_by,
                 created_at: folder.created_at,
                 updated_at: folder.updated_at,
+                tags: None,
+                favorite: None,
+                comment_count: None,
             },
             DirectoryEntry::File(file) => Self {
                 id: file.id,
@@ -128,6 +160,9 @@ impl From<DirectoryEntry> for EntryDto {
                 created_by: file.created_by,
                 created_at: file.created_at,
                 updated_at: file.updated_at,
+                tags: None,
+                favorite: None,
+                comment_count: None,
             },
         }
     }
@@ -177,6 +212,138 @@ fn grantee_from_parts(grantee_type: &str) -> Result<GranteeType, ApiError> {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct IncludeFields {
+    tags: bool,
+    favorite: bool,
+    comment_count: bool,
+}
+
+impl IncludeFields {
+    fn any(self) -> bool {
+        self.tags || self.favorite || self.comment_count
+    }
+}
+
+fn parse_include(raw: Option<&str>) -> Result<IncludeFields, ApiError> {
+    let mut fields = IncludeFields::default();
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(fields);
+    };
+    for item in raw.split(',') {
+        match item.trim() {
+            "" => {}
+            "tags" => fields.tags = true,
+            "favorite" => fields.favorite = true,
+            "commentCount" => fields.comment_count = true,
+            other => {
+                return Err(ApiError::bad_request(format!(
+                    "unsupported include field '{other}'; expected tags, favorite, commentCount"
+                )));
+            }
+        }
+    }
+    Ok(fields)
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct IncludeQuery {
+    pub include: Option<String>,
+}
+
+fn include_db_error(error: sqlx::Error) -> ApiError {
+    tracing::error!(error = %error, "node include aggregation query failed");
+    ApiError::internal("internal server error")
+}
+
+#[derive(Default)]
+struct NodeExtras {
+    favorite: HashSet<Uuid>,
+    tags: HashMap<Uuid, NodeTags>,
+    comment_counts: HashMap<Uuid, i64>,
+}
+
+async fn load_node_extras(
+    db: &sqlx::PgPool,
+    actor_id: Uuid,
+    tenant_id: Uuid,
+    node_ids: &[Uuid],
+    include: IncludeFields,
+) -> Result<NodeExtras, ApiError> {
+    if !include.any() || node_ids.is_empty() {
+        return Ok(NodeExtras::default());
+    }
+    let mut conn = db.acquire().await.map_err(include_db_error)?;
+    let favorite = if include.favorite {
+        favorites::favorite_node_ids_conn(&mut conn, actor_id, tenant_id, node_ids)
+            .await
+            .map_err(include_db_error)?
+    } else {
+        HashSet::new()
+    };
+    let tags = if include.tags {
+        tags::visible_tags_for_nodes_conn(&mut conn, actor_id, tenant_id, node_ids)
+            .await
+            .map_err(include_db_error)?
+    } else {
+        HashMap::new()
+    };
+    let comment_counts = if include.comment_count {
+        comments::comment_counts_for_nodes_conn(&mut conn, tenant_id, node_ids)
+            .await
+            .map_err(include_db_error)?
+    } else {
+        HashMap::new()
+    };
+    Ok(NodeExtras {
+        favorite,
+        tags,
+        comment_counts,
+    })
+}
+
+fn apply_file_extras(dto: &mut FileDto, extras: &NodeExtras, include: IncludeFields) {
+    if include.tags {
+        dto.tags = Some(NodeTagsDto::from(
+            extras.tags.get(&dto.id).cloned().unwrap_or_default(),
+        ));
+    }
+    if include.favorite {
+        dto.favorite = Some(extras.favorite.contains(&dto.id));
+    }
+    if include.comment_count {
+        dto.comment_count = Some(*extras.comment_counts.get(&dto.id).unwrap_or(&0));
+    }
+}
+
+fn apply_folder_extras(dto: &mut FolderDto, extras: &NodeExtras, include: IncludeFields) {
+    if include.tags {
+        dto.tags = Some(NodeTagsDto::from(
+            extras.tags.get(&dto.id).cloned().unwrap_or_default(),
+        ));
+    }
+    if include.favorite {
+        dto.favorite = Some(extras.favorite.contains(&dto.id));
+    }
+    if include.comment_count {
+        dto.comment_count = Some(*extras.comment_counts.get(&dto.id).unwrap_or(&0));
+    }
+}
+
+fn apply_entry_extras(dto: &mut EntryDto, extras: &NodeExtras, include: IncludeFields) {
+    if include.tags {
+        dto.tags = Some(NodeTagsDto::from(
+            extras.tags.get(&dto.id).cloned().unwrap_or_default(),
+        ));
+    }
+    if include.favorite {
+        dto.favorite = Some(extras.favorite.contains(&dto.id));
+    }
+    if include.comment_count {
+        dto.comment_count = Some(*extras.comment_counts.get(&dto.id).unwrap_or(&0));
+    }
+}
+
 /// List the root or a folder's entries in a space.
 #[utoipa::path(
     get,
@@ -185,7 +352,8 @@ fn grantee_from_parts(grantee_type: &str) -> Result<GranteeType, ApiError> {
     operation_id = "listSpaceEntries",
     params(
         ("space_id" = Uuid, Path, description = "Space ID"),
-        ("parent_id" = Option<Uuid>, Query, description = "Folder ID; omit for space root")
+        ("parent_id" = Option<Uuid>, Query, description = "Folder ID; omit for space root"),
+        ("include" = Option<String>, Query, description = "Comma-separated: tags, favorite, commentCount")
     ),
     responses(
         (status = 200, description = "Directory entries", body = Vec<EntryDto>),
@@ -201,14 +369,25 @@ pub async fn list_space_entries(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
+    let include = parse_include(query.include.as_deref())?;
     let entries =
         metadata::list_space_entries(db, context.user.id, space_id, query.parent_id).await?;
-    Ok(Json(entries.into_iter().map(EntryDto::from).collect()))
+    let mut dtos: Vec<EntryDto> = entries.into_iter().map(EntryDto::from).collect();
+    if include.any() {
+        let ids: Vec<Uuid> = dtos.iter().map(|dto| dto.id).collect();
+        let extras =
+            load_node_extras(db, context.user.id, context.user.tenant_id, &ids, include).await?;
+        for dto in &mut dtos {
+            apply_entry_extras(dto, &extras, include);
+        }
+    }
+    Ok(Json(dtos))
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ParentQuery {
     pub parent_id: Option<Uuid>,
+    pub include: Option<String>,
 }
 
 /// Create a folder in the space root or under an existing folder.
@@ -286,7 +465,10 @@ pub async fn create_file(
     path = "/api/v1/folders/{folder_id}",
     tag = "metadata",
     operation_id = "getFolder",
-    params(("folder_id" = Uuid, Path, description = "Folder ID")),
+    params(
+        ("folder_id" = Uuid, Path, description = "Folder ID"),
+        ("include" = Option<String>, Query, description = "Comma-separated: tags, favorite, commentCount")
+    ),
     responses(
         (status = 200, description = "Folder metadata", body = FolderDto),
         (status = 404, description = "Folder not found", body = ErrorResponse)
@@ -296,12 +478,26 @@ pub async fn get_folder(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(folder_id): Path<Uuid>,
+    Query(query): Query<IncludeQuery>,
 ) -> Result<Json<FolderDto>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
+    let include = parse_include(query.include.as_deref())?;
     let folder = metadata::get_folder(db, context.user.id, folder_id).await?;
-    Ok(Json(FolderDto::from(folder)))
+    let mut dto = FolderDto::from(folder);
+    if include.any() {
+        let extras = load_node_extras(
+            db,
+            context.user.id,
+            context.user.tenant_id,
+            &[dto.id],
+            include,
+        )
+        .await?;
+        apply_folder_extras(&mut dto, &extras, include);
+    }
+    Ok(Json(dto))
 }
 
 /// List a folder's entries, including when access comes from a node grant.
@@ -310,7 +506,10 @@ pub async fn get_folder(
     path = "/api/v1/folders/{folder_id}/entries",
     tag = "metadata",
     operation_id = "listFolderEntries",
-    params(("folder_id" = Uuid, Path, description = "Folder ID")),
+    params(
+        ("folder_id" = Uuid, Path, description = "Folder ID"),
+        ("include" = Option<String>, Query, description = "Comma-separated: tags, favorite, commentCount")
+    ),
     responses(
         (status = 200, description = "Directory entries", body = Vec<EntryDto>),
         (status = 404, description = "Folder not found", body = ErrorResponse)
@@ -320,12 +519,23 @@ pub async fn list_folder_entries(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(folder_id): Path<Uuid>,
+    Query(query): Query<IncludeQuery>,
 ) -> Result<Json<Vec<EntryDto>>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
+    let include = parse_include(query.include.as_deref())?;
     let entries = metadata::list_folder_entries(db, context.user.id, folder_id).await?;
-    Ok(Json(entries.into_iter().map(EntryDto::from).collect()))
+    let mut dtos: Vec<EntryDto> = entries.into_iter().map(EntryDto::from).collect();
+    if include.any() {
+        let ids: Vec<Uuid> = dtos.iter().map(|dto| dto.id).collect();
+        let extras =
+            load_node_extras(db, context.user.id, context.user.tenant_id, &ids, include).await?;
+        for dto in &mut dtos {
+            apply_entry_extras(dto, &extras, include);
+        }
+    }
+    Ok(Json(dtos))
 }
 
 /// Return the accessible folder path (breadcrumb). Stops at a shared-root
@@ -436,7 +646,10 @@ pub async fn delete_folder(
     path = "/api/v1/files/{file_id}",
     tag = "metadata",
     operation_id = "getFile",
-    params(("file_id" = Uuid, Path, description = "File ID")),
+    params(
+        ("file_id" = Uuid, Path, description = "File ID"),
+        ("include" = Option<String>, Query, description = "Comma-separated: tags, favorite, commentCount")
+    ),
     responses(
         (status = 200, description = "File metadata", body = FileDto),
         (status = 404, description = "File not found", body = ErrorResponse)
@@ -446,10 +659,12 @@ pub async fn get_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(file_id): Path<Uuid>,
+    Query(query): Query<IncludeQuery>,
 ) -> Result<Json<FileDto>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
+    let include = parse_include(query.include.as_deref())?;
     let file = metadata::get_file(db, context.user.id, file_id).await?;
     let version_count = crate::version::count_versions(db, file.id)
         .await
@@ -459,6 +674,17 @@ pub async fn get_file(
         })?;
     let mut dto = FileDto::from(file);
     dto.version_count = Some(version_count);
+    if include.any() {
+        let extras = load_node_extras(
+            db,
+            context.user.id,
+            context.user.tenant_id,
+            &[dto.id],
+            include,
+        )
+        .await?;
+        apply_file_extras(&mut dto, &extras, include);
+    }
     Ok(Json(dto))
 }
 
