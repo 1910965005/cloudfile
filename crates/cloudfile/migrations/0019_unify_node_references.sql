@@ -103,7 +103,7 @@ ALTER TABLE share_link DROP COLUMN node_type;
 ALTER TABLE share_link
     ADD CONSTRAINT share_link_node_same_tenant
         FOREIGN KEY (tenant_id, node_id) REFERENCES node (tenant_id, id) ON DELETE CASCADE;
-DROP INDEX share_link_node_idx;
+DROP INDEX IF EXISTS share_link_node_idx;
 CREATE INDEX share_link_node_idx ON share_link (node_id) WHERE revoked_at IS NULL;
 
 -- file_version: only file nodes may own versions.
