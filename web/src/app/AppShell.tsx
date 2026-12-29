@@ -197,6 +197,7 @@ export function AppShell() {
           <nav className="sidebar-nav">
             <Link
               className={`side-link${isFilesPage && !fromShares ? " active" : ""}`}
+              activeProps={{ className: "" }}
               to="/files"
               onClick={() => setSidebarOpen(false)}
             >
@@ -229,6 +230,7 @@ export function AppShell() {
             </Link>
             <Link
               className={`side-link${pathname.startsWith("/shares") || fromShares ? " active" : ""}`}
+              activeProps={{ className: "" }}
               to="/shares"
               onClick={() => setSidebarOpen(false)}
             >
