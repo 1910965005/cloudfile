@@ -92,8 +92,6 @@ async fn seed_is_preserved(pool: &PgPool) {
         ("space_member", 4),
         ("space_quota", 3),
         ("blob", 3),
-        ("folder", 2),
-        ("file", 2),
         ("node", 4),
         ("file_version", 2),
         ("upload_session", 1),
@@ -127,7 +125,7 @@ async fn seed_is_preserved(pool: &PgPool) {
     );
 
     let name: String = sqlx::query_scalar(
-        "SELECT name FROM file WHERE id = '019b0000-0000-7000-8000-000000000061'",
+        "SELECT name FROM node WHERE kind = 'file' AND id = '019b0000-0000-7000-8000-000000000061'",
     )
     .fetch_one(pool)
     .await
@@ -173,6 +171,83 @@ async fn seed_is_preserved(pool: &PgPool) {
         trashed_batch.map(|value| value.to_string()).as_deref(),
         Some("019b0000-0000-7000-8000-000000000094")
     );
+
+    let file_id = uuid::Uuid::parse_str("019b0000-0000-7000-8000-000000000061").expect("file id");
+    let folder_id = uuid::Uuid::parse_str("019b0000-0000-7000-8000-000000000041").expect("folder id");
+    let version_node: uuid::Uuid = sqlx::query_scalar(
+        "SELECT node_id FROM file_version WHERE id = '019b0000-0000-7000-8000-000000000071'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("version node");
+    assert_eq!(version_node, file_id);
+    let share_node: uuid::Uuid = sqlx::query_scalar(
+        "SELECT node_id FROM share_link WHERE id = '019b0000-0000-7000-8000-000000000081'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("share node");
+    assert_eq!(share_node, file_id);
+    let grant_node: uuid::Uuid = sqlx::query_scalar(
+        "SELECT node_id FROM node_grant WHERE id = '019b0000-0000-7000-8000-000000000083'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("grant node");
+    assert_eq!(grant_node, folder_id);
+    let request_node: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT node_id FROM file_request WHERE id = '019b0000-0000-7000-8000-000000000087'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("file request node");
+    assert_eq!(request_node, Some(folder_id));
+    let lock_node: Option<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT node_id FROM dav_lock WHERE id = '019b0000-0000-7000-8000-000000000097'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("dav lock node");
+    assert_eq!(lock_node, Some(file_id));
+    let copy_source: uuid::Uuid = sqlx::query_scalar(
+        "SELECT source_node_id FROM copy_job WHERE id = '019b0000-0000-7000-8000-000000000093'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("copy source node");
+    assert_eq!(copy_source, folder_id);
+    let sync_kind: String = sqlx::query_scalar(
+        "SELECT kind FROM sync_change WHERE space_id = '019b0000-0000-7000-8000-000000000031' AND seq = 1",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("sync kind");
+    assert_eq!(sync_kind, "file");
+    let trash_kind: String = sqlx::query_scalar(
+        "SELECT kind FROM trash_batch_item WHERE batch_id = '019b0000-0000-7000-8000-000000000094' AND position = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("trash kind");
+    assert_eq!(trash_kind, "file");
+
+    let legacy_tables: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM pg_class \
+         WHERE relname IN ('file', 'folder') AND relkind = 'r'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("legacy table count");
+    assert_eq!(legacy_tables, 0);
+    let legacy_triggers: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM pg_trigger \
+         WHERE tgname IN ('node_sync_folder_trigger', 'node_sync_file_trigger', \
+                          'node_sync_legacy_trigger')",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("legacy trigger count");
+    assert_eq!(legacy_triggers, 0);
 
     let pinned: Option<uuid::Uuid> = sqlx::query_scalar(
         "SELECT pinned_version_id FROM share_link \

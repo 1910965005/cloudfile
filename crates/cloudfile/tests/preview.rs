@@ -403,7 +403,7 @@ async fn preview_status_permissions_content_headers_and_delete_lifecycle(pool: P
         "preview_unavailable"
     );
     let text_previews: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM preview_asset a JOIN file f ON f.blob_id = a.source_blob_id \
+        "SELECT count(*) FROM preview_asset a JOIN node f ON f.kind = 'file' AND f.blob_id = a.source_blob_id \
          WHERE f.id = $1",
     )
     .bind(Uuid::parse_str(&text_id).expect("text uuid"))

@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档状态 | 历史规划与后续路线；当前实际状态统一见 [STATUS.md](STATUS.md) |
 | 日期 | 2026-12-28 |
-| 当前生产基线 | `v0.5.13`（F1 + F0 + M18/M19/M20 已发布）；M21-M23 冻结，不在发布声明中 |
+| 当前生产基线 | `v0.6.0`（F2 + F1 + F0 + M18/M19/M20 已发布）；M21-M23 冻结，不在发布声明中 |
 | 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
@@ -147,7 +147,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | Web | 批量选择/批量移入回收站/同空间批量移动已在 v0.4 首批实现；TanStack Virtual、RHF/Zod 表单、管理员任务重放/审计高级检索 UI、IndexedDB 续传持久化仍未实现 |
 | WebDAV/CLI | `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；CLI 直传快捷流程与容器自动化集成测试待补 |
 | 搜索/同步 | 搜索已启用 `pg_trgm` GIN 名称索引（v0.4 首批迁移 0015），全文/标签/收藏未实现；同步同节点折叠/分区按指标推进 |
-| 生态 / 运维 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4.0 实现；OpenAPI SDK 发布、Tauri 桌面端、`cargo nextest`、SBOM/cosign 未完成；`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI；F1/v0.5.13 新增统一配置 schema/严格校验/生成文档与 `.env.example`；M17 可观测性 A（OTel/Grafana/告警模板）已取消；M18、M19、M20 已完成并随 v0.5.2 发布，F0 随 v0.5.9、F1 随 v0.5.13 发布，见 [STATUS.md](STATUS.md)；Playwright E2E 暂缓 |
+| 生态 / 运维 | 基础 PWA（manifest/静态壳 Service Worker）已在 v0.4.0 实现；OpenAPI SDK 发布、Tauri 桌面端、`cargo nextest`、SBOM/cosign 未完成；`cargo deny` 与当前源码镜像扫描已在 F0/v0.5.9 进入 CI；F1/v0.5.13 新增统一配置 schema/严格校验/生成文档与 `.env.example`；M17 可观测性 A（OTel/Grafana/告警模板）已取消；M18、M19、M20 已完成并随 v0.5.2 发布，F0 随 v0.5.9、F1 随 v0.5.13、F2 随 v0.6.0 发布，见 [STATUS.md](STATUS.md)；Playwright E2E 暂缓 |
 | 生产 | 无内置 TLS 自动签发容器、Kubernetes/Helm、云厂商 IaC；由部署方外部代理提供 TLS |
 
 ### 2.9 v0.4 首批增量（已随 v0.4.0 发布）
@@ -157,12 +157,13 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 
 ### 2.10 v0.5.x 当前范围（M18/M19/M20 完成，M21-M23 冻结）
 
-- 状态唯一来源：[STATUS.md](STATUS.md)。`v0.5.13` 是当前生产基线（F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；M21-M23 冻结且不在发布声明中；`v0.6.0` 统一节点模型尚未开始。
+- 状态唯一来源：[STATUS.md](STATUS.md)。`v0.6.0` 是当前生产基线（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；M21-M23 冻结且不在发布声明中。
 - **已取消**：M17 可观测性 A 全部内容（OTel/OTLP、Grafana、Prometheus 告警模板及其他复杂观测性）；保留既有轻量 `/metrics`、请求 ID 与结构化日志。
 - **M18 完成**：Redis 共享限流只做限流，不含 SSE；M18-1 至 M18-4 已验收，记录见 [PROGRESS.md](../PROGRESS.md)。Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`。
 - **M19/M20 已完成**：M19 Nginx 分类限速/真实 IP/429 透传/Compose 与源码栈启动验证；M20 TOTP 安全中心（后端安全内核、Web `/mfa`/安全中心/管理员重置、部署接线与冒烟）均随 `v0.5.2` 发布。
 - **F0 已完成**：迁移安全网/`db check`/备份恢复演练/`cargo deny`/镜像扫描随 `v0.5.9` 发布，见 [F0 验收](f0-acceptance.md)。
 - **F1 已完成**：统一配置 schema/严格校验/capabilities 同源/配置文档与示例生成随 `v0.5.13` 发布，见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)。
+- **F2 已完成**：统一 node 模型、`0018`–`0020` 迁移、权限/回收站/引用统一、`/api/v1` 破坏性清理与 sync v2 随 `v0.6.0` 发布，见 [F2 验收](f2-acceptance.md)。
 - **冻结未开始**：M21 组织/多组织/组织管理员、M22 OIDC 角色 RBAC、M23 Passkey；需确认后再按顺序解冻，不得并行。
 - 详细设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
@@ -224,7 +225,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 | 7.6 | 活动时间线、Webhook（签名/重试/死信/事件类型）、站内/邮件/IM 通知（可插拔、按权限过滤）（**活动/Webhook 首期已实现；通知渠道/管理 UI 待后续**） | [API 契约与接口规范](api-contract.md) |
 | 5 | E2E（Playwright 等）**暂不纳入**当前路线，按用户决定后续恢复排期 | — |
 
-> 实施顺序：M6-M10 与 M11 首期已完成；M18/M19/M20 已按 [STATUS.md](STATUS.md) 完成并随 `v0.5.2` 发布；F0 随 `v0.5.9` 发布；F1 随 `v0.5.13` 发布；下一阶段 `v0.6.0` 统一节点模型尚未开始；M21-M23 仍冻结，需重新确认。M17 可观测性（OTel/Grafana/告警模板）已取消；后续再按优先级推进 CI 扩展（不含 E2E）、媒体预览、内容服务与客户端生态。每项按 [设计与工程标准](design-standards.md) 与 [API 契约与接口规范](api-contract.md) 拆分迁移/API/任务/Web/测试。
+> 实施顺序：M6-M10 与 M11 首期已完成；M18/M19/M20 已按 [STATUS.md](STATUS.md) 完成并随 `v0.5.2` 发布；F0 随 `v0.5.9` 发布；F1 随 `v0.5.13` 发布；F2 随 `v0.6.0` 发布；M21-M23 仍冻结，需重新确认。M17 可观测性（OTel/Grafana/告警模板）已取消；后续再按优先级推进 CI 扩展（不含 E2E）、媒体预览、内容服务与客户端生态。每项按 [设计与工程标准](design-standards.md) 与 [API 契约与接口规范](api-contract.md) 拆分迁移/API/任务/Web/测试。
 
 ### 4.2 阶段路线图
 

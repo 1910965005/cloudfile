@@ -2,7 +2,7 @@
 
 本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
 
-> 当前生产基线为 `v0.5.13`。F1 统一配置 schema（严格启动校验/失败退出、capabilities 同源、配置文档与 `.env.example` 生成/差异矩阵）、F0 数据安全网（迁移校验/升级测试、`cloudfile db check`、备份恢复脚本与 CI 演练、供应链/镜像扫描门禁）以及 M20 TOTP（含 `/admin/security` 重置入口）、M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线均已发布；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
+> 当前生产基线为 `v0.6.0`。F2 统一 node 模型（单一 node 表、`0018`–`0020` 迁移、权限/回收站/引用统一、API `kind`+`nodeId` 与 sync v2）、F1 统一配置 schema、F0 数据安全网以及 M20 TOTP、M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线均已发布；`v0.6.0` 升级需停机备份后执行迁移，详见 [F2 验收](../f2-acceptance.md)；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
 
 ## 1. 访问条件与入口
 

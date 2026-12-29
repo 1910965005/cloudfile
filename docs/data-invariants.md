@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效（F0-B） |
+| 状态 | 当前有效（F0-B + F2 统一 node 模型） |
 | 实现 | `crates/cloudfile/src/integrity.rs`、`cloudfile db check` |
 | 测试 | `crates/cloudfile/tests/integrity_check.rs` |
 | 原则 | 只读检查，不自动修改数据 |
@@ -36,7 +36,6 @@ docker compose ... exec -T api cloudfile db check --json
 
 | Code | 含义 | 修复建议 |
 | --- | --- | --- |
-| `node_legacy_sync_drift` | F2 过渡期 `node` 与旧 `file`/`folder` 同步行不一致或缺失 | 检查同步触发器/修复后重新同步；F2-E 0020 契约迁移移除旧表后移除本检查 |
 | `orphan_active_share_link_node` | 活跃分享链接指向不存在的文件/文件夹 | 撤销/清理链接，排查节点删除流程 |
 | `orphan_node_grant_node` | 节点授权指向不存在的节点 | 清理授权，排查节点清理事务 |
 | `orphan_node_grant_grantee` | 节点授权指向不存在或跨租户的用户/团队 | 清理授权，检查租户约束 |
@@ -73,5 +72,5 @@ docker compose ... exec -T api cloudfile db check --json
 `crates/cloudfile/tests/integrity_check.rs` 验证：
 
 - 空数据库为 clean
-- `v0.5.2` 代表性种子数据库为 clean
+- `v0.5.2` 代表性种子数据库升级到 v0.6.0 统一 node 模型后为 clean
 - 注入孤儿引用、版本/blobs 异常、配额漂移、过期上传、任务 lease、同步 seq、分享固定版本、Webhook 状态、MFA challenge 等异常可被对应 Code 检出

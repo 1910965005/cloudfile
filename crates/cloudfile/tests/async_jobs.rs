@@ -257,7 +257,7 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
     // Staging rows are hidden and only appear after the worker finalizes.
     let job_uuid: Uuid = job_id.parse().expect("uuid");
     let staging_name: Option<String> =
-        sqlx::query_scalar("SELECT name FROM folder WHERE staging_job_id = $1")
+        sqlx::query_scalar("SELECT name FROM node WHERE kind = 'folder' AND staging_job_id = $1")
             .bind(job_uuid)
             .fetch_optional(&pool)
             .await
@@ -296,8 +296,8 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
     assert_eq!((used, reserved), (22, 0));
 
     let copied_files: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT name, size_bytes FROM file \
-         WHERE parent_id = $1 OR parent_id IN (SELECT id FROM folder WHERE parent_id = $1) \
+        "SELECT name, size_bytes FROM node \
+         WHERE kind = 'file' AND (parent_id = $1 OR parent_id IN (SELECT id FROM node WHERE kind = 'folder' AND parent_id = $1)) \
          ORDER BY name",
     )
     .bind(target_node_id)
@@ -310,7 +310,7 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
     );
     let version_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM file_version v JOIN node f ON f.id = v.node_id \
-         WHERE f.parent_id = $1 OR f.parent_id IN (SELECT id FROM folder WHERE parent_id = $1)",
+         WHERE f.parent_id = $1 OR f.parent_id IN (SELECT id FROM node WHERE kind = 'folder' AND parent_id = $1)",
     )
     .bind(target_node_id)
     .fetch_one(&pool)
@@ -459,7 +459,7 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
     assert!(status_row.1.is_some());
     assert_eq!(quota(&pool, space_id).await, (33, 0));
     let cancelled_folder: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM folder WHERE name = 'Cancelled Copy'")
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'folder' AND name = 'Cancelled Copy'")
             .fetch_one(&pool)
             .await
             .expect("folders");
@@ -529,7 +529,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
     )
     .await;
     let blob_keys: Vec<String> = sqlx::query_scalar(
-        "SELECT b.object_key FROM blob b JOIN file f ON f.blob_id = b.id \
+        "SELECT b.object_key FROM blob b JOIN node f ON f.kind = 'file' AND f.blob_id = b.id \
          WHERE f.id = ANY($1)",
     )
     .bind(vec![file1, file2])
@@ -608,7 +608,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
             Err(StorageError::NotFound(_))
         ));
     }
-    let remaining_files: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = ANY($1)")
+    let remaining_files: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = ANY($1)")
         .bind(vec![file1, file2])
         .fetch_one(&pool)
         .await
@@ -672,7 +672,7 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
     assert_eq!(restored["status"], "succeeded");
     assert_eq!(restored["kind"], "restore");
     let active_inner: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM file WHERE parent_id = $1 AND deleted_at IS NULL")
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND parent_id = $1 AND deleted_at IS NULL")
             .bind(folder.id)
             .fetch_one(&pool)
             .await
@@ -734,21 +734,21 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
     trash::trash_file(&pool, alice, file4)
         .await
         .expect("trash4");
-    sqlx::query("UPDATE file SET deleted_at = now() - interval '60 days' WHERE id = $1")
+    sqlx::query("UPDATE node SET deleted_at = now() - interval '60 days' WHERE kind = 'file' AND id = $1")
         .bind(file4)
         .execute(&pool)
         .await
         .expect("age trash");
     let summary = worker.sweep().await.expect("sweep");
     assert_eq!(summary.trash_purge_scheduled, 1);
-    let file_still_there: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
+    let file_still_there: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
         .bind(file4)
         .fetch_one(&pool)
         .await
         .expect("still present before worker");
     assert_eq!(file_still_there, 1);
     drain(&worker).await;
-    let file_gone: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
+    let file_gone: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
         .bind(file4)
         .fetch_one(&pool)
         .await
@@ -808,7 +808,7 @@ async fn folder_purge_detaches_upload_sessions_and_batch_purges(pool: PgPool) {
     trash::purge_trash(&pool, alice, "folder", folder.id)
         .await
         .expect("purge folder with uploaded file");
-    let file_left: i64 = sqlx::query_scalar("SELECT count(*) FROM file WHERE id = $1")
+    let file_left: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
         .bind(file_id)
         .fetch_one(&pool)
         .await

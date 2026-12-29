@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11、独立 cloudfile-cli 与发布/Compose 组首期实现收敛） |
 | 架构版本 | v0.9.1 |
-| 日期 | 2026-12-29（v0.5.13 F1 配置 schema 状态修订） |
+| 日期 | 2026-12-29（v0.6.0 F2 统一 node 模型修订） |
 | 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
 | 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与发布状态以 [STATUS.md](STATUS.md) 为准 |
@@ -920,7 +920,7 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 
 ## 30. v0.5.x 架构：共享限流、边缘限速、部署基线、TOTP、F0 安全网与 F1 配置 schema（v0.5.13 已发布）
 
-`v0.5.13` 是当前生产支持版本（F1 统一配置 schema + F0 迁移与数据安全网 + M18 + M19 + M20），`v0.5.9`、`v0.5.2`、`v0.5.1` 与 `v0.4.0` 为历史版本。状态以 [STATUS.md](STATUS.md) 为准，F1 验收见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)，F0 验收见 [F0 验收](f0-acceptance.md)，历史 M18/M19/M20 设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+`v0.6.0` 是当前生产支持版本（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网 + M18 + M19 + M20），`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1` 与 `v0.4.0` 为历史版本。状态以 [STATUS.md](STATUS.md) 为准，F1 验收见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)，F0 验收见 [F0 验收](f0-acceptance.md)，历史 M18/M19/M20 设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 - **可观测性（M17 已取消）**：不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性平台。架构只保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 和结构化日志。
 - **Redis 共享限流**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 不可用回退本地能力并告警，不阻断主服务。v0.5.0 的 Redis 只用于共享限流，不用于 SSE、会话、权限或元数据缓存；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`。令牌桶使用 Redis 服务端时间；`/system/capabilities` 暴露限流后端配置；任务租约、幂等与业务状态仍以 PostgreSQL 为唯一事实来源。
@@ -930,6 +930,14 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 - **F0 迁移与数据安全网（v0.5.9 已发布）**：已发布迁移不可变校验、旧库升级/新旧 schema 一致/幂等/并发迁移测试、只读 `cloudfile db check`（不自动修复）、生产 PostgreSQL 备份/恢复脚本与 CI 真实恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描门禁；不新增迁移，不改变业务 API；边界见 [F0 验收](f0-acceptance.md) 与 [供应链门禁](supply-chain.md)。
 - **F1 统一配置 schema（v0.5.13 已发布）**：单一声明/解析/严格校验模块、按进程角色校验依赖、AppState/Worker/DAV/Preview 配置注入、capabilities 从同一配置派生、配置文档/`.env.example` 生成与 CI 漂移检查、生产/开发/测试差异矩阵；不新增业务 API/迁移；见 [F1 验收](f1-acceptance.md)。
 - **组织、多组织、OIDC 角色 RBAC、Passkey**：继续冻结，不纳入 v0.5.13 发布声明；需单独评审身份模型和排期。
-- **v0.6.0 统一节点模型**：尚未开始；计划将文件/文件夹及授权/分享/同步/功能引用统一到 `node.id`，需沿用 F0 迁移/升级/备份/不变量流程。
+- **v0.6.0 统一 node 模型（F2 已发布）**：见第 31 节。
 
-当前 API 实现与边界见 [API 契约](api-contract.md) 第 12 节；部署边界见 [部署指南](deployment.md) 第 8 节。
+当前 API 实现与边界见 [API 契约](api-contract.md) 第 12–13 节；部署边界见 [部署指南](deployment.md) 第 8 节。
+
+## 31. v0.6.0 F2：统一 node 模型（破坏性版本）
+
+- **单一 `node` 主表**：`node(id, tenant_id, space_id, parent_id, kind, name, size_bytes, content_type, blob_id, current_version_id, current_version_no, staging_job_id, lifecycle...)` 成为文件/文件夹唯一元数据源；`kind IN ('file','folder')` 与字段一致性 CHECK、父节点必须为 folder 的复合 FK、统一名称唯一索引及搜索/回收站/空间索引。`0018` 回填旧 `file`/`folder` 并在过渡期提供带递归保护的双向同步触发器；`0019` 统一活跃引用；`0020` 移除旧表与临时触发器/函数。
+- **引用统一**：`node_grant`/`share_link`/`dav_lock` 以 `node_id` 引用 `node`；`file_version` 与 `upload_version_target` 使用 `node_id` 并约束 file 节点；`upload_session.parent_id` 与 `file_request.node_id` 指向 folder 节点，持久删除时分别 detach/revoke+detach；`copy_job` 使用 node 命名且保留历史；`sync_change`/`trash_batch_item` 保存 `kind` 但不对节点建强外键以保留墓碑/历史。
+- **权限与回收站**：节点有效权限以节点自身与 `parent_id` 祖先链上的 `node_grant` 最大值叠加空间成员基础角色；回收站以 `trash_batch` 对 node 子树统一软删除/恢复/永久删除，永久删除统一处理配额/版本/blob/预览/授权/分享/DAV 锁/上传会话与 file_request 撤销。
+- **API/协议**：HTTP 仍为 `/api/v1`（不新增 `/api/v2` 双路由）；移除多态路径中的 `node_type`（`/nodes/{node_id}/share-links`、`/nodes/{node_id}/grants`、`/trash/{node_id}`），DTO 统一 `kind` + `nodeId`；保留 `/files/{file_id}`、`/folders/{folder_id}` 等目录/文件专属语义端点。同步游标升级 `v2:<generation>:<seq>`，旧 `v1` 返回 `410 sync_reset_required`；快照/变更条目使用 `kind` + `nodeId`。
+- **升级与边界**：`v0.6.0` 需停机/协调升级，必须先备份数据库、对象存储与 TOTP 密钥；迁移预检在同目录跨类型同名、关键孤儿/跨租户/kind 不匹配时中止且不产生半成品；回滚为恢复备份 + `v0.5.13` 镜像。组织/多组织、OIDC RBAC、Passkey 仍冻结。验收与升级步骤见 [F2 验收](f2-acceptance.md)、[API 契约](api-contract.md) 第 13 节与 [数据库迁移规范](database-migrations.md)。

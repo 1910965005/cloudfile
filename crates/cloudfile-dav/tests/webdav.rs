@@ -868,7 +868,7 @@ async fn webdav_gateway_core_operations_locks_versions_and_permissions(pool: PgP
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let trashed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM file WHERE space_id = $1 AND name = 'copy.txt' \
+        "SELECT count(*) FROM node WHERE kind = 'file' AND space_id = $1 AND name = 'copy.txt' \
          AND deleted_at IS NOT NULL AND trash_batch IS NOT NULL",
     )
     .bind(space_id)

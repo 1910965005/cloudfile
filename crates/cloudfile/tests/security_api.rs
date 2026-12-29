@@ -921,7 +921,7 @@ async fn share_archive_traversal_names_and_password_rate_limits(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     // Simulate a legacy row with a backslash name; archive entries are sanitized.
-    sqlx::query("UPDATE file SET name = $2 WHERE id = $1")
+    sqlx::query("UPDATE node SET name = $2 WHERE kind = 'file' AND id = $1")
         .bind(Uuid::parse_str(&secret_id).unwrap())
         .bind("legacy\\..\\secret.txt")
         .execute(&pool)

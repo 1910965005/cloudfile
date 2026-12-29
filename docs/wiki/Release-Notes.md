@@ -1,6 +1,16 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.5.13`（F1 统一配置 schema + F0 迁移与数据安全网，包含 M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心；未创建 `v0.5.0` tag）。`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中；`v0.6.0` 统一节点模型尚未开始。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.6.0`（F2 统一 node 模型：单一 node 主表与引用统一、权限/回收站统一、`/api/v1` 破坏性清理、sync v2 游标；包含 F1 配置 schema、F0 数据安全网、M18/M19/M20；未创建 `v0.5.0` tag）。`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+
+## 0.16 v0.6.0 发布：F2 统一 node 模型（2026-12-29）
+
+- **版本策略**：F2 仅最终发布 `v0.6.0`，F2-A–F2-E 中间批次不单独打 tag。`v0.6.0` 是破坏性 schema/API 版本：单一 `node` 主表替换 `file`/`folder` 双表，活跃引用统一为 `node.id`，旧二进制不可与新 schema 混跑；升级前停止旧栈并备份，回滚通过恢复备份 + `v0.5.13` 镜像。
+- **F2-A schema/迁移安全网**：新增 `0018_unified_node_model.sql`（`node` 表、kind/字段与父节点 folder 约束、统一名称唯一索引、搜索/回收站/空间索引、旧数据回填、跨类型同名/ID 冲突预检、临时双向同步触发器）；升级/触发器/冲突中止测试与 `db check` 过渡同步检查；PR #36/#37。
+- **F2-B/C 领域与引用统一**：`metadata`/`quota`/`version`/`upload`/`copy`/`copy_job`/`file_request`/`search`/`trash` 全部切换到 `node`；授权沿 node 祖先链统一继承；回收站统一 node 子树 trash/restore/purge 与配额/blob/版本/预览/授权/分享/DAV/上传会话清理；`0019_unify_node_references.sql` 移除活跃多态列并统一 `node_grant`/`share_link`/`file_version`/`upload_version_target`/`upload_session`/`file_request`/`dav_lock`/`copy_job` 引用；`file_request` 永久删除时保留记录/上传历史、置 `revoked_at`、解除引用、公开接口 404；PR #38。
+- **F2-D API/协议破坏性清理**：`/api/v1/nodes/{node_id}/share-links`、`/api/v1/nodes/{node_id}/grants[/{grantee_type}/{grantee_id}]`、`/api/v1/trash/{node_id}[/restore]`，移除多态 `node_type` 路径段与 `nodeType` DTO 字段（统一 `kind` + `nodeId`）；sync 协议升级 v2 游标与 `kind`，旧 v1 返回 `410 sync_reset_required`；保留 `/files/{file_id}`、`/folders/{folder_id}` 等语义化端点；Web/CLI/OpenAPI/API/sync/迁移/部署/Wiki 文档同步；PR #39。
+- **F2-E 契约清理与验收**：新增 `0020_drop_legacy_node_tables.sql` 移除旧 `file`/`folder` 表与临时触发器/函数；升级测试更新为最终 node schema 并验证旧表/触发器清除；`db check` 保留 16 项不变量；版本统一 `0.6.0`（crates/Cargo.lock/Web/OpenAPI/生成模板）；新增 [F2 验收](../f2-acceptance.md)；完整 CI 与 Release workflow 验证（运行号与产物验证在发布后回填）。
+- **验证**：F2-A PR #36/#37、F2-B/C PR #38、F2-D PR #39、F2-E 验收 PR 的全量 CI（Rust、OpenAPI/Web、边缘、供应链、当前源码/overlay/备份恢复演练）通过；`v0.6.0` tag 的 Release workflow 验证 CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release 与 HTTP/HTTPS Compose 冒烟（发布 run 待回填）。
+- **已知不包含**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey；`/api/v2` 双路由；旧 schema/旧二进制兼容；SBOM/cosign、外部 DAST、ClamAV、端到端加密。
 
 ## 0.15 v0.5.13 发布：F1 统一配置 Schema（2026-12-29）
 

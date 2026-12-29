@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 日期 | 2026-12-29 |
-| 适用范围 | 生产支持基线 `v0.5.13`（含 `v0.5.2` 的 M18/M19/M20、F0 数据安全网与 F1 配置 schema）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、配置校验、备份恢复、完整性检查与供应链门禁；M21-M23 仍冻结 |
+| 适用范围 | 生产支持基线 `v0.6.0`（F2 统一 node 模型、F1 配置 schema、F0 数据安全网，以及 M18/M19/M20）的轻量运维：指标、请求 ID、限流/并发保护、配额管理 API、配置校验、备份恢复、完整性检查与供应链门禁；M21-M23 仍冻结 |
 | 相关文档 | [当前状态](STATUS.md)、[架构设计](architecture.md)、[v0.5 规划](v0.5.0-planning.md)、[同步协议](sync-protocol.md) |
 
 > **范围**：M17 可观测性 A 已取消，不实施 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性。本页只描述保留的轻量 `/metrics`、请求 ID、结构化日志与现行运维边界。
@@ -90,7 +90,7 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 4.1 回收站、分享链接、授权管理与复制
 
-- 回收站：`DELETE /api/v1/files/{id}` / `/folders/{id}` 将文件或文件夹子树移入回收站；保留期内文件行、blob 与预览保留，空间配额继续占用。`GET /api/v1/trash` 列出回收站根条目，`POST /api/v1/trash/{file|folder}/{id}/restore` 恢复，`DELETE /api/v1/trash/{file|folder}/{id}` 永久删除并释放配额/清理无引用 blob 与预览；生命周期 Worker 按 `CLOUDFILE_TRASH_RETENTION_DAYS`（默认 30 天）自动清理过期条目。
+- 回收站：`DELETE /api/v1/files/{id}` / `/folders/{id}` 将文件或文件夹子树移入回收站；保留期内文件行、blob 与预览保留，空间配额继续占用。`GET /api/v1/trash` 列出回收站根条目，`POST /api/v1/trash/{id}/restore` 恢复，`DELETE /api/v1/trash/{id}` 永久删除并释放配额/清理无引用 blob 与预览；生命周期 Worker 按 `CLOUDFILE_TRASH_RETENTION_DAYS`（默认 30 天）自动清理过期条目。
 - 分享链接：只读公开分享，`share_link` 仅保存 token 的 SHA-256 哈希与分享密码 Argon2id 哈希；支持过期时间、访问/下载次数限制、固定文件版本（活跃分享固定的版本禁止删除/自动清理）、访问/下载计数与最近访问、manifest/aria2 清单与撤销。公开访问路由 `/api/v1/public/shares/{token}`、`/unlock`、`/entries`、`/content`、`/download`、`/manifest`，Web 页面为 `/s/{token}`。密码解锁生成 30 分钟（`CLOUDFILE_SHARE_ACCESS_MINUTES`）访问会话（`share_access_session` 仅存哈希，HttpOnly Cookie 或 `X-Share-Access`）；公开访问不读取登录 Cookie，走下载/解锁分类限流；创建/撤销/解锁/失败/下载写审计，次数耗尽/失效统一 404。
 - 复制：`POST /api/v1/files/{file_id}/copy` 在目标目录创建新文件并复制 blob、扣除/校验目标空间配额；文件名冲突或配额不足返回 409。
 - 指标抓取快照新增 `preview_*`/配额/任务 gauge；回收站与分享状态可在 `/api/v1/admin/ops/summary` 之外结合数据库/审计查询排障。
@@ -158,7 +158,8 @@ API 进程暴露 `GET /metrics`（`text/plain; version=0.0.4`，无需认证，�
 
 ## 6. 已知边界
 
-- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭；`v0.5.9` 起 F0 迁移/不变量/备份恢复/供应链门禁生效；`v0.5.13` 起 F1 统一配置 schema/严格校验/生成模板生效。Redis 只用于限流，不承载 SSE 或缓存。
+- `v0.6.0` 起使用单一 `node` 表与 `0018`–`0020` 迁移；升级前停止旧栈并备份，升级后执行 `cloudfile db check`；多态 API 路径与 `nodeType` 字段已清理为 `nodeId` + `kind`，同步游标为 v2（旧 v1 返回 410 reset）；
+- `v0.4.0` 限流为单进程内存实现；`v0.5.1` 起 M18 Redis 共享限流已发布，多实例部署需要共享 Redis 或边缘限流；`v0.5.2` 起 M19 Nginx 边缘分类限速可用但默认关闭；`v0.5.9` 起 F0 迁移/不变量/备份恢复/供应链门禁生效；`v0.5.13` 起 F1 统一配置 schema/严格校验/生成模板生效；`v0.6.0` 起 F2 统一 node 模型/破坏性 API 清理/sync v2 生效。Redis 只用于限流，不承载 SSE 或缓存。
 - 指标抓取快照查询为轻量聚合；超大规模下建议引入 Prometheus 抓取间隔调优或持久化指标。
 - `preview_pack` 目前为顺序拼接 + 范围读取，尚未实现 pack 内压缩或索引头；按指标与预览访问模式继续演进。
 - 不引入 OTel/OTLP、Grafana、Prometheus 告警模板等复杂观测性（M17 已取消）；当前以结构化日志、请求/任务 ID 与轻量 Prometheus 指标为最终运维基线。Playwright E2E 按决定暂缓。

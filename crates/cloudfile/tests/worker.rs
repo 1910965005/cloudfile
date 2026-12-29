@@ -411,7 +411,7 @@ async fn deleting_file_releases_quota_and_worker_cleans_blob(pool: PgPool) {
         .expect("blob row");
     assert_eq!(blob_status, "deleted");
     let deleted_at: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT deleted_at FROM file WHERE id = $1")
+        sqlx::query_scalar("SELECT deleted_at FROM node WHERE kind = 'file' AND id = $1")
             .bind(file.id)
             .fetch_one(&pool)
             .await

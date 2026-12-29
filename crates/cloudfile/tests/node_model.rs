@@ -38,154 +38,107 @@ async fn seed_workspace(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn node_and_legacy_tables_stay_synced_both_directions(pool: PgPool) {
+async fn final_node_schema_enforces_kind_parent_name_and_removes_legacy_tables(pool: PgPool) {
     let (tenant, user, space) = seed_workspace(&pool).await;
     let folder_id = Uuid::now_v7();
     let file_id = Uuid::now_v7();
 
     sqlx::query(
-        "INSERT INTO folder (id, tenant_id, space_id, parent_id, name, created_by) \
-         VALUES ($1, $2, $3, NULL, 'Docs', $4)",
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, NULL, 'folder', 'Docs', $4)",
     )
     .bind(folder_id)
-    .bind(tenant)
-    .bind(space)
-    .bind(user)
-    .execute(&pool)
-    .await
-    .expect("legacy folder insert");
-    let node_kind: String = sqlx::query_scalar("SELECT kind FROM node WHERE id = $1")
-        .bind(folder_id)
-        .fetch_one(&pool)
-        .await
-        .expect("folder synced to node");
-    assert_eq!(node_kind, "folder");
-
-    sqlx::query(
-        "INSERT INTO file (id, tenant_id, space_id, parent_id, name, size_bytes, created_by) \
-         VALUES ($1, $2, $3, $4, 'a.txt', 5, $5)",
-    )
-    .bind(file_id)
-    .bind(tenant)
-    .bind(space)
-    .bind(folder_id)
-    .bind(user)
-    .execute(&pool)
-    .await
-    .expect("legacy file insert");
-    let (kind, name, parent): (String, String, Option<Uuid>) =
-        sqlx::query_as("SELECT kind, name, parent_id FROM node WHERE id = $1")
-            .bind(file_id)
-            .fetch_one(&pool)
-            .await
-            .expect("file synced to node");
-    assert_eq!(kind, "file");
-    assert_eq!(name, "a.txt");
-    assert_eq!(parent, Some(folder_id));
-
-    sqlx::query("UPDATE folder SET name = 'Docs2' WHERE id = $1")
-        .bind(folder_id)
-        .execute(&pool)
-        .await
-        .expect("legacy folder update");
-    let updated_name: String = sqlx::query_scalar("SELECT name FROM node WHERE id = $1")
-        .bind(folder_id)
-        .fetch_one(&pool)
-        .await
-        .expect("folder update synced");
-    assert_eq!(updated_name, "Docs2");
-
-    sqlx::query(
-        "UPDATE file SET name = 'a2.txt', deleted_at = now(), trash_batch = $2 WHERE id = $1",
-    )
-    .bind(file_id)
-    .bind(Uuid::now_v7())
-    .execute(&pool)
-    .await
-    .expect("legacy file soft delete");
-    let (node_name, deleted): (String, bool) =
-        sqlx::query_as("SELECT name, deleted_at IS NOT NULL FROM node WHERE id = $1")
-            .bind(file_id)
-            .fetch_one(&pool)
-            .await
-            .expect("file delete synced");
-    assert_eq!(node_name, "a2.txt");
-    assert!(deleted);
-
-    let direct_folder = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO node (id, tenant_id, space_id, kind, name, created_by) \
-         VALUES ($1, $2, $3, 'folder', 'Direct', $4)",
-    )
-    .bind(direct_folder)
     .bind(tenant)
     .bind(space)
     .bind(user)
     .execute(&pool)
     .await
     .expect("node folder insert");
-    let legacy_name: String = sqlx::query_scalar("SELECT name FROM folder WHERE id = $1")
-        .bind(direct_folder)
-        .fetch_one(&pool)
-        .await
-        .expect("node folder synced to legacy");
-    assert_eq!(legacy_name, "Direct");
 
-    let direct_file = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, size_bytes, created_by) \
-         VALUES ($1, $2, $3, $4, 'file', 'direct.txt', 3, $5)",
+         VALUES ($1, $2, $3, $4, 'file', 'a.txt', 5, $5)",
     )
-    .bind(direct_file)
+    .bind(file_id)
     .bind(tenant)
     .bind(space)
-    .bind(direct_folder)
+    .bind(folder_id)
     .bind(user)
     .execute(&pool)
     .await
     .expect("node file insert");
-    let legacy_size: i64 = sqlx::query_scalar("SELECT size_bytes FROM file WHERE id = $1")
-        .bind(direct_file)
-        .fetch_one(&pool)
-        .await
-        .expect("node file synced to legacy");
-    assert_eq!(legacy_size, 3);
 
-    sqlx::query("UPDATE node SET name = 'Direct2' WHERE id = $1")
-        .bind(direct_folder)
-        .execute(&pool)
-        .await
-        .expect("node folder update");
-    let legacy_name: String = sqlx::query_scalar("SELECT name FROM folder WHERE id = $1")
-        .bind(direct_folder)
-        .fetch_one(&pool)
-        .await
-        .expect("node update synced");
-    assert_eq!(legacy_name, "Direct2");
+    // Unified name uniqueness applies across file/folder kinds (case-insensitive).
+    let duplicate_name = sqlx::query(
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, size_bytes, created_by) \
+         VALUES ($1, $2, $3, NULL, 'file', 'docs', 0, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(space)
+    .bind(user)
+    .execute(&pool)
+    .await;
+    assert!(duplicate_name.is_err(), "cross-kind duplicate name must fail");
 
-    sqlx::query("DELETE FROM file WHERE id = $1")
-        .bind(file_id)
-        .execute(&pool)
-        .await
-        .expect("legacy file delete");
-    let node_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM node WHERE id = $1)")
-        .bind(file_id)
-        .fetch_one(&pool)
-        .await
-        .expect("node deleted");
-    assert!(!node_exists);
+    // A file cannot be parented by another file; parent must be a folder.
+    let file_parent = sqlx::query(
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, size_bytes, created_by) \
+         VALUES ($1, $2, $3, $4, 'file', 'child.txt', 0, $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(space)
+    .bind(file_id)
+    .bind(user)
+    .execute(&pool)
+    .await;
+    assert!(file_parent.is_err(), "file parent must be rejected");
 
-    sqlx::query("DELETE FROM node WHERE id = $1")
-        .bind(direct_file)
-        .execute(&pool)
-        .await
-        .expect("node delete");
-    let legacy_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM file WHERE id = $1)")
-        .bind(direct_file)
-        .fetch_one(&pool)
-        .await
-        .expect("legacy file deleted");
-    assert!(!legacy_exists);
+    // Kind-specific field invariants.
+    let folder_with_size = sqlx::query(
+        "INSERT INTO node (id, tenant_id, space_id, kind, name, size_bytes, created_by) \
+         VALUES ($1, $2, $3, 'folder', 'BadFolder', 1, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(space)
+    .bind(user)
+    .execute(&pool)
+    .await;
+    assert!(folder_with_size.is_err(), "folder size_bytes must be rejected");
+
+    let file_without_size = sqlx::query(
+        "INSERT INTO node (id, tenant_id, space_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, 'file', 'BadFile', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(space)
+    .bind(user)
+    .execute(&pool)
+    .await;
+    assert!(file_without_size.is_err(), "file size_bytes must be required");
+
+    // The v0.6.0 contract migration leaves only the canonical node table and no
+    // temporary legacy synchronization triggers.
+    let legacy_tables: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM pg_class \
+         WHERE relname IN ('file', 'folder') AND relkind = 'r'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("legacy table count");
+    assert_eq!(legacy_tables, 0);
+    let legacy_triggers: i64 = sqlx::query_scalar(
+        "SELECT count(*)::bigint FROM pg_trigger \
+         WHERE tgname IN ('node_sync_folder_trigger', 'node_sync_file_trigger', \
+                          'node_sync_legacy_trigger')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("legacy trigger count");
+    assert_eq!(legacy_triggers, 0);
 }
 
 #[sqlx::test(migrations = false)]

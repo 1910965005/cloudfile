@@ -350,7 +350,7 @@ async fn file_request_public_upload_limits_revoke_and_audit(pool: PgPool) {
     assert_eq!(result["uploadedFiles"], 1);
     assert_eq!(result["uploadedBytes"], 5);
     let file_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM file WHERE parent_id = $1 AND name = 'submission.txt' \
+        "SELECT count(*) FROM node WHERE kind = 'file' AND parent_id = $1 AND name = 'submission.txt' \
          AND deleted_at IS NULL",
     )
     .bind(folder.id)

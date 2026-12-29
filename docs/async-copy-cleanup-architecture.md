@@ -53,10 +53,10 @@ CREATE TABLE copy_job (
     tenant_id UUID NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
     space_id UUID NOT NULL,                 -- 源空间
     target_space_id UUID NOT NULL,
-    source_folder_id UUID NOT NULL,
+    source_node_id UUID NOT NULL,  -- folder node
     target_parent_id UUID,
     target_name TEXT NOT NULL,
-    staging_folder_id UUID,                -- 隐藏/暂存目标根，成功后改名
+    staging_node_id UUID,                  -- 隐藏/暂存目标根（folder node），成功后改名
     target_node_id UUID,                   -- 完成后可见目标根
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending','running','succeeded','failed','cancelled','cleaning')),
@@ -75,7 +75,7 @@ CREATE TABLE copy_job (
 CREATE INDEX copy_job_user_idx ON copy_job (tenant_id, created_by, created_at DESC);
 ```
 
-- 目标可见性：先创建 `staging_folder_id`（可放在目标父目录下但使用临时唯一名/或加 `is_hidden`/用 job 关联隐藏，避免用户看到；推荐在目标父目录创建临时名 `.__copy_<job_id>` 并在 API 列表过滤/或使用 `folder` 增加 `deleted_at`? 不污染语义；简单方案：目标目录内临时名，前端列表通过 `deleted_at IS NULL` 之外还需过滤？临时名会短暂可见若有并发刷新。更干净：`folder` 增加 `visibility`/`staging_job_id` 字段，查询默认 `visibility='normal'`；完成时清空 staging 标记并重命名，失败/取消清理。需迁移评估。另一个方案：不创建可见文件，先在任务中构建 manifest/子任务，最后批量插入？会丢失大树的内存/一致性；推荐 staging 标记/临时根 + 完成后原子改名。
+- 目标可见性：先创建 `staging_node_id`（可放在目标父目录下但使用临时唯一名/或加 `is_hidden`/用 job 关联隐藏，避免用户看到；推荐在目标父目录创建临时名 `.__copy_<job_id>` 并在 API 列表过滤/或使用 `folder` 增加 `deleted_at`? 不污染语义；简单方案：目标目录内临时名，前端列表通过 `deleted_at IS NULL` 之外还需过滤？临时名会短暂可见若有并发刷新。更干净：`folder` 增加 `visibility`/`staging_job_id` 字段，查询默认 `visibility='normal'`；完成时清空 staging 标记并重命名，失败/取消清理。需迁移评估。另一个方案：不创建可见文件，先在任务中构建 manifest/子任务，最后批量插入？会丢失大树的内存/一致性；推荐 staging 标记/临时根 + 完成后原子改名。
 - 名称冲突预留：开始前检查目标名（默认 fail 立即 409；rename 在完成提交时最终确认/生成唯一名）。若源目录在复制期间被修改/删除：job 记录快照清单或按差量处理失败/跳过并报告；简单首期：启动时分别统计源树总文件/字节并锁定/记录清单（`copy_job_item` 可选明细表用于进度/重试/回滚）或按遍历分页执行并在遇到源变化时失败清理（推荐至少记录 `copy_job_item` 明细/或子任务 payload 用于幂等/回滚；大目录可分批生成 item 表/keyset 遍历）。
 - 任务队列：`copy.tree` 任务（队列 `copy`，独立 Worker 池）执行 job：状态 running → 分批（如每批 100 文件夹/文件或按字节/时间预算）创建文件夹/复制文件/写同步/更新进度 → 完成原子改名/置可见 → 审计 `folder.copied`。每批短事务、幂等（manifest/item 唯一键/已存在跳过或校验）。
 - 取消/失败清理：取消标志检查于批次边界；失败/取消时创建/执行清理（删除本 job 创建的节点/新 blob、释放 quota_reserved/已结算配额、清理预览/同步删除/审计 `folder.copy_failed`）；清理本身可拆任务/幂等；确保不删除用户已有节点。
@@ -101,7 +101,7 @@ CREATE INDEX copy_job_user_idx ON copy_job (tenant_id, created_by, created_at DE
 
 ```text
 DELETE /api/v1/trash                          # 清空当前用户有权永久删除的回收站根
-POST   /api/v1/trash/purge                    # Body: { entries: [{nodeType,nodeId}, ...] }（上限如 200/批）
+POST   /api/v1/trash/purge                    # Body: { entries: [{kind,nodeId}, ...] }（上限如 200/批）
 POST   /api/v1/trash/restore                  # Body: { entries: [...] }（上限如 200/批）
 GET    /api/v1/trash/batches/{batch_id}       # 批量操作状态/逐项结果（或统一 job API）
 POST   /api/v1/trash/batches/{batch_id}/cancel? （清理类可尽力取消）
