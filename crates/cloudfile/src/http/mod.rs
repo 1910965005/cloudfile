@@ -202,10 +202,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/trash/{node_id}/restore",
             post(trash::restore_trash_entry),
         )
-        .route(
-            "/api/v1/trash/{node_id}",
-            delete(trash::purge_trash_entry),
-        )
+        .route("/api/v1/trash/{node_id}", delete(trash::purge_trash_entry))
         .route("/api/v1/spaces", get(spaces::list_spaces))
         .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
         .route(

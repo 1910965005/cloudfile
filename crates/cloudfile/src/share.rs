@@ -307,9 +307,7 @@ pub async fn create_share_link(
     let max_downloads = validate_limit("maxDownloads", options.max_downloads)?;
     let max_views = validate_limit("maxViews", options.max_views)?;
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id, kind)) =
-        node_space_active(&mut tx, None, node_id).await?
-    else {
+    let Some((tenant_id, space_id, kind)) = node_space_active(&mut tx, None, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)

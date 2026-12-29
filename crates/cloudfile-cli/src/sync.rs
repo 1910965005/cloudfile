@@ -278,16 +278,9 @@ fn is_reset_error(error: &CliError) -> bool {
         || message.contains("cursor reset")
 }
 
-fn parse_sync_node(
-    kind: &str,
-    node_id: &str,
-    payload: &Value,
-) -> CliResult<(String, SyncedNode)> {
+fn parse_sync_node(kind: &str, node_id: &str, payload: &Value) -> CliResult<(String, SyncedNode)> {
     Uuid::parse_str(node_id).map_err(|_| CliError::general("sync entry has invalid nodeId"))?;
-    Ok((
-        node_id.to_owned(),
-        SyncedNode::from_payload(kind, payload)?,
-    ))
+    Ok((node_id.to_owned(), SyncedNode::from_payload(kind, payload)?))
 }
 
 async fn fetch_snapshot(

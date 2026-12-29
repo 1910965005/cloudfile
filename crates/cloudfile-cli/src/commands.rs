@@ -2529,7 +2529,8 @@ async fn cmd_restore_single(
     dry_run: bool,
 ) -> CliResult<()> {
     if dry_run {
-        let value = json!({"dryRun": true, "action": "restore", "kind": node_type.as_str(), "nodeId": id});
+        let value =
+            json!({"dryRun": true, "action": "restore", "kind": node_type.as_str(), "nodeId": id});
         output.emit_value(
             &value,
             Some(format!(
@@ -2540,9 +2541,7 @@ async fn cmd_restore_single(
         return Ok(());
     }
     let value = client
-        .post_empty(&format!(
-            "/api/v1/trash/{id}/restore"
-        ))
+        .post_empty(&format!("/api/v1/trash/{id}/restore"))
         .await?;
     if output.json {
         output.print_json(&value);
@@ -2610,10 +2609,7 @@ async fn cmd_share(
                 "pinnedVersionId": pinned_version_id,
             });
             let created = client
-                .post_json(
-                    &format!("/api/v1/nodes/{}/share-links", node.id),
-                    &body,
-                )
+                .post_json(&format!("/api/v1/nodes/{}/share-links", node.id), &body)
                 .await?;
             let token = expect_string(&created, "token")?.to_owned();
             if output.json {
