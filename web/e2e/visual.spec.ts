@@ -250,6 +250,7 @@ test.beforeEach(async ({ page }) => {
 test("files page light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
   await expect(page.getByText("report.txt")).toBeVisible();
+  await expect(page.locator(".upload-drawer")).toBeHidden();
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("files-light.png", { fullPage: true });
 });
