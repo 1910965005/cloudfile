@@ -458,11 +458,12 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
     assert_eq!(status_row.0, "cancelled");
     assert!(status_row.1.is_some());
     assert_eq!(quota(&pool, space_id).await, (33, 0));
-    let cancelled_folder: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'folder' AND name = 'Cancelled Copy'")
-            .fetch_one(&pool)
-            .await
-            .expect("folders");
+    let cancelled_folder: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM node WHERE kind = 'folder' AND name = 'Cancelled Copy'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("folders");
     assert_eq!(cancelled_folder, 0);
 
     // Cancelling a finished job is rejected.
@@ -608,11 +609,12 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
             Err(StorageError::NotFound(_))
         ));
     }
-    let remaining_files: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = ANY($1)")
-        .bind(vec![file1, file2])
-        .fetch_one(&pool)
-        .await
-        .expect("remaining");
+    let remaining_files: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = ANY($1)")
+            .bind(vec![file1, file2])
+            .fetch_one(&pool)
+            .await
+            .expect("remaining");
     assert_eq!(remaining_files, 0);
 
     // Bob cannot create a batch for Alice's trash or inspect her batch.
@@ -671,12 +673,13 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
     let restored = json_body(response).await;
     assert_eq!(restored["status"], "succeeded");
     assert_eq!(restored["kind"], "restore");
-    let active_inner: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND parent_id = $1 AND deleted_at IS NULL")
-            .bind(folder.id)
-            .fetch_one(&pool)
-            .await
-            .expect("inner restored");
+    let active_inner: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM node WHERE kind = 'file' AND parent_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(folder.id)
+    .fetch_one(&pool)
+    .await
+    .expect("inner restored");
     assert_eq!(active_inner, 1);
 
     // Clear all visible trash roots.
@@ -734,25 +737,29 @@ async fn trash_batch_purge_restore_clear_and_expired_scheduling(pool: PgPool) {
     trash::trash_file(&pool, alice, file4)
         .await
         .expect("trash4");
-    sqlx::query("UPDATE node SET deleted_at = now() - interval '60 days' WHERE kind = 'file' AND id = $1")
-        .bind(file4)
-        .execute(&pool)
-        .await
-        .expect("age trash");
+    sqlx::query(
+        "UPDATE node SET deleted_at = now() - interval '60 days' WHERE kind = 'file' AND id = $1",
+    )
+    .bind(file4)
+    .execute(&pool)
+    .await
+    .expect("age trash");
     let summary = worker.sweep().await.expect("sweep");
     assert_eq!(summary.trash_purge_scheduled, 1);
-    let file_still_there: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
-        .bind(file4)
-        .fetch_one(&pool)
-        .await
-        .expect("still present before worker");
+    let file_still_there: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
+            .bind(file4)
+            .fetch_one(&pool)
+            .await
+            .expect("still present before worker");
     assert_eq!(file_still_there, 1);
     drain(&worker).await;
-    let file_gone: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
-        .bind(file4)
-        .fetch_one(&pool)
-        .await
-        .expect("gone after worker");
+    let file_gone: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
+            .bind(file4)
+            .fetch_one(&pool)
+            .await
+            .expect("gone after worker");
     assert_eq!(file_gone, 0);
     let _ = trash_batch::create_batch(&pool, alice, "purge", Vec::new(), 30)
         .await
@@ -808,11 +815,12 @@ async fn folder_purge_detaches_upload_sessions_and_batch_purges(pool: PgPool) {
     trash::purge_trash(&pool, alice, "folder", folder.id)
         .await
         .expect("purge folder with uploaded file");
-    let file_left: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
-        .bind(file_id)
-        .fetch_one(&pool)
-        .await
-        .expect("file gone");
+    let file_left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND id = $1")
+            .bind(file_id)
+            .fetch_one(&pool)
+            .await
+            .expect("file gone");
     assert_eq!(file_left, 0);
     let dangling: i64 =
         sqlx::query_scalar("SELECT count(*) FROM upload_session WHERE parent_id = $1")

@@ -79,7 +79,10 @@ async fn final_node_schema_enforces_kind_parent_name_and_removes_legacy_tables(p
     .bind(user)
     .execute(&pool)
     .await;
-    assert!(duplicate_name.is_err(), "cross-kind duplicate name must fail");
+    assert!(
+        duplicate_name.is_err(),
+        "cross-kind duplicate name must fail"
+    );
 
     // A file cannot be parented by another file; parent must be a folder.
     let file_parent = sqlx::query(
@@ -106,7 +109,10 @@ async fn final_node_schema_enforces_kind_parent_name_and_removes_legacy_tables(p
     .bind(user)
     .execute(&pool)
     .await;
-    assert!(folder_with_size.is_err(), "folder size_bytes must be rejected");
+    assert!(
+        folder_with_size.is_err(),
+        "folder size_bytes must be rejected"
+    );
 
     let file_without_size = sqlx::query(
         "INSERT INTO node (id, tenant_id, space_id, kind, name, created_by) \
@@ -118,7 +124,10 @@ async fn final_node_schema_enforces_kind_parent_name_and_removes_legacy_tables(p
     .bind(user)
     .execute(&pool)
     .await;
-    assert!(file_without_size.is_err(), "file size_bytes must be required");
+    assert!(
+        file_without_size.is_err(),
+        "file size_bytes must be required"
+    );
 
     // The v0.6.0 contract migration leaves only the canonical node table and no
     // temporary legacy synchronization triggers.

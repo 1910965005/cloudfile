@@ -173,7 +173,8 @@ async fn seed_is_preserved(pool: &PgPool) {
     );
 
     let file_id = uuid::Uuid::parse_str("019b0000-0000-7000-8000-000000000061").expect("file id");
-    let folder_id = uuid::Uuid::parse_str("019b0000-0000-7000-8000-000000000041").expect("folder id");
+    let folder_id =
+        uuid::Uuid::parse_str("019b0000-0000-7000-8000-000000000041").expect("folder id");
     let version_node: uuid::Uuid = sqlx::query_scalar(
         "SELECT node_id FROM file_version WHERE id = '019b0000-0000-7000-8000-000000000071'",
     )

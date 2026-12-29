@@ -165,11 +165,12 @@ async fn file_copy_duplicates_blob_quota_checks_permissions_and_conflicts(pool: 
     let copied_id: Uuid = copied["id"].as_str().expect("id").parse().expect("uuid");
     assert_eq!(copied["name"], "copy.txt");
     assert_eq!(copied["parentId"], folder.id.to_string());
-    let copied_blob: Uuid = sqlx::query_scalar("SELECT blob_id FROM node WHERE kind = 'file' AND id = $1")
-        .bind(copied_id)
-        .fetch_one(&pool)
-        .await
-        .expect("blob id");
+    let copied_blob: Uuid =
+        sqlx::query_scalar("SELECT blob_id FROM node WHERE kind = 'file' AND id = $1")
+            .bind(copied_id)
+            .fetch_one(&pool)
+            .await
+            .expect("blob id");
     assert_ne!(copied_blob, blob_id);
     let copied_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
         .bind(copied_blob)
@@ -237,11 +238,12 @@ async fn file_copy_duplicates_blob_quota_checks_permissions_and_conflicts(pool: 
     .await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(json_body(response).await["error"]["code"], "quota_exceeded");
-    let file_count: i64 = sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND space_id = $1")
-        .bind(space_id)
-        .fetch_one(&pool)
-        .await
-        .expect("count");
+    let file_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM node WHERE kind = 'file' AND space_id = $1")
+            .bind(space_id)
+            .fetch_one(&pool)
+            .await
+            .expect("count");
     assert_eq!(file_count, 2);
     let blob_count: i64 = sqlx::query_scalar("SELECT count(*) FROM blob WHERE tenant_id = $1")
         .bind(admin.tenant_id)
