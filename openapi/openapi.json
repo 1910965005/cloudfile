@@ -7742,7 +7742,6 @@
         "required": [
           "id",
           "spaceId",
-          "folderId",
           "tokenPrefix",
           "title",
           "description",
@@ -7786,7 +7785,10 @@
             "format": "date-time"
           },
           "folderId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "id": {

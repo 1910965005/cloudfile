@@ -112,11 +112,11 @@ pub struct CopyJob {
     pub tenant_id: Uuid,
     pub space_id: Uuid,
     pub target_space_id: Uuid,
-    pub source_folder_id: Uuid,
+    pub source_node_id: Uuid,
     pub target_parent_id: Option<Uuid>,
     pub target_name: String,
     pub conflict_policy: String,
-    pub staging_folder_id: Option<Uuid>,
+    pub staging_node_id: Option<Uuid>,
     pub target_node_id: Option<Uuid>,
     pub status: String,
     pub total_files: i64,
@@ -132,8 +132,8 @@ pub struct CopyJob {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
-const JOB_COLUMNS: &str = "id, tenant_id, space_id, target_space_id, source_folder_id, \
-    target_parent_id, target_name, conflict_policy, staging_folder_id, target_node_id, status, \
+const JOB_COLUMNS: &str = "id, tenant_id, space_id, target_space_id, source_node_id, \
+    target_parent_id, target_name, conflict_policy, staging_node_id, target_node_id, status, \
     total_files, total_bytes, copied_files, copied_bytes, quota_reserved_bytes, error, \
     created_by, created_at, updated_at, started_at, finished_at";
 
@@ -151,10 +151,10 @@ async fn name_exists(
     space_id: Uuid,
     parent_id: Option<Uuid>,
     name: &str,
-    exclude_folder: Option<Uuid>,
+    exclude_id: Option<Uuid>,
 ) -> Result<bool, sqlx::Error> {
-    let folder_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM folder \
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM node \
          WHERE tenant_id = $1 AND space_id = $2 AND parent_id IS NOT DISTINCT FROM $3::uuid \
            AND lower(name) = lower($4) AND deleted_at IS NULL \
            AND ($5::uuid IS NULL OR id <> $5))",
@@ -163,21 +163,7 @@ async fn name_exists(
     .bind(space_id)
     .bind(parent_id)
     .bind(name)
-    .bind(exclude_folder)
-    .fetch_one(&mut *conn)
-    .await?;
-    if folder_exists {
-        return Ok(true);
-    }
-    sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM file \
-         WHERE tenant_id = $1 AND space_id = $2 AND parent_id IS NOT DISTINCT FROM $3::uuid \
-           AND lower(name) = lower($4) AND deleted_at IS NULL)",
-    )
-    .bind(tenant_id)
-    .bind(space_id)
-    .bind(parent_id)
-    .bind(name)
+    .bind(exclude_id)
     .fetch_one(&mut *conn)
     .await
 }
@@ -206,24 +192,24 @@ async fn unique_rename_name(
 async fn source_stats(
     pool: &PgPool,
     tenant_id: Uuid,
-    source_folder_id: Uuid,
+    source_node_id: Uuid,
 ) -> Result<(i64, i64), CopyJobError> {
     let (files, bytes): (i64, i64) = sqlx::query_as(
         "WITH RECURSIVE sub AS ( \
-             SELECT id FROM folder \
-             WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL \
+             SELECT id FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
              UNION ALL \
-             SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
-             WHERE f.tenant_id = $2 AND f.deleted_at IS NULL \
+             SELECT f.id FROM node f JOIN sub ON f.parent_id = sub.id \
+             WHERE f.tenant_id = $2 AND f.kind = 'folder' AND f.deleted_at IS NULL \
          ) \
-         SELECT (SELECT count(*) FROM file f \
-                 WHERE f.tenant_id = $2 AND f.deleted_at IS NULL \
+         SELECT (SELECT count(*) FROM node f \
+                 WHERE f.tenant_id = $2 AND f.kind = 'file' AND f.deleted_at IS NULL \
                    AND f.parent_id IN (SELECT id FROM sub))::bigint, \
-                COALESCE((SELECT SUM(f.size_bytes) FROM file f \
-                 WHERE f.tenant_id = $2 AND f.deleted_at IS NULL \
+                COALESCE((SELECT SUM(COALESCE(f.size_bytes, 0)) FROM node f \
+                 WHERE f.tenant_id = $2 AND f.kind = 'file' AND f.deleted_at IS NULL \
                    AND f.parent_id IN (SELECT id FROM sub)), 0)::bigint",
     )
-    .bind(source_folder_id)
+    .bind(source_node_id)
     .bind(tenant_id)
     .fetch_one(pool)
     .await?;
@@ -233,7 +219,7 @@ async fn source_stats(
 pub async fn create_copy_job(
     pool: &PgPool,
     actor_id: Uuid,
-    source_folder_id: Uuid,
+    source_node_id: Uuid,
     input: CreateCopyJobInput,
     max_files: i64,
     default_space_quota_bytes: i64,
@@ -249,7 +235,7 @@ pub async fn create_copy_job(
             "conflictPolicy must be fail or rename".to_owned(),
         ));
     }
-    let source = metadata::get_folder(pool, actor_id, source_folder_id).await?;
+    let source = metadata::get_folder(pool, actor_id, source_node_id).await?;
     let source_role = metadata::effective_role(pool, actor_id, NodeRef::Folder(source.id)).await?;
     if source_role < SpaceRole::Viewer {
         return Err(CopyJobError::Forbidden);
@@ -264,8 +250,8 @@ pub async fn create_copy_job(
         let parent_role =
             metadata::effective_role(pool, actor_id, NodeRef::Folder(parent_id)).await?;
         let valid: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM folder \
-             WHERE id = $1 AND tenant_id = $2 AND space_id = $3 \
+            "SELECT EXISTS(SELECT 1 FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
                AND deleted_at IS NULL AND staging_job_id IS NULL)",
         )
         .bind(parent_id)
@@ -372,7 +358,7 @@ pub async fn create_copy_job(
     .await?;
     let job = sqlx::query_as::<_, CopyJob>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO copy_job \
-         (id, tenant_id, space_id, target_space_id, source_folder_id, target_parent_id, \
+         (id, tenant_id, space_id, target_space_id, source_node_id, target_parent_id, \
           target_name, conflict_policy, status, total_files, total_bytes, \
           quota_reserved_bytes, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10, $10, $11) \
@@ -512,8 +498,8 @@ async fn insert_folder(
 ) -> Result<Uuid, CopyJobError> {
     let id = Uuid::now_v7();
     sqlx::query(
-        "INSERT INTO folder (id, tenant_id, space_id, parent_id, name, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, $4, 'folder', $5, $6)",
     )
     .bind(id)
     .bind(tenant_id)
@@ -631,11 +617,11 @@ async fn copy_one_file(
             None => (None, None),
         };
         let file = sqlx::query_as::<_, metadata::File>(
-            "INSERT INTO file \
-             (id, tenant_id, space_id, parent_id, name, size_bytes, content_type, blob_id, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-             RETURNING id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                       blob_id, created_by, created_at, updated_at",
+            "INSERT INTO node \
+             (id, tenant_id, space_id, parent_id, kind, name, size_bytes, content_type, blob_id, created_by) \
+             VALUES ($1, $2, $3, $4, 'file', $5, $6, $7, $8, $9) \
+             RETURNING id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                       content_type, blob_id, created_by, created_at, updated_at",
         )
         .bind(file_id)
         .bind(job.tenant_id)
@@ -650,7 +636,7 @@ async fn copy_one_file(
         .await?;
         sqlx::query(
             "INSERT INTO file_version \
-             (id, tenant_id, file_id, version_no, blob_id, size_bytes, content_type, \
+             (id, tenant_id, node_id, version_no, blob_id, size_bytes, content_type, \
               checksum_algorithm, checksum_value, created_by, created_at, source) \
              VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, 'import')",
         )
@@ -667,7 +653,8 @@ async fn copy_one_file(
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "UPDATE file SET current_version_id = $2, current_version_no = 1 WHERE id = $1",
+            "UPDATE node SET current_version_id = $2, current_version_no = 1 \
+             WHERE id = $1 AND kind = 'file'",
         )
         .bind(file_id)
         .bind(version_id)
@@ -736,30 +723,30 @@ async fn job_status(pool: &PgPool, job_id: Uuid) -> Result<String, CopyJobError>
 
 async fn copy_tree_recursive(
     state: &CopyTreeState<'_>,
-    source_folder_id: Uuid,
+    source_node_id: Uuid,
     dest_folder_id: Uuid,
 ) -> Result<(), CopyJobError> {
     if job_status(state.pool, state.job.id).await? != "running" {
         return Err(CopyJobError::Cancelled);
     }
     let folders: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM folder \
-         WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 \
+        "SELECT id, name FROM node \
+         WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 AND kind = 'folder' \
            AND deleted_at IS NULL ORDER BY lower(name), id",
     )
     .bind(state.job.tenant_id)
     .bind(state.job.space_id)
-    .bind(source_folder_id)
+    .bind(source_node_id)
     .fetch_all(state.pool)
     .await?;
     let files = sqlx::query_as::<_, SourceFileRow>(
-        "SELECT name, size_bytes, content_type, blob_id FROM file \
-         WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 \
+        "SELECT name, COALESCE(size_bytes, 0) AS size_bytes, content_type, blob_id FROM node \
+         WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 AND kind = 'file' \
            AND deleted_at IS NULL ORDER BY lower(name), id",
     )
     .bind(state.job.tenant_id)
     .bind(state.job.space_id)
-    .bind(source_folder_id)
+    .bind(source_node_id)
     .fetch_all(state.pool)
     .await?;
     for file in files {
@@ -815,13 +802,13 @@ async fn cleanup_job(
     let reserved_bytes = job.quota_reserved_bytes;
     let mut keys: Vec<String> = Vec::new();
     let mut tx = pool.begin().await?;
-    if let Some(staging_id) = job.staging_folder_id {
+    if let Some(staging_id) = job.staging_node_id {
         let folder_ids: Vec<Uuid> = sqlx::query_scalar(
             "WITH RECURSIVE sub AS ( \
-                 SELECT id FROM folder WHERE id = $1 AND tenant_id = $2 \
+                 SELECT id FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' \
                  UNION ALL \
-                 SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
-                 WHERE f.tenant_id = $2 \
+                 SELECT f.id FROM node f JOIN sub ON f.parent_id = sub.id \
+                 WHERE f.tenant_id = $2 AND f.kind = 'folder' \
              ) SELECT id FROM sub",
         )
         .bind(staging_id)
@@ -830,19 +817,19 @@ async fn cleanup_job(
         .await?;
         if !folder_ids.is_empty() {
             let files: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-                "SELECT id, blob_id FROM file \
-                 WHERE tenant_id = $1 AND parent_id = ANY($2) FOR UPDATE",
+                "SELECT id, blob_id FROM node \
+                 WHERE tenant_id = $1 AND kind = 'file' AND parent_id = ANY($2) FOR UPDATE",
             )
             .bind(job.tenant_id)
             .bind(&folder_ids)
             .fetch_all(&mut *tx)
             .await?;
             for (file_id, blob_id) in &files {
-                sqlx::query("DELETE FROM node_grant WHERE node_type = 'file' AND node_id = $1")
+                sqlx::query("DELETE FROM node_grant WHERE node_id = $1")
                     .bind(file_id)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query("DELETE FROM file WHERE id = $1")
+                sqlx::query("DELETE FROM node WHERE id = $1 AND kind = 'file'")
                     .bind(file_id)
                     .execute(&mut *tx)
                     .await?;
@@ -870,15 +857,15 @@ async fn cleanup_job(
                     }
                 }
             }
-            sqlx::query("DELETE FROM node_grant WHERE node_type = 'folder' AND node_id = ANY($1)")
+            sqlx::query("DELETE FROM node_grant WHERE node_id = ANY($1)")
                 .bind(&folder_ids)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("UPDATE folder SET parent_id = NULL WHERE id = ANY($1)")
+            sqlx::query("UPDATE node SET parent_id = NULL WHERE id = ANY($1) AND kind = 'folder'")
                 .bind(&folder_ids)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("DELETE FROM folder WHERE id = ANY($1)")
+            sqlx::query("DELETE FROM node WHERE id = ANY($1) AND kind = 'folder'")
                 .bind(&folder_ids)
                 .execute(&mut *tx)
                 .await?;
@@ -927,7 +914,7 @@ async fn cleanup_job(
     sqlx::query(
         "UPDATE copy_job \
          SET quota_reserved_bytes = 0, copied_files = 0, copied_bytes = 0, \
-             staging_folder_id = NULL, updated_at = now() \
+             staging_node_id = NULL, updated_at = now() \
          WHERE id = $1",
     )
     .bind(job.id)
@@ -985,8 +972,8 @@ async fn finalize_success(
         }
     }
     let updated = sqlx::query(
-        "UPDATE folder SET name = $2, staging_job_id = NULL, updated_at = now() \
-         WHERE id = $1 AND tenant_id = $3 AND staging_job_id = $4",
+        "UPDATE node SET name = $2, staging_job_id = NULL, updated_at = now() \
+         WHERE id = $1 AND tenant_id = $3 AND kind = 'folder' AND staging_job_id = $4",
     )
     .bind(staging_id)
     .bind(&target_name)
@@ -1001,13 +988,13 @@ async fn finalize_success(
     }
     let folders = sqlx::query_as::<_, metadata::Folder>(
         "WITH RECURSIVE sub AS ( \
-             SELECT id FROM folder WHERE id = $1 AND tenant_id = $2 \
+             SELECT id FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' \
              UNION ALL \
-             SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
-             WHERE f.tenant_id = $2 \
+             SELECT f.id FROM node f JOIN sub ON f.parent_id = sub.id \
+             WHERE f.tenant_id = $2 AND f.kind = 'folder' \
          ) \
          SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-         FROM folder WHERE id IN (SELECT id FROM sub)",
+         FROM node WHERE kind = 'folder' AND id IN (SELECT id FROM sub)",
     )
     .bind(staging_id)
     .bind(job.tenant_id)
@@ -1015,14 +1002,15 @@ async fn finalize_success(
     .await?;
     let files = sqlx::query_as::<_, metadata::File>(
         "WITH RECURSIVE sub AS ( \
-             SELECT id FROM folder WHERE id = $1 AND tenant_id = $2 \
+             SELECT id FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' \
              UNION ALL \
-             SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
-             WHERE f.tenant_id = $2 \
+             SELECT f.id FROM node f JOIN sub ON f.parent_id = sub.id \
+             WHERE f.tenant_id = $2 AND f.kind = 'folder' \
          ) \
-         SELECT f.id, f.tenant_id, f.space_id, f.parent_id, f.name, f.size_bytes, \
+         SELECT f.id, f.tenant_id, f.space_id, f.parent_id, f.name, COALESCE(f.size_bytes, 0) AS size_bytes, \
                 f.content_type, f.blob_id, f.created_by, f.created_at, f.updated_at \
-         FROM file f WHERE f.tenant_id = $2 AND f.parent_id IN (SELECT id FROM sub)",
+         FROM node f WHERE f.tenant_id = $2 AND f.kind = 'file' \
+           AND f.parent_id IN (SELECT id FROM sub)",
     )
     .bind(staging_id)
     .bind(job.tenant_id)
@@ -1050,7 +1038,7 @@ async fn finalize_success(
         .target("folder", staging_id)
         .metadata(json!({
             "jobId": job.id,
-            "sourceFolderId": job.source_folder_id,
+            "sourceFolderId": job.source_node_id,
             "targetSpaceId": job.target_space_id,
             "targetParentId": job.target_parent_id,
             "targetName": target_name,
@@ -1120,7 +1108,7 @@ pub async fn execute_copy_job(
     .fetch_one(pool)
     .await?;
 
-    let staging_id = match job.staging_folder_id {
+    let staging_id = match job.staging_node_id {
         Some(id) => id,
         None => {
             let id = Uuid::now_v7();
@@ -1128,9 +1116,9 @@ pub async fn execute_copy_job(
             let staging_id = {
                 let mut tx = pool.begin().await?;
                 sqlx::query(
-                    "INSERT INTO folder \
-                     (id, tenant_id, space_id, parent_id, name, created_by, staging_job_id) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    "INSERT INTO node \
+                     (id, tenant_id, space_id, parent_id, kind, name, created_by, staging_job_id) \
+                     VALUES ($1, $2, $3, $4, 'folder', $5, $6, $7)",
                 )
                 .bind(id)
                 .bind(job.tenant_id)
@@ -1142,7 +1130,7 @@ pub async fn execute_copy_job(
                 .execute(&mut *tx)
                 .await?;
                 sqlx::query(
-                    "UPDATE copy_job SET staging_folder_id = $2, updated_at = now() WHERE id = $1",
+                    "UPDATE copy_job SET staging_node_id = $2, updated_at = now() WHERE id = $1",
                 )
                 .bind(job.id)
                 .bind(id)
@@ -1151,7 +1139,7 @@ pub async fn execute_copy_job(
                 tx.commit().await?;
                 id
             };
-            job.staging_folder_id = Some(staging_id);
+            job.staging_node_id = Some(staging_id);
             staging_id
         }
     };
@@ -1159,11 +1147,11 @@ pub async fn execute_copy_job(
     let work_result: Result<CopyJob, CopyJobError> = async {
         // Validate source and target parent are still active.
         let source_ok: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM folder \
-             WHERE id = $1 AND tenant_id = $2 AND space_id = $3 \
+            "SELECT EXISTS(SELECT 1 FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
                AND deleted_at IS NULL AND staging_job_id IS NULL)",
         )
-        .bind(job.source_folder_id)
+        .bind(job.source_node_id)
         .bind(job.tenant_id)
         .bind(job.space_id)
         .fetch_one(pool)
@@ -1173,8 +1161,8 @@ pub async fn execute_copy_job(
         }
         if let Some(parent_id) = job.target_parent_id {
             let parent_ok: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM folder \
-                 WHERE id = $1 AND tenant_id = $2 AND space_id = $3 \
+                "SELECT EXISTS(SELECT 1 FROM node \
+                 WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
                    AND deleted_at IS NULL AND staging_job_id IS NULL)",
             )
             .bind(parent_id)
@@ -1191,7 +1179,7 @@ pub async fn execute_copy_job(
             storage,
             job: &job,
         };
-        copy_tree_recursive(&state, job.source_folder_id, staging_id).await?;
+        copy_tree_recursive(&state, job.source_node_id, staging_id).await?;
         finalize_success(pool, &job, staging_id).await
     }
     .await;

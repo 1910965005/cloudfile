@@ -309,7 +309,7 @@ async fn folder_copy_job_copies_tree_progress_conflict_cancel_and_quota(pool: Pg
         vec![("a.txt".to_owned(), 5), ("b.txt".to_owned(), 6)]
     );
     let version_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM file_version v JOIN file f ON f.id = v.file_id \
+        "SELECT count(*) FROM file_version v JOIN node f ON f.id = v.node_id \
          WHERE f.parent_id = $1 OR f.parent_id IN (SELECT id FROM folder WHERE parent_id = $1)",
     )
     .bind(target_node_id)

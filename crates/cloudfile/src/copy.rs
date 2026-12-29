@@ -115,8 +115,9 @@ async fn ensure_active_folder(
     parent_id: Uuid,
 ) -> Result<(), CopyError> {
     let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
+           AND deleted_at IS NULL)",
     )
     .bind(parent_id)
     .bind(tenant_id)

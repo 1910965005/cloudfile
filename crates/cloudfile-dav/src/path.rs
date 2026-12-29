@@ -262,7 +262,7 @@ async fn lookup_child_node(
 ) -> Result<Option<Node>, DavError> {
     let folder = sqlx::query_as::<_, Folder>(
         "SELECT id, tenant_id, space_id, parent_id, name, created_by, created_at, updated_at \
-         FROM folder WHERE tenant_id = $1 AND space_id = $2 \
+         FROM node WHERE tenant_id = $1 AND space_id = $2 AND kind = 'folder' \
            AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 AND deleted_at IS NULL \
            AND staging_job_id IS NULL",
     )
@@ -283,9 +283,9 @@ async fn lookup_child_node(
         return Ok(Some(Node::Folder(folder)));
     }
     let file = sqlx::query_as::<_, File>(
-        "SELECT id, tenant_id, space_id, parent_id, name, size_bytes, content_type, \
-                blob_id, created_by, created_at, updated_at \
-         FROM file WHERE tenant_id = $1 AND space_id = $2 \
+        "SELECT id, tenant_id, space_id, parent_id, name, COALESCE(size_bytes, 0) AS size_bytes, \
+                content_type, blob_id, created_by, created_at, updated_at \
+         FROM node WHERE tenant_id = $1 AND space_id = $2 AND kind = 'file' \
            AND parent_id IS NOT DISTINCT FROM $3::uuid AND name = $4 AND deleted_at IS NULL",
     )
     .bind(tenant_id)

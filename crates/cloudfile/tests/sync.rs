@@ -181,7 +181,7 @@ async fn sync_write_paths_snapshot_changes_cursor_compaction_and_prune(pool: PgP
         Err(MetadataError::Conflict(_))
     ));
     let changes: Vec<(i64, String, String, String, Value)> = sqlx::query_as(
-        "SELECT seq, node_type, operation, node_id::text, payload \
+        "SELECT seq, kind, operation, node_id::text, payload \
          FROM sync_change WHERE space_id = $1 ORDER BY seq",
     )
     .bind(alice_space)

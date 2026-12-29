@@ -107,7 +107,7 @@ impl From<SyncChange> for SyncChangeDto {
         };
         Self {
             seq: change.seq,
-            node_type: change.node_type,
+            node_type: change.kind,
             node_id: change.node_id,
             operation: change.operation,
             payload,
@@ -191,7 +191,7 @@ pub async fn get_sync_snapshot(
             .entries
             .into_iter()
             .map(|entry| SyncSnapshotEntryDto {
-                node_type: entry.node_type,
+                node_type: entry.kind,
                 node_id: entry.node_id,
                 payload: SyncNodeStateDto::from(entry.payload),
             })

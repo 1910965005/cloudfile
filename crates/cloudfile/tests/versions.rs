@@ -407,8 +407,8 @@ async fn file_versions_upload_restore_delete_quota_permissions_and_prune(pool: P
     .expect("prune");
     assert!(pruned >= 2);
     let remaining: Vec<(i32, bool)> = sqlx::query_as(
-        "SELECT version_no, (id = (SELECT current_version_id FROM file WHERE id = $1)) \
-         FROM file_version WHERE file_id = $1 ORDER BY version_no DESC",
+        "SELECT version_no, (id = (SELECT current_version_id FROM node WHERE id = $1 AND kind = 'file')) \
+         FROM file_version WHERE node_id = $1 ORDER BY version_no DESC",
     )
     .bind(file_id)
     .fetch_all(&pool)

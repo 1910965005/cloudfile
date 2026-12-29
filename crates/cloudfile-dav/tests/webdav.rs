@@ -457,7 +457,7 @@ async fn webdav_gateway_core_operations_locks_versions_and_permissions(pool: PgP
     let second_etag = response.headers()["etag"].to_str().unwrap().to_owned();
     assert_ne!(first_etag, second_etag);
     let version_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM file_version v JOIN file f ON f.id = v.file_id \
+        "SELECT count(*) FROM file_version v JOIN node f ON f.id = v.node_id \
          WHERE f.name = 'hello world.txt' AND f.space_id = $1",
     )
     .bind(space_id)

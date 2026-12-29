@@ -22,7 +22,7 @@ use tokio::task::AbortHandle;
 use uuid::Uuid;
 
 use crate::{
-    metadata::{File, Folder, MetadataError},
+    metadata::{File, Folder, MetadataError, Node},
     spaces::{self, SpaceError},
 };
 
@@ -84,7 +84,8 @@ impl std::fmt::Display for SyncError {
 
 impl std::error::Error for SyncError {}
 
-/// Opaque per-space cursor: `v1:<generation>:<seq>`, base64url encoded.
+/// Opaque per-space cursor: `v2:<generation>:<seq>`, base64url encoded.
+/// Legacy `v1` cursors require a full snapshot resync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyncCursor {
     pub generation: i64,
@@ -93,7 +94,7 @@ pub struct SyncCursor {
 
 impl SyncCursor {
     pub fn encode(self) -> String {
-        URL_SAFE_NO_PAD.encode(format!("v1:{}:{}", self.generation, self.seq))
+        URL_SAFE_NO_PAD.encode(format!("v2:{}:{}", self.generation, self.seq))
     }
 
     pub fn decode(value: &str) -> Result<Self, SyncError> {
@@ -113,10 +114,14 @@ impl SyncCursor {
             .ok_or(SyncError::InvalidCursor)?
             .parse::<i64>()
             .map_err(|_| SyncError::InvalidCursor)?;
-        if version != "v1" || parts.next().is_some() || generation <= 0 || seq < 0 {
+        if parts.next().is_some() || generation <= 0 || seq < 0 {
             return Err(SyncError::InvalidCursor);
         }
-        Ok(Self { generation, seq })
+        match version {
+            "v2" => Ok(Self { generation, seq }),
+            "v1" => Err(SyncError::ResetRequired),
+            _ => Err(SyncError::InvalidCursor),
+        }
     }
 }
 
@@ -133,6 +138,17 @@ pub struct SyncNodePayload {
 }
 
 impl SyncNodePayload {
+    pub fn from_node(node: &Node) -> Self {
+        Self {
+            name: node.name.clone(),
+            parent_id: node.parent_id,
+            size_bytes: node.size_bytes,
+            content_type: node.content_type.clone(),
+            blob_id: node.blob_id,
+            updated_at: node.updated_at,
+        }
+    }
+
     pub fn from_folder(folder: &Folder) -> Self {
         Self {
             name: folder.name.clone(),
@@ -162,7 +178,7 @@ pub struct SyncChange {
     pub seq: i64,
     pub generation: i64,
     pub tenant_id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub operation: String,
     pub payload: Value,
@@ -171,7 +187,7 @@ pub struct SyncChange {
 
 #[derive(Debug, Clone)]
 pub struct SyncSnapshotEntry {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub payload: SyncNodePayload,
 }
@@ -222,7 +238,7 @@ impl Default for SyncMaintenanceSettings {
 struct SnapshotPageToken {
     generation: i64,
     seq: i64,
-    after_type: Option<String>,
+    after_kind: Option<String>,
     after_id: Option<Uuid>,
 }
 
@@ -253,7 +269,7 @@ pub async fn append_space_change(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     space_id: Uuid,
-    node_type: &str,
+    kind: &str,
     node_id: Uuid,
     operation: &str,
     payload: &SyncNodePayload,
@@ -281,14 +297,14 @@ pub async fn append_space_change(
     .await?;
     sqlx::query(
         "INSERT INTO sync_change \
-         (space_id, seq, generation, tenant_id, node_type, node_id, operation, payload) \
+         (space_id, seq, generation, tenant_id, kind, node_id, operation, payload) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(space_id)
     .bind(seq)
     .bind(generation)
     .bind(tenant_id)
-    .bind(node_type)
+    .bind(kind)
     .bind(node_id)
     .bind(operation)
     .bind(payload_value)
@@ -392,6 +408,49 @@ pub async fn append_file_delete(
     .await
 }
 
+pub async fn append_node_upsert(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    node: &Node,
+) -> Result<SyncCursor, SyncError> {
+    append_space_change(
+        conn,
+        tenant_id,
+        node.space_id,
+        &node.kind,
+        node.id,
+        "upsert",
+        &SyncNodePayload::from_node(node),
+    )
+    .await
+}
+
+pub async fn append_node_delete(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    space_id: Uuid,
+    kind: &str,
+    node_id: Uuid,
+) -> Result<SyncCursor, SyncError> {
+    append_space_change(
+        conn,
+        tenant_id,
+        space_id,
+        kind,
+        node_id,
+        "delete",
+        &SyncNodePayload {
+            name: String::new(),
+            parent_id: None,
+            size_bytes: None,
+            content_type: None,
+            blob_id: None,
+            updated_at: Utc::now(),
+        },
+    )
+    .await
+}
+
 /// Broadcast a lightweight access-changed hint after membership/grant
 /// changes. It carries no node metadata; clients refresh `/api/v1/spaces`.
 pub async fn notify_access_changed(conn: &mut PgConnection) -> Result<(), SyncError> {
@@ -421,7 +480,7 @@ async fn sync_state_for_space(
 
 #[derive(FromRow)]
 struct SnapshotRow {
-    node_type: String,
+    kind: String,
     node_id: Uuid,
     name: String,
     parent_id: Option<Uuid>,
@@ -456,38 +515,28 @@ pub async fn snapshot_space(
         None => SnapshotPageToken {
             generation: current_generation,
             seq: current_last_seq,
-            after_type: None,
+            after_kind: None,
             after_id: None,
         },
     };
     if token.generation != current_generation || token.seq < pruned_through_seq {
         return Err(SyncError::ResetRequired);
     }
-    let after_type = token.after_type.as_deref();
+    let after_kind = token.after_kind.as_deref();
     let after_id = token.after_id;
     let rows = sqlx::query_as::<_, SnapshotRow>(
-        "SELECT node_type, node_id, name, parent_id, size_bytes, content_type, blob_id, updated_at \
-         FROM ( \
-             SELECT 'folder'::text AS node_type, id AS node_id, name, parent_id, \
-                    NULL::bigint AS size_bytes, NULL::text AS content_type, \
-                    NULL::uuid AS blob_id, updated_at \
-             FROM folder \
-             WHERE tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
-             UNION ALL \
-             SELECT 'file'::text AS node_type, id AS node_id, name, parent_id, \
-                    size_bytes, content_type, blob_id, updated_at \
-             FROM file \
-             WHERE tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
-         ) AS nodes \
-         WHERE $3::text IS NULL \
-            OR node_type > $3::text \
-            OR ($3::text = node_type AND $4::uuid IS NOT NULL AND node_id > $4::uuid) \
-         ORDER BY node_type ASC, node_id ASC \
+        "SELECT kind, id AS node_id, name, parent_id, size_bytes, content_type, blob_id, updated_at \
+         FROM node \
+         WHERE tenant_id = $1 AND space_id = $2 AND deleted_at IS NULL \
+           AND ($3::text IS NULL \
+                OR kind > $3::text \
+                OR (kind = $3::text AND $4::uuid IS NOT NULL AND id > $4::uuid)) \
+         ORDER BY kind ASC, id ASC \
          LIMIT $5",
     )
     .bind(space.tenant_id)
     .bind(space_id)
-    .bind(after_type)
+    .bind(after_kind)
     .bind(after_id)
     .bind(limit + 1)
     .fetch_all(&mut *tx)
@@ -504,7 +553,7 @@ pub async fn snapshot_space(
             encode_page_token(&SnapshotPageToken {
                 generation: token.generation,
                 seq: token.seq,
-                after_type: Some(last.node_type.clone()),
+                after_kind: Some(last.kind.clone()),
                 after_id: Some(last.node_id),
             })
         })
@@ -515,7 +564,7 @@ pub async fn snapshot_space(
     let entries = rows
         .into_iter()
         .map(|row| SyncSnapshotEntry {
-            node_type: row.node_type,
+            kind: row.kind,
             node_id: row.node_id,
             payload: SyncNodePayload {
                 name: row.name,
@@ -561,7 +610,7 @@ pub async fn pull_changes(
         return Err(SyncError::ResetRequired);
     }
     let rows = sqlx::query_as::<_, SyncChange>(
-        "SELECT space_id, seq, generation, tenant_id, node_type, node_id, operation, \
+        "SELECT space_id, seq, generation, tenant_id, kind, node_id, operation, \
                 payload, created_at \
          FROM sync_change \
          WHERE space_id = $1 AND generation = $2 AND seq > $3 \
@@ -878,10 +927,15 @@ mod tests {
             SyncCursor::decode("not-base64"),
             Err(SyncError::InvalidCursor)
         ));
-        let bad = URL_SAFE_NO_PAD.encode("v2:1:2");
+        let bad = URL_SAFE_NO_PAD.encode("v3:1:2");
         assert!(matches!(
             SyncCursor::decode(&bad),
             Err(SyncError::InvalidCursor)
+        ));
+        let legacy = URL_SAFE_NO_PAD.encode("v1:1:2");
+        assert!(matches!(
+            SyncCursor::decode(&legacy),
+            Err(SyncError::ResetRequired)
         ));
     }
 }

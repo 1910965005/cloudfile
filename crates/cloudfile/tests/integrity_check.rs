@@ -1,9 +1,10 @@
 use cloudfile::integrity::{Severity, check_database};
 use sqlx::PgPool;
 
-const V052_SEED: &str = include_str!("fixtures/v052_seed.sql");
+const CURRENT_SEED: &str = include_str!("fixtures/current_seed.sql");
 
 const CORRUPT_SEED: &str = r#"
+SET session_replication_role = replica;
 UPDATE share_link
 SET node_id = '019b0000-0000-7000-8000-000000000999',
     pinned_version_id = '019b0000-0000-7000-8000-000000000072'
@@ -16,8 +17,9 @@ WHERE id = '019b0000-0000-7000-8000-000000000083';
 UPDATE dav_lock
 SET node_id = '019b0000-0000-7000-8000-000000000999'
 WHERE id = '019b0000-0000-7000-8000-000000000097';
+SET session_replication_role = origin;
 
-UPDATE file
+UPDATE node
 SET current_version_id = '019b0000-0000-7000-8000-000000000999'
 WHERE id = '019b0000-0000-7000-8000-000000000061';
 
@@ -42,7 +44,7 @@ SET status = 'leased',
 WHERE id = '019b0000-0000-7000-8000-000000000084';
 
 INSERT INTO sync_change
-  (space_id, seq, generation, tenant_id, node_type, node_id, operation, payload)
+  (space_id, seq, generation, tenant_id, kind, node_id, operation, payload)
 VALUES
   ('019b0000-0000-7000-8000-000000000031', 2, 1,
    '019b0000-0000-7000-8000-000000000001', 'file',
@@ -73,7 +75,7 @@ async fn db_check_clean_empty_and_seeded_database(pool: PgPool) {
     assert_eq!(empty.warning_findings, 0);
     assert!(empty.findings.is_empty());
 
-    sqlx::raw_sql(V052_SEED)
+    sqlx::raw_sql(CURRENT_SEED)
         .execute(&pool)
         .await
         .expect("load v0.5.2 seed");
@@ -90,7 +92,7 @@ async fn db_check_clean_empty_and_seeded_database(pool: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn db_check_reports_injected_corruption(pool: PgPool) {
-    sqlx::raw_sql(V052_SEED)
+    sqlx::raw_sql(CURRENT_SEED)
         .execute(&pool)
         .await
         .expect("load v0.5.2 seed");

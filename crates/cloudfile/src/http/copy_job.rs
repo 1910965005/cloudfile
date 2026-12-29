@@ -58,7 +58,7 @@ impl From<CopyJob> for CopyJobDto {
             id: job.id,
             source_space_id: job.space_id,
             target_space_id: job.target_space_id,
-            source_folder_id: job.source_folder_id,
+            source_folder_id: job.source_node_id,
             target_parent_id: job.target_parent_id,
             target_name: job.target_name,
             conflict_policy: job.conflict_policy,

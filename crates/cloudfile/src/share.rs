@@ -62,7 +62,7 @@ impl std::error::Error for ShareError {}
 pub struct ShareLink {
     pub id: Uuid,
     pub tenant_id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub token_hash: String,
     pub token_prefix: String,
@@ -80,7 +80,7 @@ pub struct ShareLink {
     pub pinned_version_id: Option<Uuid>,
 }
 
-pub const SHARE_LINK_COLUMNS: &str = "id, tenant_id, node_type, node_id, token_hash, token_prefix, \
+pub const SHARE_LINK_COLUMNS: &str = "id, tenant_id, node_id, token_hash, token_prefix, \
     permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
     password_hash, max_downloads, download_count, max_views, view_count, pinned_version_id";
 
@@ -116,7 +116,7 @@ pub struct PublicManifest {
 pub struct PublicShare {
     pub link_id: Uuid,
     pub tenant_id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub size_bytes: Option<i64>,
@@ -128,7 +128,7 @@ pub struct PublicShare {
 #[derive(Debug, Clone)]
 pub struct PublicShareEntry {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub name: String,
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
@@ -224,6 +224,15 @@ pub enum PublicDownload {
     },
 }
 
+type PublicShareRow = (
+    Uuid,
+    String,
+    String,
+    Option<i64>,
+    Option<String>,
+    DateTime<Utc>,
+);
+
 type PublicEntryRow = (
     Uuid,
     String,
@@ -266,32 +275,23 @@ fn token_prefix(token: &str) -> String {
 async fn node_space_active(
     conn: &mut PgConnection,
     tenant_id: Option<Uuid>,
-    node_type: &str,
+    kind: &str,
     node_id: Uuid,
 ) -> Result<Option<(Uuid, Uuid)>, ShareError> {
-    let row: Option<(Uuid, Uuid)> = match node_type {
-        "file" => {
-            sqlx::query_as(
-                "SELECT tenant_id, space_id FROM file WHERE id = $1 AND deleted_at IS NULL",
-            )
-            .bind(node_id)
-            .fetch_optional(&mut *conn)
-            .await?
-        }
-        "folder" => {
-            sqlx::query_as(
-                "SELECT tenant_id, space_id FROM folder WHERE id = $1 AND deleted_at IS NULL",
-            )
-            .bind(node_id)
-            .fetch_optional(&mut *conn)
-            .await?
-        }
-        other => {
-            return Err(ShareError::Validation(format!(
-                "node type must be file or folder, got {other}"
-            )));
-        }
-    };
+    if !matches!(kind, "file" | "folder") {
+        return Err(ShareError::Validation(format!(
+            "node type must be file or folder, got {kind}"
+        )));
+    }
+    let row: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT tenant_id, space_id FROM node \
+         WHERE id = $1 AND kind = $2 AND deleted_at IS NULL \
+           AND (kind = 'file' OR staging_job_id IS NULL)",
+    )
+    .bind(node_id)
+    .bind(kind)
+    .fetch_optional(&mut *conn)
+    .await?;
     Ok(row.filter(|(tenant, _)| tenant_id.is_none_or(|expected| expected == *tenant)))
 }
 
@@ -300,7 +300,7 @@ async fn node_space_active(
 pub async fn create_share_link(
     pool: &PgPool,
     actor_id: Uuid,
-    node_type: &str,
+    kind: &str,
     node_id: Uuid,
     options: CreateShareLinkOptions,
 ) -> Result<(ShareLink, String), ShareError> {
@@ -315,8 +315,7 @@ pub async fn create_share_link(
     let max_downloads = validate_limit("maxDownloads", options.max_downloads)?;
     let max_views = validate_limit("maxViews", options.max_views)?;
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, node_type, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -326,14 +325,14 @@ pub async fn create_share_link(
         return Err(ShareError::Forbidden);
     }
     if let Some(version_id) = options.pinned_version_id {
-        if node_type != "file" {
+        if kind != "file" {
             return Err(ShareError::Validation(
                 "pinnedVersionId is only supported for file shares".to_owned(),
             ));
         }
         let belongs: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM file_version \
-             WHERE id = $1 AND tenant_id = $2 AND file_id = $3)",
+             WHERE id = $1 AND tenant_id = $2 AND node_id = $3)",
         )
         .bind(version_id)
         .bind(tenant_id)
@@ -356,19 +355,15 @@ pub async fn create_share_link(
     let token = generate_token()?;
     let token_hash = hash_share_token(&token);
     let prefix = token_prefix(&token);
-    let link = sqlx::query_as::<_, ShareLink>(
+    let link_id = Uuid::now_v7();
+    sqlx::query(
         "INSERT INTO share_link \
-         (id, tenant_id, node_type, node_id, token_hash, token_prefix, permission, \
+         (id, tenant_id, node_id, token_hash, token_prefix, permission, \
           expires_at, created_by, password_hash, max_downloads, max_views, pinned_version_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'read', $7, $8, $9, $10, $11, $12) \
-         RETURNING id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                   permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
-                   password_hash, max_downloads, download_count, max_views, view_count, \
-                   pinned_version_id",
+         VALUES ($1, $2, $3, $4, $5, 'read', $6, $7, $8, $9, $10, $11)",
     )
-    .bind(Uuid::now_v7())
+    .bind(link_id)
     .bind(tenant_id)
-    .bind(node_type)
     .bind(node_id)
     .bind(&token_hash)
     .bind(&prefix)
@@ -378,6 +373,17 @@ pub async fn create_share_link(
     .bind(max_downloads)
     .bind(max_views)
     .bind(options.pinned_version_id)
+    .execute(&mut *tx)
+    .await?;
+    let link = sqlx::query_as::<_, ShareLink>(
+        "SELECT sl.id, sl.tenant_id, n.kind, sl.node_id, sl.token_hash, sl.token_prefix, \
+                sl.permission, sl.expires_at, sl.revoked_at, sl.created_by, sl.created_at, \
+                sl.last_accessed_at, sl.password_hash, sl.max_downloads, sl.download_count, \
+                sl.max_views, sl.view_count, sl.pinned_version_id \
+         FROM share_link sl JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
+         WHERE sl.id = $1",
+    )
+    .bind(link_id)
     .fetch_one(&mut *tx)
     .await?;
     audit::record(
@@ -387,7 +393,7 @@ pub async fn create_share_link(
             .actor(actor_id)
             .target("share_link", link.id)
             .metadata(json!({
-                "nodeType": node_type,
+                "nodeType": kind,
                 "nodeId": node_id,
                 "tokenPrefix": prefix,
                 "expiresAt": options.expires_at,
@@ -406,12 +412,11 @@ pub async fn create_share_link(
 pub async fn list_share_links(
     pool: &PgPool,
     actor_id: Uuid,
-    node_type: &str,
+    kind: &str,
     node_id: Uuid,
 ) -> Result<Vec<ShareLink>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, node_type, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -421,16 +426,15 @@ pub async fn list_share_links(
         return Err(ShareError::Forbidden);
     }
     let links = sqlx::query_as::<_, ShareLink>(
-        "SELECT id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
-                password_hash, max_downloads, download_count, max_views, view_count, \
-                pinned_version_id \
-         FROM share_link \
-         WHERE tenant_id = $1 AND node_type = $2 AND node_id = $3 AND revoked_at IS NULL \
-         ORDER BY created_at DESC",
+        "SELECT sl.id, sl.tenant_id, n.kind, sl.node_id, sl.token_hash, sl.token_prefix, \
+                sl.permission, sl.expires_at, sl.revoked_at, sl.created_by, sl.created_at, \
+                sl.last_accessed_at, sl.password_hash, sl.max_downloads, sl.download_count, \
+                sl.max_views, sl.view_count, sl.pinned_version_id \
+         FROM share_link sl JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
+         WHERE sl.tenant_id = $1 AND sl.node_id = $2 AND sl.revoked_at IS NULL \
+         ORDER BY sl.created_at DESC",
     )
     .bind(tenant_id)
-    .bind(node_type)
     .bind(node_id)
     .fetch_all(&mut *tx)
     .await?;
@@ -445,8 +449,8 @@ pub async fn revoke_share_link(
     link_id: Uuid,
 ) -> Result<(), ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, node_type, node_id)) = sqlx::query_as::<_, (Uuid, String, Uuid)>(
-        "SELECT tenant_id, node_type, node_id FROM share_link \
+    let Some((tenant_id, node_id)) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT tenant_id, node_id FROM share_link \
          WHERE id = $1 AND revoked_at IS NULL FOR UPDATE",
     )
     .bind(link_id)
@@ -455,24 +459,17 @@ pub async fn revoke_share_link(
     else {
         return Err(ShareError::NotFound);
     };
-    let space_id: Option<Uuid> = match node_type.as_str() {
-        "file" => {
-            sqlx::query_scalar("SELECT space_id FROM file WHERE id = $1 AND tenant_id = $2")
-                .bind(node_id)
-                .bind(tenant_id)
-                .fetch_optional(&mut *tx)
-                .await?
-        }
-        "folder" => {
-            sqlx::query_scalar("SELECT space_id FROM folder WHERE id = $1 AND tenant_id = $2")
-                .bind(node_id)
-                .bind(tenant_id)
-                .fetch_optional(&mut *tx)
-                .await?
-        }
-        _ => None,
-    };
-    if let Some(space_id) = space_id {
+    let node_info: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT space_id, kind FROM node WHERE id = $1 AND tenant_id = $2")
+            .bind(node_id)
+            .bind(tenant_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let kind = node_info
+        .as_ref()
+        .map(|(_, k)| k.clone())
+        .unwrap_or_default();
+    if let Some((space_id, _)) = node_info {
         let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
             .await?
             .ok_or(ShareError::NotFound)?;
@@ -503,7 +500,7 @@ pub async fn revoke_share_link(
             .tenant(tenant_id)
             .actor(actor_id)
             .target("share_link", link_id)
-            .metadata(json!({ "nodeType": node_type, "nodeId": node_id })),
+            .metadata(json!({ "nodeType": kind, "nodeId": node_id })),
     )
     .await?;
     tx.commit().await?;
@@ -513,11 +510,12 @@ pub async fn revoke_share_link(
 async fn active_link_by_token(pool: &PgPool, token: &str) -> Result<ShareLink, ShareError> {
     let hash = hash_share_token(token);
     let link = sqlx::query_as::<_, ShareLink>(
-        "SELECT id, tenant_id, node_type, node_id, token_hash, token_prefix, \
-                permission, expires_at, revoked_at, created_by, created_at, last_accessed_at, \
-                password_hash, max_downloads, download_count, max_views, view_count, \
-                pinned_version_id \
-         FROM share_link WHERE token_hash = $1",
+        "SELECT sl.id, sl.tenant_id, n.kind, sl.node_id, sl.token_hash, sl.token_prefix, \
+                sl.permission, sl.expires_at, sl.revoked_at, sl.created_by, sl.created_at, \
+                sl.last_accessed_at, sl.password_hash, sl.max_downloads, sl.download_count, \
+                sl.max_views, sl.view_count, sl.pinned_version_id \
+         FROM share_link sl JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
+         WHERE sl.token_hash = $1",
     )
     .bind(hash)
     .fetch_optional(pool)
@@ -689,55 +687,33 @@ pub async fn resolve_public_share(
     access_token: Option<&str>,
 ) -> Result<PublicShare, ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
-    let result = match link.node_type.as_str() {
-        "file" => sqlx::query_as::<_, (Uuid, String, i64, Option<String>, DateTime<Utc>)>(
-            "SELECT f.id, f.name, COALESCE(v.size_bytes, f.size_bytes), \
-                    COALESCE(v.content_type, f.content_type), f.updated_at \
-             FROM file f \
-             LEFT JOIN file_version v ON v.id = $3 AND v.tenant_id = f.tenant_id \
-                                      AND v.file_id = f.id \
-             WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \
-               AND (f.parent_id IS NULL OR EXISTS ( \
-                   SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
-                     AND p.id = f.parent_id AND p.deleted_at IS NULL))",
+    let result: Option<PublicShareRow> = sqlx::query_as(
+            "SELECT n.id, n.kind, n.name, \
+                    CASE WHEN n.kind = 'file' THEN COALESCE(v.size_bytes, n.size_bytes) ELSE NULL END, \
+                    CASE WHEN n.kind = 'file' THEN COALESCE(v.content_type, n.content_type) ELSE NULL END, \
+                    n.updated_at \
+             FROM node n \
+             LEFT JOIN file_version v ON n.kind = 'file' AND v.id = $3 \
+                                      AND v.tenant_id = n.tenant_id AND v.node_id = n.id \
+             WHERE n.id = $1 AND n.tenant_id = $2 AND n.deleted_at IS NULL \
+               AND (n.kind = 'file' OR n.staging_job_id IS NULL) \
+               AND (n.parent_id IS NULL OR EXISTS ( \
+                   SELECT 1 FROM node p WHERE p.tenant_id = n.tenant_id \
+                     AND p.id = n.parent_id AND p.kind = 'folder' AND p.deleted_at IS NULL))",
         )
         .bind(link.node_id)
         .bind(link.tenant_id)
         .bind(link.pinned_version_id)
         .fetch_optional(pool)
-        .await?
-        .map(|(id, name, size_bytes, content_type, updated_at)| {
-            (
-                id,
-                name,
-                Some(size_bytes),
-                content_type,
-                updated_at,
-                "file".to_owned(),
-            )
-        }),
-        "folder" => sqlx::query_as::<_, (Uuid, String, DateTime<Utc>)>(
-            "SELECT fo.id, fo.name, fo.updated_at FROM folder fo \
-             WHERE fo.id = $1 AND fo.tenant_id = $2 AND fo.deleted_at IS NULL \
-               AND (fo.parent_id IS NULL OR EXISTS ( \
-                   SELECT 1 FROM folder p WHERE p.tenant_id = fo.tenant_id \
-                     AND p.id = fo.parent_id AND p.deleted_at IS NULL))",
-        )
-        .bind(link.node_id)
-        .bind(link.tenant_id)
-        .fetch_optional(pool)
-        .await?
-        .map(|(id, name, updated_at)| (id, name, None, None, updated_at, "folder".to_owned())),
-        _ => None,
-    };
-    let Some((id, name, size_bytes, content_type, updated_at, node_type)) = result else {
+        .await?;
+    let Some((id, node_kind, name, size_bytes, content_type, updated_at)) = result else {
         return Err(ShareError::NotFound);
     };
     consume_view(pool, &link).await?;
     Ok(PublicShare {
         link_id: link.id,
         tenant_id: link.tenant_id,
-        node_type,
+        kind: node_kind,
         node_id: id,
         name,
         size_bytes,
@@ -755,12 +731,12 @@ async fn folder_within_share(
 ) -> Result<bool, ShareError> {
     let contained: bool = sqlx::query_scalar(
         "WITH RECURSIVE ancestors AS ( \
-             SELECT id, parent_id FROM folder \
-             WHERE id = $1 AND tenant_id = $3 AND deleted_at IS NULL \
+             SELECT id, parent_id FROM node \
+             WHERE id = $1 AND tenant_id = $3 AND kind = 'folder' AND deleted_at IS NULL \
              UNION ALL \
-             SELECT p.id, p.parent_id FROM folder p \
+             SELECT p.id, p.parent_id FROM node p \
              JOIN ancestors a ON p.id = a.parent_id \
-             WHERE p.tenant_id = $3 AND p.deleted_at IS NULL \
+             WHERE p.tenant_id = $3 AND p.kind = 'folder' AND p.deleted_at IS NULL \
          ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = $2)",
     )
     .bind(candidate_folder_id)
@@ -780,14 +756,15 @@ pub async fn list_public_folder_entries(
     parent_id: Option<Uuid>,
 ) -> Result<Vec<PublicShareEntry>, ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
-    if link.node_type != "folder" {
+    if link.kind != "folder" {
         return Err(ShareError::Validation(
             "share link does not point to a folder".to_owned(),
         ));
     }
     let root_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
+           AND staging_job_id IS NULL)",
     )
     .bind(link.node_id)
     .bind(link.tenant_id)
@@ -803,14 +780,11 @@ pub async fn list_public_folder_entries(
         return Err(ShareError::NotFound);
     }
     let rows: Vec<PublicEntryRow> = sqlx::query_as(
-        "SELECT id, 'folder'::text, name, NULL::bigint, NULL::text, updated_at \
-             FROM folder \
-             WHERE tenant_id = $1 AND parent_id = $2 AND deleted_at IS NULL \
-             UNION ALL \
-             SELECT id, 'file'::text, name, size_bytes, content_type, updated_at \
-             FROM file \
-             WHERE tenant_id = $1 AND parent_id = $2 AND deleted_at IS NULL \
-             ORDER BY 3 ASC",
+        "SELECT id, kind, name, size_bytes, content_type, updated_at \
+         FROM node \
+         WHERE tenant_id = $1 AND parent_id = $2 AND deleted_at IS NULL \
+           AND (kind = 'file' OR staging_job_id IS NULL) \
+         ORDER BY lower(name), id",
     )
     .bind(link.tenant_id)
     .bind(parent)
@@ -819,9 +793,9 @@ pub async fn list_public_folder_entries(
     Ok(rows
         .into_iter()
         .map(
-            |(id, node_type, name, size_bytes, content_type, updated_at)| PublicShareEntry {
+            |(id, kind, name, size_bytes, content_type, updated_at)| PublicShareEntry {
                 id,
-                node_type,
+                kind,
                 name,
                 size_bytes,
                 content_type,
@@ -838,7 +812,7 @@ async fn load_public_file(
     file_id: Option<Uuid>,
 ) -> Result<PublicShareFile, ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
-    let resolved_file_id = match (link.node_type.as_str(), file_id) {
+    let resolved_file_id = match (link.kind.as_str(), file_id) {
         ("file", None) => link.node_id,
         ("file", Some(_)) => {
             return Err(ShareError::Validation(
@@ -847,8 +821,8 @@ async fn load_public_file(
         }
         ("folder", Some(file_id)) => {
             let parent_id: Option<Uuid> = sqlx::query_scalar(
-                "SELECT parent_id FROM file \
-                 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+                "SELECT parent_id FROM node \
+                 WHERE id = $1 AND tenant_id = $2 AND kind = 'file' AND deleted_at IS NULL",
             )
             .bind(file_id)
             .bind(link.tenant_id)
@@ -875,13 +849,13 @@ async fn load_public_file(
             "SELECT f.name, v.size_bytes, COALESCE(v.content_type, f.content_type), \
                     b.bucket, b.object_key \
              FROM file_version v \
-             JOIN file f ON f.id = v.file_id AND f.tenant_id = v.tenant_id \
+             JOIN node f ON f.id = v.node_id AND f.tenant_id = v.tenant_id AND f.kind = 'file' \
              LEFT JOIN blob b ON b.id = v.blob_id AND b.tenant_id = f.tenant_id \
              WHERE v.id = $3 AND f.id = $1 AND f.tenant_id = $2 \
                AND f.deleted_at IS NULL AND v.version_no IS NOT NULL \
                AND (f.parent_id IS NULL OR EXISTS ( \
-                   SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
-                     AND p.id = f.parent_id AND p.deleted_at IS NULL)) \
+                   SELECT 1 FROM node p WHERE p.tenant_id = f.tenant_id \
+                     AND p.id = f.parent_id AND p.kind = 'folder' AND p.deleted_at IS NULL)) \
                AND (b.id IS NULL OR b.status = 'committed')",
         )
         .bind(resolved_file_id)
@@ -891,12 +865,12 @@ async fn load_public_file(
         .await?
     } else {
         sqlx::query_as(
-            "SELECT f.name, f.size_bytes, f.content_type, b.bucket, b.object_key \
-             FROM file f LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
-             WHERE f.id = $1 AND f.tenant_id = $2 AND f.deleted_at IS NULL \
+            "SELECT f.name, COALESCE(f.size_bytes, 0), f.content_type, b.bucket, b.object_key \
+             FROM node f LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
+             WHERE f.id = $1 AND f.tenant_id = $2 AND f.kind = 'file' AND f.deleted_at IS NULL \
                AND (f.parent_id IS NULL OR EXISTS ( \
-                   SELECT 1 FROM folder p WHERE p.tenant_id = f.tenant_id \
-                     AND p.id = f.parent_id AND p.deleted_at IS NULL)) \
+                   SELECT 1 FROM node p WHERE p.tenant_id = f.tenant_id \
+                     AND p.id = f.parent_id AND p.kind = 'folder' AND p.deleted_at IS NULL)) \
                AND (b.id IS NULL OR b.status = 'committed')",
         )
         .bind(resolved_file_id)
@@ -913,7 +887,7 @@ async fn load_public_file(
         &link,
         "share_link.downloaded",
         json!({
-            "nodeType": link.node_type,
+            "nodeType": link.kind,
             "nodeId": resolved_file_id,
             "pinnedVersionId": link.pinned_version_id,
         }),
@@ -977,43 +951,32 @@ async fn resolve_entry_in_share(
     link: &ShareLink,
     entry_id: Uuid,
 ) -> Result<(bool, Uuid, String), ShareError> {
-    let folder: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+    let row: Option<(String, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT kind, parent_id, name FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL \
+           AND (kind = 'file' OR staging_job_id IS NULL)",
     )
     .bind(entry_id)
     .bind(link.tenant_id)
     .fetch_optional(pool)
     .await?;
-    if let Some((id, name)) = folder {
-        if id == link.node_id || folder_within_share(pool, link.tenant_id, link.node_id, id).await?
+    let Some((kind, parent_id, name)) = row else {
+        return Err(ShareError::NotFound);
+    };
+    if kind == "folder" {
+        if entry_id == link.node_id
+            || folder_within_share(pool, link.tenant_id, link.node_id, entry_id).await?
         {
-            return Ok((true, id, name));
+            return Ok((true, entry_id, name));
         }
         return Err(ShareError::NotFound);
     }
-    let file_parent: Option<Uuid> = sqlx::query_scalar(
-        "SELECT parent_id FROM file \
-         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
-    )
-    .bind(entry_id)
-    .bind(link.tenant_id)
-    .fetch_optional(pool)
-    .await?
-    .flatten();
-    let Some(parent_id) = file_parent else {
+    let Some(parent_id) = parent_id else {
         return Err(ShareError::NotFound);
     };
     if !folder_within_share(pool, link.tenant_id, link.node_id, parent_id).await? {
         return Err(ShareError::NotFound);
     }
-    let name: String = sqlx::query_scalar(
-        "SELECT name FROM file WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
-    )
-    .bind(entry_id)
-    .bind(link.tenant_id)
-    .fetch_one(pool)
-    .await?;
     Ok((false, entry_id, name))
 }
 
@@ -1025,7 +988,9 @@ async fn resolve_path_in_share(
     let segments = validate_relative_path(path)?;
     if segments.is_empty() {
         let root_name: String = sqlx::query_scalar(
-            "SELECT name FROM folder WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+            "SELECT name FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
+               AND staging_job_id IS NULL",
         )
         .bind(link.node_id)
         .bind(link.tenant_id)
@@ -1037,10 +1002,11 @@ async fn resolve_path_in_share(
     let mut parent_id = link.node_id;
     let last_index = segments.len() - 1;
     for (index, segment) in segments.iter().enumerate() {
-        let folder: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, name FROM folder \
+        let row: Option<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT id, kind, name FROM node \
              WHERE tenant_id = $1 AND parent_id = $2 \
-               AND lower(name) = lower($3) AND deleted_at IS NULL",
+               AND lower(name) = lower($3) AND deleted_at IS NULL \
+               AND (kind = 'file' OR staging_job_id IS NULL)",
         )
         .bind(link.tenant_id)
         .bind(parent_id)
@@ -1048,29 +1014,19 @@ async fn resolve_path_in_share(
         .fetch_optional(pool)
         .await?;
         if index != last_index {
-            let Some((id, _)) = folder else {
+            let Some((id, kind, _)) = row else {
                 return Err(ShareError::NotFound);
             };
+            if kind != "folder" {
+                return Err(ShareError::NotFound);
+            }
             parent_id = id;
             continue;
         }
-        if let Some((id, name)) = folder {
-            return Ok((true, id, name));
-        }
-        let file: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, name FROM file \
-             WHERE tenant_id = $1 AND parent_id = $2 \
-               AND lower(name) = lower($3) AND deleted_at IS NULL",
-        )
-        .bind(link.tenant_id)
-        .bind(parent_id)
-        .bind(segment)
-        .fetch_optional(pool)
-        .await?;
-        if let Some((id, name)) = file {
-            return Ok((false, id, name));
-        }
-        return Err(ShareError::NotFound);
+        let Some((id, kind, name)) = row else {
+            return Err(ShareError::NotFound);
+        };
+        return Ok((kind == "folder", id, name));
     }
     Err(ShareError::NotFound)
 }
@@ -1082,18 +1038,18 @@ async fn collect_archive_entries(
 ) -> Result<Vec<PublicArchiveEntry>, ShareError> {
     let rows: Vec<ArchiveEntryRow> = sqlx::query_as(
         "WITH RECURSIVE sub AS ( \
-             SELECT id, name, name::text AS rel_path FROM folder \
-             WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL \
+             SELECT id, name, name::text AS rel_path FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
              UNION ALL \
-             SELECT f.id, f.name, sub.rel_path || '/' || f.name FROM folder f \
+             SELECT f.id, f.name, sub.rel_path || '/' || f.name FROM node f \
              JOIN sub ON f.parent_id = sub.id \
-             WHERE f.tenant_id = $2 AND f.deleted_at IS NULL \
+             WHERE f.tenant_id = $2 AND f.kind = 'folder' AND f.deleted_at IS NULL \
          ) \
-         SELECT sub.rel_path || '/' || file.name AS path, file.size_bytes, \
+         SELECT sub.rel_path || '/' || file.name AS path, COALESCE(file.size_bytes, 0), \
                 file.content_type, blob.bucket, blob.object_key \
          FROM sub \
-         JOIN file ON file.parent_id = sub.id AND file.tenant_id = $2 \
-                  AND file.deleted_at IS NULL \
+         JOIN node file ON file.parent_id = sub.id AND file.tenant_id = $2 \
+                       AND file.kind = 'file' AND file.deleted_at IS NULL \
          LEFT JOIN blob ON blob.id = file.blob_id AND blob.tenant_id = file.tenant_id \
                        AND blob.status = 'committed' \
          ORDER BY path ASC",
@@ -1153,7 +1109,7 @@ pub async fn resolve_public_download(
     }
     let archive_format = ArchiveFormat::parse(format)?;
     let link = authorize_public_link(pool, token, access_token).await?;
-    if link.node_type == "file" {
+    if link.kind == "file" {
         if entry_id.is_some() || path.is_some() {
             return Err(ShareError::Validation(
                 "entry/path selection is only supported for folder shares".to_owned(),
@@ -1162,12 +1118,13 @@ pub async fn resolve_public_download(
         let file = load_public_file(pool, token, access_token, None).await?;
         return Ok(PublicDownload::File(file));
     }
-    if link.node_type != "folder" {
+    if link.kind != "folder" {
         return Err(ShareError::NotFound);
     }
     let root_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM folder \
-         WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
+           AND staging_job_id IS NULL)",
     )
     .bind(link.node_id)
     .bind(link.tenant_id)
@@ -1182,7 +1139,9 @@ pub async fn resolve_public_download(
         resolve_path_in_share(pool, &link, path).await?
     } else {
         let name: String = sqlx::query_scalar(
-            "SELECT name FROM folder WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+            "SELECT name FROM node \
+             WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
+               AND staging_job_id IS NULL",
         )
         .bind(link.node_id)
         .bind(link.tenant_id)
@@ -1224,13 +1183,15 @@ pub async fn public_manifest(
     access_token: Option<&str>,
 ) -> Result<PublicManifest, ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
-    if link.node_type != "folder" {
+    if link.kind != "folder" {
         return Err(ShareError::Validation(
             "manifest is only available for folder shares".to_owned(),
         ));
     }
     let name: Option<String> = sqlx::query_scalar(
-        "SELECT name FROM folder WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+        "SELECT name FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' AND deleted_at IS NULL \
+           AND staging_job_id IS NULL",
     )
     .bind(link.node_id)
     .bind(link.tenant_id)
@@ -1253,7 +1214,7 @@ pub async fn public_manifest(
 
 #[derive(Debug, Clone, FromRow)]
 pub struct ReceivedShareItem {
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -1270,7 +1231,7 @@ pub struct ReceivedShareItem {
 #[derive(Debug, Clone, FromRow)]
 pub struct OutgoingShareItem {
     pub grant_id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
@@ -1287,7 +1248,7 @@ pub struct OutgoingShareItem {
 #[derive(Debug, Clone, FromRow)]
 pub struct PublicLinkItem {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Option<Uuid>,
@@ -1310,7 +1271,7 @@ pub struct PublicLinkItem {
 #[derive(Debug, Clone, FromRow)]
 pub struct NodeGrantItem {
     pub id: Uuid,
-    pub node_type: String,
+    pub kind: String,
     pub node_id: Uuid,
     pub grantee_type: String,
     pub grantee_id: Uuid,
@@ -1329,42 +1290,25 @@ pub async fn list_received_shares(
     offset: i64,
 ) -> Result<Vec<ReceivedShareItem>, ShareError> {
     let rows = sqlx::query_as::<_, ReceivedShareItem>(
-        "SELECT 'folder'::text AS node_type, f.id AS node_id, f.name, f.space_id, \
-                s.name AS space_name, f.parent_id, NULL::bigint AS size_bytes, \
-                NULL::text AS content_type, g.permission, g.grantee_type, \
-                g.grantee_id, f.updated_at \
+        "SELECT n.kind, n.id AS node_id, n.name, n.space_id, s.name AS space_name, \
+                n.parent_id, CASE WHEN n.kind = 'file' THEN n.size_bytes ELSE NULL::bigint END \
+                    AS size_bytes, \
+                CASE WHEN n.kind = 'file' THEN n.content_type ELSE NULL::text END AS content_type, \
+                g.permission, g.grantee_type, g.grantee_id, n.updated_at \
          FROM node_grant g \
-         JOIN folder f ON g.node_type = 'folder' AND f.id = g.node_id \
-                      AND f.tenant_id = g.tenant_id AND f.deleted_at IS NULL \
-         JOIN space s ON s.id = f.space_id AND s.tenant_id = f.tenant_id \
+         JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id AND n.deleted_at IS NULL \
+         JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
          JOIN app_user u ON u.id = $1 AND u.tenant_id = g.tenant_id AND u.status = 'active' \
          WHERE ((g.grantee_type = 'user' AND g.grantee_id = $1) \
              OR (g.grantee_type = 'team' AND EXISTS ( \
                  SELECT 1 FROM team_member tm \
                  WHERE tm.team_id = g.grantee_id AND tm.user_id = $1 \
                    AND tm.tenant_id = g.tenant_id))) \
-           AND (f.parent_id IS NULL OR EXISTS ( \
-               SELECT 1 FROM folder pf \
-               WHERE pf.id = f.parent_id AND pf.tenant_id = f.tenant_id \
-                 AND pf.deleted_at IS NULL)) \
-         UNION ALL \
-         SELECT 'file'::text, f.id, f.name, f.space_id, s.name, f.parent_id, \
-                f.size_bytes, f.content_type, g.permission, g.grantee_type, \
-                g.grantee_id, f.updated_at \
-         FROM node_grant g \
-         JOIN file f ON g.node_type = 'file' AND f.id = g.node_id \
-                    AND f.tenant_id = g.tenant_id AND f.deleted_at IS NULL \
-         JOIN space s ON s.id = f.space_id AND s.tenant_id = f.tenant_id \
-         JOIN app_user u ON u.id = $1 AND u.tenant_id = g.tenant_id AND u.status = 'active' \
-         WHERE ((g.grantee_type = 'user' AND g.grantee_id = $1) \
-             OR (g.grantee_type = 'team' AND EXISTS ( \
-                 SELECT 1 FROM team_member tm \
-                 WHERE tm.team_id = g.grantee_id AND tm.user_id = $1 \
-                   AND tm.tenant_id = g.tenant_id))) \
-           AND (f.parent_id IS NULL OR EXISTS ( \
-               SELECT 1 FROM folder pf \
-               WHERE pf.id = f.parent_id AND pf.tenant_id = f.tenant_id \
-                 AND pf.deleted_at IS NULL)) \
+           AND (n.parent_id IS NULL OR EXISTS ( \
+               SELECT 1 FROM node pf \
+               WHERE pf.id = n.parent_id AND pf.tenant_id = n.tenant_id \
+                 AND pf.kind = 'folder' AND pf.deleted_at IS NULL)) \
+           AND (n.kind = 'file' OR n.staging_job_id IS NULL) \
          ORDER BY updated_at DESC, name ASC \
          LIMIT $2 OFFSET $3",
     )
@@ -1384,38 +1328,22 @@ pub async fn list_outgoing_shares(
     offset: i64,
 ) -> Result<Vec<OutgoingShareItem>, ShareError> {
     let rows = sqlx::query_as::<_, OutgoingShareItem>(
-        "SELECT g.id AS grant_id, g.node_type, g.node_id, f.name, f.space_id, \
-                s.name AS space_name, f.parent_id, g.grantee_type, g.grantee_id, \
+        "SELECT g.id AS grant_id, n.kind, n.id AS node_id, n.name, n.space_id, \
+                s.name AS space_name, n.parent_id, g.grantee_type, g.grantee_id, \
                 CASE WHEN g.grantee_type = 'user' \
                      THEN (SELECT display_name FROM app_user WHERE id = g.grantee_id) \
                      ELSE (SELECT name FROM team WHERE id = g.grantee_id) END AS grantee_name, \
                 g.permission, g.created_at, g.updated_at \
          FROM node_grant g \
-         JOIN folder f ON g.node_type = 'folder' AND f.id = g.node_id \
-                      AND f.tenant_id = g.tenant_id AND f.deleted_at IS NULL \
-         JOIN space s ON s.id = f.space_id AND s.tenant_id = f.tenant_id \
+         JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id AND n.deleted_at IS NULL \
+         JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
          WHERE g.tenant_id = (SELECT tenant_id FROM app_user WHERE id = $1 AND status = 'active') \
+           AND (n.kind = 'file' OR n.staging_job_id IS NULL) \
            AND (g.created_by = $1 OR EXISTS ( \
                SELECT 1 FROM space_member sm \
-               WHERE sm.space_id = f.space_id AND sm.tenant_id = g.tenant_id \
+               WHERE sm.space_id = n.space_id AND sm.tenant_id = g.tenant_id \
                  AND sm.user_id = $1 AND sm.role IN ('owner', 'admin'))) \
-         UNION ALL \
-         SELECT g.id, g.node_type, g.node_id, f.name, f.space_id, s.name, f.parent_id, \
-                g.grantee_type, g.grantee_id, \
-                CASE WHEN g.grantee_type = 'user' \
-                     THEN (SELECT display_name FROM app_user WHERE id = g.grantee_id) \
-                     ELSE (SELECT name FROM team WHERE id = g.grantee_id) END, \
-                g.permission, g.created_at, g.updated_at \
-         FROM node_grant g \
-         JOIN file f ON g.node_type = 'file' AND f.id = g.node_id \
-                    AND f.tenant_id = g.tenant_id AND f.deleted_at IS NULL \
-         JOIN space s ON s.id = f.space_id AND s.tenant_id = f.tenant_id \
-         WHERE g.tenant_id = (SELECT tenant_id FROM app_user WHERE id = $1 AND status = 'active') \
-           AND (g.created_by = $1 OR EXISTS ( \
-               SELECT 1 FROM space_member sm \
-               WHERE sm.space_id = f.space_id AND sm.tenant_id = g.tenant_id \
-                 AND sm.user_id = $1 AND sm.role IN ('owner', 'admin'))) \
-         ORDER BY created_at DESC \
+         ORDER BY g.created_at DESC \
          LIMIT $2 OFFSET $3",
     )
     .bind(actor_id)
@@ -1434,23 +1362,16 @@ pub async fn list_my_public_links(
     offset: i64,
 ) -> Result<Vec<PublicLinkItem>, ShareError> {
     let rows = sqlx::query_as::<_, PublicLinkItem>(
-        "SELECT sl.id, sl.node_type, sl.node_id, \
-                COALESCE(f.name, fo.name, '(deleted node)') AS name, \
-                COALESCE(f.space_id, fo.space_id) AS space_id, \
-                s.name AS space_name, sl.token_prefix, sl.permission, \
-                sl.expires_at, sl.revoked_at, sl.created_at, sl.last_accessed_at, \
-                (sl.password_hash IS NOT NULL) AS password_protected, \
+        "SELECT sl.id, n.kind, sl.node_id, n.name, n.space_id, s.name AS space_name, \
+                sl.token_prefix, sl.permission, sl.expires_at, sl.revoked_at, sl.created_at, \
+                sl.last_accessed_at, (sl.password_hash IS NOT NULL) AS password_protected, \
                 sl.max_downloads, sl.download_count, sl.max_views, sl.view_count, \
                 sl.pinned_version_id, pv.version_no AS pinned_version_no \
          FROM share_link sl \
-         LEFT JOIN file f ON sl.node_type = 'file' AND f.id = sl.node_id \
-                         AND f.tenant_id = sl.tenant_id AND f.deleted_at IS NULL \
-         LEFT JOIN folder fo ON sl.node_type = 'folder' AND fo.id = sl.node_id \
-                            AND fo.tenant_id = sl.tenant_id AND fo.deleted_at IS NULL \
+         JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
          LEFT JOIN file_version pv ON pv.id = sl.pinned_version_id \
                                   AND pv.tenant_id = sl.tenant_id \
-         LEFT JOIN space s ON s.id = COALESCE(f.space_id, fo.space_id) \
-                          AND s.tenant_id = sl.tenant_id \
+         LEFT JOIN space s ON s.id = n.space_id AND s.tenant_id = sl.tenant_id \
          WHERE sl.created_by = $1 \
            AND sl.revoked_at IS NULL \
            AND sl.tenant_id = (SELECT tenant_id FROM app_user WHERE id = $1 AND status = 'active') \
@@ -1469,12 +1390,11 @@ pub async fn list_my_public_links(
 pub async fn list_node_grants(
     pool: &PgPool,
     actor_id: Uuid,
-    node_type: &str,
+    kind: &str,
     node_id: Uuid,
 ) -> Result<Vec<NodeGrantItem>, ShareError> {
     let mut tx = pool.begin().await?;
-    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, node_type, node_id).await?
-    else {
+    let Some((tenant_id, space_id)) = node_space_active(&mut tx, None, kind, node_id).await? else {
         return Err(ShareError::NotFound);
     };
     let role = spaces::space_role_for_user(&mut tx, space_id, actor_id)
@@ -1484,17 +1404,17 @@ pub async fn list_node_grants(
         return Err(ShareError::Forbidden);
     }
     let rows = sqlx::query_as::<_, NodeGrantItem>(
-        "SELECT g.id, g.node_type, g.node_id, g.grantee_type, g.grantee_id, \
+        "SELECT g.id, n.kind, g.node_id, g.grantee_type, g.grantee_id, \
                 CASE WHEN g.grantee_type = 'user' \
                      THEN (SELECT display_name FROM app_user WHERE id = g.grantee_id) \
                      ELSE (SELECT name FROM team WHERE id = g.grantee_id) END AS grantee_name, \
                 g.permission, g.created_at, g.updated_at \
          FROM node_grant g \
-         WHERE g.tenant_id = $1 AND g.node_type = $2 AND g.node_id = $3 \
+         JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id \
+         WHERE g.tenant_id = $1 AND g.node_id = $2 \
          ORDER BY g.created_at DESC",
     )
     .bind(tenant_id)
-    .bind(node_type)
     .bind(node_id)
     .fetch_all(&mut *tx)
     .await?;

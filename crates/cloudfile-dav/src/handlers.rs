@@ -1447,14 +1447,15 @@ async fn subtree_count(
 ) -> Result<i64, DavError> {
     let (folders, files): (i64, i64) = sqlx::query_as(
         "WITH RECURSIVE sub AS ( \
-             SELECT id FROM folder WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL \
+             SELECT id FROM node WHERE id = $1 AND space_id = $2 AND kind = 'folder' \
+               AND deleted_at IS NULL \
              UNION ALL \
-             SELECT f.id FROM folder f JOIN sub ON f.parent_id = sub.id \
-             WHERE f.space_id = $2 AND f.deleted_at IS NULL \
+             SELECT f.id FROM node f JOIN sub ON f.parent_id = sub.id \
+             WHERE f.space_id = $2 AND f.kind = 'folder' AND f.deleted_at IS NULL \
          ) \
          SELECT (SELECT count(*) FROM sub)::bigint, \
-                (SELECT count(*) FROM file WHERE space_id = $2 AND deleted_at IS NULL \
-                 AND parent_id IN (SELECT id FROM sub))::bigint",
+                (SELECT count(*) FROM node WHERE space_id = $2 AND kind = 'file' \
+                 AND deleted_at IS NULL AND parent_id IN (SELECT id FROM sub))::bigint",
     )
     .bind(folder_id)
     .bind(space_id)
@@ -1706,18 +1707,12 @@ async fn handle_lock(
         .map(|fragment| xml::plain_text(&fragment))
         .filter(|value| !value.is_empty())
         .map(|value| value.chars().take(512).collect::<String>());
-    let node_type = match &existing {
-        Some(node) if node.node.is_folder() => "folder",
-        Some(_) => "file",
-        None => "unknown",
-    };
     let (lock, token) = lock::create_lock(
         &state.pool,
         lock::NewLock {
             tenant_id: space.tenant_id(),
             space_id: space.space_id(),
             path: &path,
-            node_type,
             node_id: existing.as_ref().map(|node| node.node.id()),
             owner_user_id: auth.actor_id,
             owner_xml: owner.as_deref(),

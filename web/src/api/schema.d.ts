@@ -2270,7 +2270,7 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string | null;
             /** Format: uuid */
-            folderId: string;
+            folderId?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: date-time */

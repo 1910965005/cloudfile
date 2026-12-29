@@ -15,7 +15,6 @@ pub struct ActiveLock {
     pub tenant_id: Uuid,
     pub space_id: Uuid,
     pub node_path: String,
-    pub node_type: String,
     pub node_id: Option<Uuid>,
     pub lock_token_hash: String,
     pub owner_user_id: Uuid,
@@ -111,7 +110,7 @@ pub async fn cleanup_expired(pool: &PgPool, space_id: Uuid) -> Result<(), DavErr
 pub async fn active_locks(pool: &PgPool, space_id: Uuid) -> Result<Vec<ActiveLock>, DavError> {
     cleanup_expired(pool, space_id).await?;
     sqlx::query_as::<_, ActiveLock>(
-        "SELECT id, tenant_id, space_id, node_path, node_type, node_id, lock_token_hash, \
+        "SELECT id, tenant_id, space_id, node_path, node_id, lock_token_hash, \
                 owner_user_id, owner_xml, scope, depth, timeout_seconds, expires_at, created_at \
          FROM dav_lock WHERE space_id = $1 AND expires_at > now() \
          ORDER BY node_path, created_at",
@@ -163,7 +162,6 @@ pub struct NewLock<'a> {
     pub tenant_id: Uuid,
     pub space_id: Uuid,
     pub path: &'a str,
-    pub node_type: &'a str,
     pub node_id: Option<Uuid>,
     pub owner_user_id: Uuid,
     pub owner_xml: Option<&'a str>,
@@ -198,7 +196,7 @@ pub async fn create_lock(
         .await
         .map_err(dav_db_error)?;
     let existing = sqlx::query_as::<_, ActiveLock>(
-        "SELECT id, tenant_id, space_id, node_path, node_type, node_id, lock_token_hash, \
+        "SELECT id, tenant_id, space_id, node_path, node_id, lock_token_hash, \
                 owner_user_id, owner_xml, scope, depth, timeout_seconds, expires_at, created_at \
          FROM dav_lock WHERE space_id = $1 AND expires_at > now() FOR UPDATE",
     )
@@ -218,17 +216,16 @@ pub async fn create_lock(
     }
     let lock = sqlx::query_as::<_, ActiveLock>(
         "INSERT INTO dav_lock \
-         (id, tenant_id, space_id, node_path, node_type, node_id, lock_token_hash, \
+         (id, tenant_id, space_id, node_path, node_id, lock_token_hash, \
           owner_user_id, owner_xml, scope, depth, timeout_seconds, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
-         RETURNING id, tenant_id, space_id, node_path, node_type, node_id, lock_token_hash, \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+         RETURNING id, tenant_id, space_id, node_path, node_id, lock_token_hash, \
                    owner_user_id, owner_xml, scope, depth, timeout_seconds, expires_at, created_at",
     )
     .bind(id)
     .bind(input.tenant_id)
     .bind(input.space_id)
     .bind(&path)
-    .bind(input.node_type)
     .bind(input.node_id)
     .bind(&token_hash)
     .bind(input.owner_user_id)
@@ -265,7 +262,7 @@ pub async fn refresh_lock(
             "UPDATE dav_lock \
              SET timeout_seconds = $4, expires_at = $5 \
              WHERE space_id = $1 AND node_path = $2 AND lock_token_hash = $3 AND expires_at > now() \
-             RETURNING id, tenant_id, space_id, node_path, node_type, node_id, lock_token_hash, \
+             RETURNING id, tenant_id, space_id, node_path, node_id, lock_token_hash, \
                        owner_user_id, owner_xml, scope, depth, timeout_seconds, expires_at, created_at",
         )
         .bind(space_id)

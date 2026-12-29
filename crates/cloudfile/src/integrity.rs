@@ -169,14 +169,10 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             "active public share links reference a missing file or folder",
             "SELECT sl.id::text, count(*) OVER() AS total \
              FROM share_link sl \
+             LEFT JOIN node n ON n.id = sl.node_id AND n.tenant_id = sl.tenant_id \
              WHERE sl.revoked_at IS NULL \
                AND (sl.expires_at IS NULL OR sl.expires_at > now()) \
-               AND ( \
-                 (sl.node_type = 'file' AND NOT EXISTS ( \
-                   SELECT 1 FROM file f WHERE f.id = sl.node_id AND f.tenant_id = sl.tenant_id)) \
-                 OR (sl.node_type = 'folder' AND NOT EXISTS ( \
-                   SELECT 1 FROM folder fo WHERE fo.id = sl.node_id AND fo.tenant_id = sl.tenant_id)) \
-               ) \
+               AND n.id IS NULL \
              ORDER BY sl.id LIMIT 5",
         )
         .await?;
@@ -188,10 +184,8 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             "node grants reference a missing file or folder",
             "SELECT ng.id::text, count(*) OVER() AS total \
              FROM node_grant ng \
-             WHERE (ng.node_type = 'file' AND NOT EXISTS ( \
-                      SELECT 1 FROM file f WHERE f.id = ng.node_id AND f.tenant_id = ng.tenant_id)) \
-                OR (ng.node_type = 'folder' AND NOT EXISTS ( \
-                      SELECT 1 FROM folder fo WHERE fo.id = ng.node_id AND fo.tenant_id = ng.tenant_id)) \
+             LEFT JOIN node n ON n.id = ng.node_id AND n.tenant_id = ng.tenant_id \
+             WHERE n.id IS NULL \
              ORDER BY ng.id LIMIT 5",
         )
         .await?;
@@ -218,13 +212,9 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             "unexpired WebDAV locks reference a missing file or folder",
             "SELECT dl.id::text, count(*) OVER() AS total \
              FROM dav_lock dl \
-             WHERE dl.expires_at > now() AND dl.node_type IN ('file', 'folder') \
-               AND ( \
-                 (dl.node_type = 'file' AND NOT EXISTS ( \
-                   SELECT 1 FROM file f WHERE f.id = dl.node_id AND f.tenant_id = dl.tenant_id)) \
-                 OR (dl.node_type = 'folder' AND NOT EXISTS ( \
-                   SELECT 1 FROM folder fo WHERE fo.id = dl.node_id AND fo.tenant_id = dl.tenant_id)) \
-               ) \
+             WHERE dl.expires_at > now() AND dl.node_id IS NOT NULL \
+               AND NOT EXISTS ( \
+                 SELECT 1 FROM node n WHERE n.id = dl.node_id AND n.tenant_id = dl.tenant_id) \
              ORDER BY dl.id LIMIT 5",
         )
         .await?;
@@ -235,14 +225,15 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             Severity::Error,
             "files have a missing/inconsistent current version pointer or size/blob mismatch",
             "SELECT f.id::text, count(*) OVER() AS total \
-             FROM file f \
+             FROM node f \
              LEFT JOIN file_version v ON v.id = f.current_version_id AND v.tenant_id = f.tenant_id \
-             WHERE f.current_version_id IS NULL \
+             WHERE f.kind = 'file' \
+               AND (f.current_version_id IS NULL \
                 OR v.id IS NULL \
-                OR v.file_id <> f.id \
+                OR v.node_id <> f.id \
                 OR f.current_version_no IS DISTINCT FROM v.version_no \
                 OR f.size_bytes <> v.size_bytes \
-                OR f.blob_id IS DISTINCT FROM v.blob_id \
+                OR f.blob_id IS DISTINCT FROM v.blob_id) \
              ORDER BY f.id LIMIT 5",
         )
         .await?;
@@ -253,10 +244,11 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             Severity::Error,
             "files with bytes are missing a committed blob or use a cross-tenant/deleted blob",
             "SELECT f.id::text, count(*) OVER() AS total \
-             FROM file f \
+             FROM node f \
              LEFT JOIN blob b ON b.id = f.blob_id AND b.tenant_id = f.tenant_id \
-             WHERE (f.size_bytes > 0 AND f.blob_id IS NULL) \
-                OR (f.blob_id IS NOT NULL AND (b.id IS NULL OR b.status <> 'committed')) \
+             WHERE f.kind = 'file' \
+               AND ((COALESCE(f.size_bytes, 0) > 0 AND f.blob_id IS NULL) \
+                OR (f.blob_id IS NOT NULL AND (b.id IS NULL OR b.status <> 'committed'))) \
              ORDER BY f.id LIMIT 5",
         )
         .await?;
@@ -284,7 +276,8 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
              FROM blob b \
              WHERE b.status = 'committed' \
                AND NOT EXISTS ( \
-                 SELECT 1 FROM file f WHERE f.tenant_id = b.tenant_id AND f.blob_id = b.id) \
+                 SELECT 1 FROM node f WHERE f.tenant_id = b.tenant_id AND f.kind = 'file' \
+                   AND f.blob_id = b.id) \
                AND NOT EXISTS ( \
                  SELECT 1 FROM file_version v WHERE v.tenant_id = b.tenant_id AND v.blob_id = b.id) \
                AND NOT EXISTS ( \
@@ -303,9 +296,9 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
              WHERE q.used_bytes <> ( \
                SELECT COALESCE(SUM(COALESCE(( \
                  SELECT SUM(v.size_bytes) FROM file_version v \
-                 WHERE v.tenant_id = f.tenant_id AND v.file_id = f.id), f.size_bytes)), 0)::bigint \
-               FROM file f \
-               WHERE f.tenant_id = q.tenant_id AND f.space_id = q.space_id \
+                 WHERE v.tenant_id = f.tenant_id AND v.node_id = f.id), f.size_bytes)), 0)::bigint \
+               FROM node f \
+               WHERE f.tenant_id = q.tenant_id AND f.space_id = q.space_id AND f.kind = 'file' \
                  AND (f.deleted_at IS NULL OR f.trash_batch IS NOT NULL) \
              ) \
              ORDER BY q.space_id LIMIT 5",
@@ -383,7 +376,10 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
              LEFT JOIN file_version v ON v.id = sl.pinned_version_id \
              WHERE sl.pinned_version_id IS NOT NULL \
                AND (v.id IS NULL OR v.tenant_id <> sl.tenant_id \
-                    OR sl.node_type <> 'file' OR v.file_id <> sl.node_id) \
+                    OR v.node_id <> sl.node_id \
+                    OR NOT EXISTS ( \
+                      SELECT 1 FROM node n WHERE n.id = sl.node_id \
+                        AND n.tenant_id = sl.tenant_id AND n.kind = 'file')) \
              ORDER BY sl.id LIMIT 5",
         )
         .await?;
