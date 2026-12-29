@@ -11,6 +11,7 @@ use crate::{
     metadata::{self, File, MetadataError},
     quota,
     spaces::{self, SpaceError, SpaceRole},
+    tags,
 };
 
 type CopiedBlob = (Uuid, String, Option<String>, Option<String>, Option<String>);
@@ -272,6 +273,8 @@ pub async fn copy_file(
             copied_blob.as_ref().map(|(id, _, _, _, _)| *id),
         )
         .await?;
+        tags::copy_node_tags_conn(&mut tx, Some(actor_id), file_id, file.id, target_space_id)
+            .await?;
         if source.size_bytes > 0 {
             sqlx::query(
                 "UPDATE space_quota SET used_bytes = used_bytes + $2, updated_at = now() \

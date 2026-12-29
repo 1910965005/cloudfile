@@ -18,6 +18,7 @@ use crate::{
     metadata::{self, MetadataError, NodeRef},
     spaces::{self, SpaceError, SpaceRole},
     sync::{self, SyncError},
+    tags,
     task::{self, NewTask},
 };
 
@@ -482,6 +483,7 @@ type SourceBlobRow = (
 
 #[derive(FromRow)]
 struct SourceFileRow {
+    id: Uuid,
     name: String,
     size_bytes: i64,
     content_type: Option<String>,
@@ -683,6 +685,14 @@ async fn copy_one_file(
             .execute(&mut *tx)
             .await?;
         }
+        tags::copy_node_tags_conn(
+            &mut tx,
+            job.created_by,
+            source_file.id,
+            file.id,
+            job.target_space_id,
+        )
+        .await?;
         sqlx::query(
             "UPDATE copy_job \
              SET quota_reserved_bytes = GREATEST(0, quota_reserved_bytes - $2), \
@@ -729,6 +739,18 @@ async fn copy_tree_recursive(
     if job_status(state.pool, state.job.id).await? != "running" {
         return Err(CopyJobError::Cancelled);
     }
+    {
+        let mut tx = state.pool.begin().await?;
+        tags::copy_node_tags_conn(
+            &mut tx,
+            state.job.created_by,
+            source_node_id,
+            dest_folder_id,
+            state.job.target_space_id,
+        )
+        .await?;
+        tx.commit().await?;
+    }
     let folders: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM node \
          WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 AND kind = 'folder' \
@@ -740,7 +762,7 @@ async fn copy_tree_recursive(
     .fetch_all(state.pool)
     .await?;
     let files = sqlx::query_as::<_, SourceFileRow>(
-        "SELECT name, COALESCE(size_bytes, 0) AS size_bytes, content_type, blob_id FROM node \
+        "SELECT id, name, COALESCE(size_bytes, 0) AS size_bytes, content_type, blob_id FROM node \
          WHERE tenant_id = $1 AND space_id = $2 AND parent_id = $3 AND kind = 'file' \
            AND deleted_at IS NULL ORDER BY lower(name), id",
     )
