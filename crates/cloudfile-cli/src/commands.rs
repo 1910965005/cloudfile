@@ -3120,7 +3120,7 @@ fn emit_tag_list(output: &Output, value: &Value) {
         output.print_json(value);
         return;
     }
-    let rows = value
+    let rows: Vec<Vec<String>> = value
         .as_array()
         .into_iter()
         .flatten()
@@ -3201,7 +3201,7 @@ async fn cmd_favorites(
             if output.json {
                 output.print_json(&value);
             } else {
-                let rows = value
+                let rows: Vec<Vec<String>> = value
                     .get("items")
                     .and_then(Value::as_array)
                     .into_iter()
@@ -3285,7 +3285,7 @@ async fn cmd_comments(
             if output.json {
                 output.print_json(&value);
             } else {
-                let rows = value
+                let rows: Vec<Vec<String>> = value
                     .get("items")
                     .and_then(Value::as_array)
                     .into_iter()
