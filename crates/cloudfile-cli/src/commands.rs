@@ -3094,13 +3094,13 @@ async fn cmd_tags(
             if let Some(ids) = space_tags {
                 body.insert(
                     "spaceTagIds".to_owned(),
-                    json!(ids.iter().map(Uuid::to_string).collect::<Vec<_>>()),
+                    json!(ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
                 );
             }
             if let Some(ids) = personal_tags {
                 body.insert(
                     "personalTagIds".to_owned(),
-                    json!(ids.iter().map(Uuid::to_string).collect::<Vec<_>>()),
+                    json!(ids.iter().map(|id| id.to_string()).collect::<Vec<_>>()),
                 );
             }
             let value = client

@@ -85,6 +85,10 @@ export function FileDetailsDrawer({
   const queryClient = useQueryClient();
   const toast = useToast();
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe });
+  const [newTagName, setNewTagName] = useState("");
+  const [commentBody, setCommentBody] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingBody, setEditingBody] = useState("");
   const tagsQuery = useQuery({
     queryKey: ["node-tags", entry.id],
     queryFn: () => getNodeTags(entry.id),
@@ -190,11 +194,6 @@ export function FileDetailsDrawer({
     },
     onError: (error) => toast.notify(error.message, "error"),
   });
-  const [newTagName, setNewTagName] = useState("");
-  const [commentBody, setCommentBody] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingBody, setEditingBody] = useState("");
-
   function submitNewTag(kind: "space" | "personal", event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = newTagName.trim();
