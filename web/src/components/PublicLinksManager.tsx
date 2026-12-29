@@ -258,28 +258,30 @@ export function PublicLinksManager() {
                           </span>
                         </div>
                       </td>
-                      <td className="public-link-cell">
-                        {item.token ? (
-                          <>
-                            <code className="public-link-url" title={shareUrl(item.token)}>
-                              {shareUrl(item.token)}
-                            </code>
-                            <button
-                              className="icon-button compact"
-                              type="button"
-                              aria-label={`复制公开链接 ${item.name}`}
-                              title="复制链接"
-                              onClick={() => void copyLink(item.token!)}
-                            >
-                              <Copy size={14} />
-                            </button>
-                          </>
-                        ) : (
-                          <div className="cell-stack">
-                            <code>{item.tokenPrefix}…</code>
-                            <span className="cell-muted">旧链接无法恢复原链接，请重新生成</span>
-                          </div>
-                        )}
+                      <td>
+                        <div className="public-link-cell-inner">
+                          {item.token ? (
+                            <>
+                              <code className="public-link-url" title={shareUrl(item.token)}>
+                                {shareUrl(item.token)}
+                              </code>
+                              <button
+                                className="icon-button compact"
+                                type="button"
+                                aria-label={`复制公开链接 ${item.name}`}
+                                title="复制链接"
+                                onClick={() => void copyLink(item.token!)}
+                              >
+                                <Copy size={14} />
+                              </button>
+                            </>
+                          ) : (
+                            <div className="cell-stack">
+                              <code>{item.tokenPrefix}…</code>
+                              <span className="cell-muted">旧链接无法恢复原链接，请重新生成</span>
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <div className="cell-stack">
