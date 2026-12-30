@@ -8,7 +8,10 @@
 use serde_json::Value;
 use uuid::Uuid;
 
-use cloudfile_sdk::{error::KernelError, transport::ApiClient};
+use cloudfile_sdk::{
+    error::{ErrorKind, KernelError},
+    transport::ApiClient,
+};
 
 type PathResult<T> = Result<T, KernelError>;
 
@@ -301,9 +304,10 @@ pub async fn resolve_folder_in_space(
     );
     match client.get_json(&request_path).await {
         Ok(value) => Ok(folder_from_value(space_id, value)?),
-        Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND => Err(
-            KernelError::not_found(format!("folder not found: {}", segments.join("/"))),
-        ),
+        Err(error) if error.kind == ErrorKind::NotFound => Err(KernelError::not_found(format!(
+            "folder not found: {}",
+            segments.join("/")
+        ))),
         Err(error) => Err(error),
     }
 }
@@ -355,7 +359,7 @@ pub async fn resolve_node_in_space(
     );
     match client.get_json(&folder_path).await {
         Ok(value) => return NodeInfo::from_folder(&value),
-        Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND => {}
+        Err(error) if error.kind == ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
     let file_name = segments
@@ -401,7 +405,7 @@ pub async fn resolve_node_any(
 pub async fn resolve_node_by_id(client: &ApiClient, id: Uuid) -> PathResult<NodeInfo> {
     match client.get_json(&format!("/api/v1/folders/{id}")).await {
         Ok(value) => return NodeInfo::from_folder(&value),
-        Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND => {}
+        Err(error) if error.kind == ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
     let value = client.get_json(&format!("/api/v1/files/{id}")).await?;
@@ -561,7 +565,7 @@ pub async fn resolve_or_create_folder(
     }
     match resolve_folder_in_space(client, space_id, normalized).await {
         Ok(target) => Ok(target),
-        Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND && create_missing => {
+        Err(error) if error.kind == ErrorKind::NotFound && create_missing => {
             let folder_id = ensure_folder_path(client, space_id, normalized).await?;
             let name = normalized
                 .rsplit('/')
