@@ -22,7 +22,7 @@
 | 4 | K2b sdk 认证与 SSE | `feat/v0.10-k2b-sdk-auth-sse` | [x] 实现完成（待合并记录回填） | 设备流 login/logout、CLI 文件 CredentialStore 接线、Token 过期/TokenSource 占位、SSE 客户端（解析/重连/取消） | PR 待填 / CI 待填 |
 | 5 | K2c sdk DTO 与契约测试 | `feat/v0.10-k2c-sdk-dto-contract` | [x] 实现完成（待合并记录回填） | 核心域手写强类型 DTO、外围通用 JSON 服务封装基础、Rust↔OpenAPI 契约测试、生成器评估记录 | PR 待填 / CI 待填 |
 | 6 | K3a transfer 内核 | `feat/v0.10-k3a-transfer-kernel` | [x] 实现完成（待合并记录回填） | 上传单次/分片/直传回退/并发/续传/CRC、下载 Range/版本、进度/取消/FileWriter 测试 | PR 待填 / CI 待填 |
-| 7 | K3b CLI 切换 sdk+transfer | `feat/v0.10-k3b-cli-sdk-transfer` | [ ] | CLI 网络/登录/传输切换内核，删除重复传输逻辑；现有 CLI/真实 API 测试全绿 | PR #待填 |
+| 7 | K3b CLI 切换 sdk+transfer | `feat/v0.10-k3b-cli-sdk-transfer` | [x] 实现完成（待合并记录回填） | CLI 网络/登录/传输切换内核，删除重复传输逻辑；现有 CLI/真实 API 测试全绿 | PR 待填 / CI 待填 |
 | 8 | K4a store 与 v2 状态后端 | `feat/v0.10-k4a-store-state` | [ ] | `StateStore` trait、JSON v2 模型/原子写/v1 报错、LocalFs/Clock、ContentCache trait、SQLite DDL 文档（无实现/无驱动） | PR #待填 |
 | 9 | K4b sync 内核与 CLI 切换 | `feat/v0.10-k4b-sync-kernel` | [ ] | 同步引擎 pull/push/status/watch/raw/410/冲突、SSE+轮询兜底、CLI v2 状态与 `sync pull --reset`、删除旧 sync 逻辑、预留接口 | PR #待填 |
 | 10 | K5 CLI 外壳收口与黄金测试 | `feat/v0.10-k5-cli-shell` | [ ] | 全域网关/领域服务下沉 `cloudfile-client`、CLI 仅外壳；golden fixtures/输出/退出码/配置/shell/sync v2/watch；旧/新对照记录 | PR #待填 |
