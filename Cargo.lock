@@ -868,6 +868,10 @@ dependencies = [
 [[package]]
 name = "cloudfile-store"
 version = "0.9.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "cloudfile-storage"
