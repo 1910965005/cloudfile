@@ -4245,6 +4245,6 @@ impl PatchExt for ApiClient {
                 true,
             )
             .await?;
-        response.into_json()
+        Ok(response.into_json()?)
     }
 }
