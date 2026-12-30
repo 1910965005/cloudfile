@@ -1,0 +1,11 @@
+[package]
+name = "cloudfile-sync"
+version = "0.9.0"
+edition = "2024"
+publish = false
+description = "Synchronization engine for the shared cloudfile client kernel"
+
+[dependencies]
+cloudfile-sdk = { path = "../cloudfile-sdk" }
+cloudfile-store = { path = "../cloudfile-store" }
+cloudfile-transfer = { path = "../cloudfile-transfer" }
