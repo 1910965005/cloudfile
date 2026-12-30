@@ -1,11 +1,12 @@
-# cloudfile 当前状态与任务规划（v0.9）
+# cloudfile 当前状态与任务规划（v0.9 + v0.10 规划）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 历史阶段交付与当前任务规划；当前状态以 [STATUS.md](STATUS.md) 为准（v0.6.0 F2 已完成，M21-M23 冻结） |
-| 日期 | 2026-12-28 |
-| 对应架构 | [架构设计 v0.9](architecture.md) |
-| 对应决策 | [决策记录 v0.9](decisions.md) |
+| 文档状态 | 历史阶段交付与当前任务规划；当前状态以 [STATUS.md](STATUS.md) 为准（最新正式版本 `v0.9.0`；v0.10 方向 1 K0 规划完成，K1–K7 待实施；M21-M23 冻结） |
+| 日期 | 2026-12-30 |
+| 对应架构 | [架构设计](architecture.md)（v0.9.1 实现基线 + v0.10 规划第 34 节） |
+| 对应决策 | [决策记录](decisions.md)（含 v0.10 KD1–KD14） |
+| v0.10 规划 | [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md) |
 | 接口契约 | [API 契约与接口规范](api-contract.md) |
 | Web 指南 | [Web 界面需求与开发指南](web-ui-guide.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
@@ -13,7 +14,7 @@
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 M11 共享安全与授权管理，以及后续规划与验收标准 |
 
-> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前 v0.5 完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.6.0`（F2 + F1 + F0 + M18/M19/M20）；M21-M23 继续冻结。
+> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20）；M21-M23 继续冻结。v0.10 方向 1（共享 Rust 内核/CLI 拆分/Web 平台边界）处于 K0 规划完成、K1–K7 待实施，规范与 13 PR 拆分见 [v0.10 规划](v0.10-kernel-cli-web-plan.md)，进度见 [PROGRESS.md](../PROGRESS.md)。
 
 ## 1. 历史阶段与规划总览
 

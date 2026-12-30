@@ -1,5 +1,7 @@
 # cloudfile Wiki · 操作手册首页
-> **v0.9.0 已发布**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；详见 [v0.9.0 规范与验收](../v0.9.0-profile-links-storage.md) 与 [发布说明](Release-Notes.md)。
+> **v0.10.0 规划中（未发布）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）已完成 K0 规划，按 K1–K7 共 13 个 PR 分步实施，仅最终发布 `v0.10.0`；详见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）与 [PROGRESS.md](../../PROGRESS.md)。
+
+> **v0.9.0 已发布（当前最新正式版本）**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；详见 [v0.9.0 规范与验收](../v0.9.0-profile-links-storage.md) 与 [发布说明](Release-Notes.md)。
 
 > **v0.8.1 已发布（历史）**：Web 体验修复（字号/密度、详情抽屉二级 Tab、搜索/收藏视图与缩略图、活动分段加载、上传队列/目录上传、共享来源导航、设置二级页）；详见 [v0.8.1 规范与验收](../v0.8.1-web-experience.md)。
 
@@ -16,7 +18,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.9.0` 已发布**（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.9.0` 已发布（当前最新正式版本）**（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。**`v0.10.0` 方向 1 处于 K0 规划完成、K1–K7 待实施（未发布，不视为可用）**。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.9.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.9.0)（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
@@ -50,7 +52,8 @@
 | [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.9.0（第二阶段+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
 | [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
-| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前阶段 v0.9.0 与历史阶段的 v0.8.1/F4 等目标、PR 与验证记录 |
+| [v0.10 内核/CLI/Web 规划](../v0.10-kernel-cli-web-plan.md) | 架构/开发/评审 | 共享 Rust 内核 crate/依赖、CLI 拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分、测试与验收（K0 规划已确认，K1–K7 待实施） |
+| [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前阶段 v0.10 方向 1 的 13 个 PR 分步进度与历史阶段 v0.9.0/v0.8.1/F4 等目标、PR 与验证记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
 | [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.x 范围：M18 共享限流、M19 边缘/部署、M20 TOTP；M17 已取消 |
 | [v0.5.0 规划与设计](../v0.5.0-planning.md) | 架构/开发/评审 | v0.5.0 修订决策、架构、接口目标、缺口与验收清单 |
@@ -58,7 +61,7 @@
 | [设计与工程标准](../design-standards.md) | 所有人 | 架构/API/数据库/任务/安全/前端/测试/文档标准与评审清单 |
 | [共享与 WebDAV 架构](../sharing-webdav-architecture.md)、[文件版本架构](../file-versions-architecture.md)、[异步复制与清理架构](../async-copy-cleanup-architecture.md) | 架构/开发 | 领域详细设计 |
 | [成本与价格文档](../pricing-and-cost.md) | 负责人/财务/运维 | 部署成本模型、档位预算示例、可选商业化定价 |
-| [架构设计 v0.9](../architecture.md)、[决策记录](../decisions.md)、[部署优化架构](../deployment-optimization-architecture.md) | 架构/开发 | 架构背景、决策与部署演进 |
+| [架构设计](../architecture.md)、[决策记录](../decisions.md)、[部署优化架构](../deployment-optimization-architecture.md) | 架构/开发 | 架构背景、决策与部署演进（含 v0.10 第 34 节与 KD1–KD14） |
 
 ## 3. 角色与权限速查
 
@@ -91,6 +94,7 @@
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；搜索不做文件内容/OCR 全文检索（已有 Playwright 路由 mock 截图视觉回归门禁，未接入完整后端 E2E）
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
 - **v0.5.9 已发布（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `cloudfile db check`、PostgreSQL 备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描；无新增迁移与 Web 界面变更。见 [F0 验收](../f0-acceptance.md)。
+- **v0.10.0 规划中（未发布，K0 完成，K1–K7 待实施）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分与同步状态 `version: 2` 干净格式（旧 v1 不兼容，需 `sync pull --reset`）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；SQLite/内容缓存仅定义 trait/DDL/文档；默认零服务端 API/迁移变更。详见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md) 与 [STATUS.md](../STATUS.md)。
 - **v0.9.0 已发布（第二阶段增强）**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额统计；迁移 `0026`/`0027`；详见 [v0.9.0 规范与验收](../v0.9.0-profile-links-storage.md) 与 [发布说明](Release-Notes.md)。
 - **v0.8.1 已发布（Web 体验修复）**：字号/密度、详情二级 Tab、版本徽章、搜索/收藏视图与缩略图、活动分段加载、上传队列/目录上传、共享来源导航、设置二级页；无新增迁移（保持 `0001`–`0025`）；详见 [v0.8.1 规范与验收](../v0.8.1-web-experience.md) 与 [发布说明](Release-Notes.md)。
 - **v0.8.0 已发布（F4）**：WinUI 3 + OneDrive 单设计系统与 light/dark/system、品牌/PWA、全站 Web 重做、异步/乐观/确认/分页/URL 筛选/无障碍/响应式、CLI 质量、独立测试与 Playwright 视觉回归门禁；无新增迁移（保持 `0001`–`0025`）；详见 [F4 验收](../f4-acceptance.md) 与 [发布说明](Release-Notes.md)。

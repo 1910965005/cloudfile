@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档状态 | 历史规划与后续路线；当前实际状态统一见 [STATUS.md](STATUS.md) |
-| 日期 | 2026-12-28 |
-| 当前生产基线 | `v0.6.0`（F2 + F1 + F0 + M18/M19/M20 已发布）；M21-M23 冻结，不在发布声明中 |
-| 相关文档 | [架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
+| 日期 | 2026-12-30 |
+| 当前生产基线 | `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20 已发布）；v0.10 方向 1 K0 规划完成、K1–K7 待实施；M21-M23 冻结，不在发布声明中 |
+| 相关文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
 ## 1. 项目定位与目标
@@ -204,6 +204,8 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 ## 4. 后续路线规划与任务拆分
 
 ### 4.1 规划原则
+
+> **v0.10 方向 1 基础批次（K0 规划已确认，K1–K7 待实施）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分（同步状态升级为 `version: 2` 干净格式，旧 v1 不兼容）、Web `PlatformProvider` 平台适配边界；13 个 PR 分步实施，仅最终发布 `v0.10.0`。SQLite/内容缓存本批次只定义 trait/DDL/文档；默认零服务端 API/迁移变更。完整规范/验收见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，执行进度见 [PROGRESS.md](../PROGRESS.md)。该规划不改变下方历史阶段路线记录的已完成状态。
 
 1. 先补齐核心数据生命周期（文件版本、移动/复制一致性、回收站批量），再扩展高级内容能力（视频/PDF/Office、扫描/去重）。
 2. 每个能力必须具备权限、审计、配额、清理任务、失败重试、指标/日志与 OpenAPI 契约，不交付孤立 UI。

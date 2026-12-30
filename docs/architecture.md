@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效架构基线（v0.8 首批 M6-M10、M11、独立 cloudfile-cli 与发布/Compose 组首期实现收敛） |
-| 架构版本 | v0.9.1 |
-| 日期 | 2026-12-29（v0.6.0 F2 统一 node 模型修订） |
-| 上一版本 | v0.9 → v0.9.1（CLI 独立化增量） |
-| 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
-| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与发布状态以 [STATUS.md](STATUS.md) 为准 |
+| 文档状态 | 当前有效架构基线（v0.9.1 实现收敛）+ v0.10 方向 1 客户端内核/CLI/Web 规划（K0 文档先行，未实施） |
+| 架构版本 | v0.9.1 实现基线 + v0.10 规划 |
+| 日期 | 2026-12-30（v0.10 客户端内核规划修订） |
+| 上一版本 | v0.9 → v0.9.1（CLI 独立化增量）；v0.10 规划见第 34 节 |
+| 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
+| 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与发布状态以 [STATUS.md](STATUS.md) 为准；第 34 节为 v0.10 规划，未合并/未验收前不得视为已实现 |
 
 ## 版本记录
 
@@ -22,6 +22,7 @@
 | v0.7 | 2026-12-24 | 新增全客户端变更流与增量同步架构：持久化空间变更日志、事务内序号/outbox 追加、opaque 游标 `v2:<generation>:<seq>`（v0.6.0 起；旧 v1 返回 410 reset）、快照+增量拉取、PostgreSQL LISTEN/NOTIFY + SSE 轻量通知、checkpoint/compaction 分代快照与日志清理、统一客户端同步状态机与阶段 10 规划；详细协议见 `docs/sync-protocol.md` |
 | v0.9.1 | 2026-12-26 | 将 CLI 从服务端二进制剥离为独立 crate/二进制 `cloudfile-cli`（`cloudfile cli` 自动发现并转交）；落地 CLI-1 ~ CLI-5 首期：配置/profile/临时 Token、脚本约定与退出码、完整 API 对齐命令、proxy/direct/CRC64NVME/分片并发/续传传输引擎、基于快照+游标的本地 pull/push/status/watch 同步引擎、真实 API 集成测试与三平台构建支持 |
 | v0.9 | 2026-12-26 | v0.8 首批能力实现收敛与架构加固：共享下载/版本/WebDAV/CLI、M9 异步复制/回收站批量/高性能清理、M10 文件请求/搜索/活动/Webhook 首期落地；补充异步 job/batch/Webhook 接口契约、staging/配额/外键清理与队列边界、Web 位置栏/类型展示/配额单位/移动端视口等实现标准；明确下一阶段 7.1/7.2 分享增强与内部授权管理为下一大进程（M11 已于 2026-12-26 首期落地） |
+| v0.10（规划） | 2026-12-30 | 方向 1 基础批次规划：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 平台适配边界；SQLite/内容缓存仅预留 trait/DDL/文档；13 个 PR（K0–K7）分步实施；仅文档先行，未实现部分不视为已交付 |
 
 历史版本通过 Git 标签 `arch-v0.1`、`arch-v0.2`、`arch-v0.3`、`arch-v0.4`、`arch-v0.5`、`arch-v0.6`、`arch-v0.7` 保存；工作区中的 `docs/architecture.md` 始终代表当前有效版本。
 
@@ -965,3 +966,16 @@ F4 不新增业务功能/API/数据库迁移，聚焦交付质量与界面统一
 - **分页与 URL 状态**：收藏/评论/搜索统一 20/50/100/200 默认 50；搜索仅将筛选条件同步 URL，不记录分页。
 - **CLI**：默认表格列稳定，F3 新字段仅在 `--detail` 展示；`--json` 完整原始响应；多行文本单行化、空结果提示、参数校验与 mock 测试。
 - **测试**：独立 Web 测试与共享 mock、CLI mock 测试；最终发版前引入 Playwright 截图/视觉回归作为发布门禁。
+
+## 34. v0.10 方向 1：共享 Rust 客户端内核、CLI 拆分与 Web 平台适配边界（规划）
+
+> 状态：K0 规划已确认并写入文档；实施按 K1–K7 分步推进，合并前不视为已实现。详细规范、公共边界、状态格式、SQLite DDL 预留、PR 拆分与验收见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD1–KD14。
+
+- **基线**：`v0.9.0` + 文档回填（`main` `31539c3`）；13 张 Playwright 视觉基线；已发布迁移 `0001`–`0027` 保持不可变。
+- **共享内核**：新增 `cloudfile-sdk`（API/认证/错误/重试/取消/配置/profile/SSE/核心 DTO/路径服务）、`cloudfile-transfer`（上传/下载/分片/直传/续传/CRC/Range/原子落盘/进度取消）、`cloudfile-store`（`StateStore` trait + JSON v2 状态后端 + 预留内容缓存 trait/SQLite DDL/自检接口）、`cloudfile-sync`（pull/push/status/watch、410、冲突、SSE 唤醒 + 轮询兜底、预留选择性同步/离线队列/事件接口）及薄聚合 `cloudfile-client`（re-export + 全部域高层服务）。
+- **依赖方向**：`client → sync/transfer/sdk/store`，`sync → sdk/transfer/store`，`transfer → sdk/store`，`sdk`/`store` 不依赖其他内核 crate；内核禁止依赖服务端 crate、CLI UI 依赖（`clap`/`reedline`/`nu-ansi-term`）与 `axum`/`sqlx`/`rusqlite`；由 CI 边界脚本强制。内核只经公开 REST API 通信，不依赖服务端数据库/对象存储 SDK。
+- **CLI「内核库 + 外壳」**：所有域业务编排（含 share/file-requests/admin/webhook 等）进入内核服务；CLI 仅保留 clap 参数/help、输出/颜色、交互 shell、退出码/错误渲染、配置路径/0600 文件实现与 CLI 展示。CLI 同步状态切换为新的干净 `.cloudfile-sync.json` `version: 2` 格式（同一路径），旧 v1 不自动迁移，报错并提示 `sync pull --reset` 重新同步；`sync watch` 升级为 SSE 唤醒 + 固定轮询兜底，SSE 失败自动降级纯轮询并 stderr 告警一次，不新增 watch CLI 参数。允许有明确收益的破坏性 CLI 调整，但须在 PR/对照记录列明，K5 建立新 golden 基线。
+- **SQLite 与内容缓存**：本批次只定义 trait、DDL 与文档，不引入 `sqlx`/`rusqlite`、不实现 SQLite/内容缓存；目标 schema（`account`/`space`/`node`/`local_file`/`hydration`/`offline_item`/`pending_op`/`content_cache` 等）仅作为后续 Windows/Android 批次输入。
+- **Web 平台边界**：`web/src/platform/` 定义 `PlatformProvider`（transport/auth/capabilities/files/media/environment），采用全局 runtime provider + React context/hook；浏览器 provider 保持现有 Cookie/CSRF、请求、路由、视觉与交互零变化；fake provider 供测试注入。本批次只收口 `api/client.ts`/`api/http.ts` transport、`auth.ts` 认证调用、base URL/origin、PWA/SW 开关、媒体/API URL、外部打开/下载与 capability；`upload-core` 传输/拖放/Canvas/剪贴板/localStorage/`matchMedia` 等登记后续，不新增运行时/Tauri 依赖，13 张视觉基线不更新。
+- **服务端/迁移**：默认零服务端 API/迁移变更；有明确收益时可做破坏性或非破坏性修正，但必须单列说明、同步全部消费者与文档/契约/测试；已发布迁移 `0001`–`0027` 不可改，新变更新增迁移并保持从 `v0.9.0` 升级可执行。
+- **实施与发布**：K0 规划 → K1 骨架与依赖门禁 → K2a/K2b/K2c sdk → K3a/K3b transfer + CLI → K4a/K4b store/sync + CLI → K5 CLI 收口与黄金测试 → K6a/K6b Web platform → K7 文档/验收/`v0.10.0`；共 13 个独立 PR，全部全量 CI 绿灯后合并，仅最终打 `v0.10.0` tag。

@@ -597,3 +597,17 @@ web/src/
 - **布局与页面**：OneDrive 式侧栏/顶栏/命令栏/内容/详情抽屉；所有页面（文件、搜索、收藏、详情、共享、回收站、活动、设置、安全、WebDAV、管理后台、登录/MFA/设备、公开分享/文件请求）使用同一设计系统；移动端 360/390/768/桌面宽屏断点。
 - **交互质量**：共享 `api/http.ts` 请求层；区块级加载/错误/重试；收藏/标签/评论乐观更新与回滚；评论硬删除确认；详情抽屉 dialog 语义与焦点陷阱/恢复；分页组件统一 `20/50/100/200` 默认 `50`；搜索筛选仅写入 URL（不记分页）。
 - **测试**：独立组件/页面测试 + 共享 mock；最终发版前 Playwright 截图/视觉回归覆盖桌面 light/dark、平板 768、手机 390、搜索/收藏/详情。
+
+## 11. v0.10 平台适配边界 `PlatformProvider`（规划）
+
+> 状态：K0 规划已确认，K6a/K6b 实施；详细接口/清单见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD11。浏览器端行为、路由、页面、样式、文案、交互与 13 张视觉基线保持零变化。
+
+- **目录与注入**：新增 `web/src/platform/`，包含 `types.ts`（`PlatformProvider`/`PlatformCapabilities`）、`browser.ts`（浏览器默认实现）、`fake.ts`（测试/预览用）、`index.ts`（`configurePlatform()`/`getPlatform()` 全局 runtime provider + React `PlatformProvider`/`usePlatform()`/`useCapabilities()`）。App 启动安装 browser provider；测试渲染前注入 fake provider，`afterEach` 恢复默认。
+- **接口分组**：
+  - `transport`：统一请求执行，`api/client.ts`（openapi-fetch 自定义 fetch）与 `api/http.ts`（`requestJson`/`requestVoid`）都经 provider；浏览器实现等价于当前 `globalThis.fetch` 与 credentials/headers/AbortSignal 行为。
+  - `auth`：`getAuthConfig`、`getSession/whoami`、`localLogin`、`logout`、`oidcLogin`（浏览器跳转）、`startDeviceAuthorization`/`pollDeviceAuthorization`；浏览器实现复用现有 Cookie/CSRF 与错误处理，页面 UI 不变。
+  - `capabilities`：最小集合 `localFileAccess`、`offline`、`nativeSave`、`nativeDragDrop`、`streamingMedia`、`backgroundSync`、`notifications`、`serviceWorker`、`runtime: "web" | "tauri"`；浏览器全部返回 Web 能力，不新增/隐藏任何入口。
+  - `files`/`media`/`environment`：文件/保存/下载/外部打开最小入口、媒体/预览/API URL 生成（浏览器同源 URL）、PWA/Service Worker 注册开关、base URL/origin、是否 Tauri 运行时。
+- **本批次收口范围**：`api/client.ts`/`api/http.ts` 的 fetch transport；`api/auth.ts` 的会话/登录/登出/OIDC/设备授权调用；`window.location.origin`/base URL；PWA/SW 注册开关；媒体/API URL 生成；外部打开/下载入口；capability 查询。
+- **登记后续（不搬迁）**：`upload-core` 的 XHR/fetch、文件选择/拖拽/`webkitGetAsEntry`、Canvas/头像裁剪、`URL.createObjectURL`、剪贴板、拖拽、`localStorage` 偏好、主题 `matchMedia`、其它零散 `window`/`navigator` 调用；K6b 输出未收口清单与后续 Tauri provider 输入。
+- **扩展点与约束**：`transport` 支持 `RequestInit`（含 `AbortSignal`）；流式上传/progress、Range 本地媒体端点、IPC transport 仅写入待定决策清单，不塞空方法；不引入 Tauri 依赖、不新增 Web 运行时依赖；不改 `schema.d.ts`/`openapi.json`（除 KD12 明确收益契约修正）；浏览器 provider 行为逐项对照现有实现，Vitest/类型检查/构建/Playwright 13 张视觉基线全部无差异通过。

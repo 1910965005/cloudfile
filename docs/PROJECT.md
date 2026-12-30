@@ -2,11 +2,11 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前生产支持版本**：`v0.6.0`（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网，包含 M18 Redis 共享限流、M19 边缘限速与 Compose 启动基线、M20 TOTP 安全中心；未创建 `v0.5.0` tag；`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本）
-- **当前代码基线**：`main`（v0.6.0 F2 统一 node 模型完成；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：v0.6.0 已发布（F2 + F1 + F0 + M18/M19/M20 完成）；M21-M23 继续冻结；M17 可观测性 A 已取消
+- **当前生产支持版本**：`v0.9.0`（第二阶段增强：公开链接管理、API Token 编辑/永久删除、个人资料/头像/状态、个人空间配额统计；包含 v0.8.1、v0.8.0 F4、v0.7.0 F3、v0.6.0 F2、v0.5.13 F1、v0.5.9 F0 与 M18/M19/M20；未创建 `v0.5.0` tag；更早版本为历史版本）
+- **当前代码基线**：`main`（最新正式版本 `v0.9.0`；v0.10 方向 1 处于 K0 规划文档先行、K1–K7 未实施；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：`v0.10.0` 方向 1 基础批次规划完成（K0：共享 Rust 客户端内核、CLI 拆分、Web 平台边界；13 个 PR 分步实施），最新正式版本仍为 `v0.9.0`；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
-- **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md)
+- **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md) · [v0.10 规划](v0.10-kernel-cli-web-plan.md)
 
 ## 当前已实现能力（v0.4.0 基线 + v0.5.x 增量）
 
@@ -89,11 +89,12 @@ gh pr checks --watch
 | [文档中心](INDEX.md) | 按角色/用途导航全部设计、决策、规划、运维与 Wiki 文档 |
 | [Wiki 首页](wiki/Home.md) | 用户/管理员/集成/开发操作手册入口、功能状态与安全提示 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 架构、数据流、模块/队列/安全边界与文档阅读路线 |
-| [架构设计 v0.9](architecture.md) | 总体架构、模块边界、各子系统、v0.9 实现收敛与 F2 统一 node 模型（第 31 节） |
+| [架构设计](architecture.md) | 总体架构、模块边界、各子系统、v0.9 实现收敛、F2 统一 node 模型与 v0.10 客户端内核规划（第 31/34 节） |
+| [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md) | 共享 Rust 内核 crate/依赖边界、CLI 内核+外壳拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分与验收 |
 | [API 契约与接口规范](api-contract.md) | 认证/错误/分页/202 异步/能力 Token/Webhook 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | CLI 拆分/自动发现、配置与 Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [OpenAPI 契约](../openapi/openapi.json) | 字段级可机读契约 |
-| [决策记录](decisions.md) | D/O/T/P/W/S/SH/RV/GW/AJ/R 与 v0.9 C1-C7 决策 |
+| [决策记录](decisions.md) | D/O/T/P/W/S/SH/RV/GW/AJ/R、v0.9 C1-C7 与 v0.10 KD1-KD14 决策 |
 | [设计与工程标准](design-standards.md) | 架构/URL/API/DB/存储/任务/安全/前端/测试/文档统一标准 |
 | [共享与 WebDAV 架构](sharing-webdav-architecture.md) | 内部/公开共享、M11 分享安全与授权管理、WebDAV 网关 |
 | [文件版本架构](file-versions-architecture.md) | `file_version`、恢复语义、配额、清理与固定版本保护 |
@@ -109,7 +110,8 @@ gh pr checks --watch
 
 ## 当前边界（未实现/后续讨论项）
 
-- CLI 后续：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
+- **v0.10 方向 1 规划（未实施）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分（同步状态升级为 `version: 2` 干净 JSON，旧 v1 不兼容）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；按 K0–K7 共 13 个 PR 分步实施，最终发布 `v0.10.0`。SQLite/内容缓存本批次仅定义 trait/DDL/文档，不引入 `sqlx`/`rusqlite`；默认不改服务端 API/迁移。详见 [v0.10 规划](v0.10-kernel-cli-web-plan.md) 与 [STATUS.md](STATUS.md)。
+- CLI 后续（历史记录，部分纳入 v0.10 规划）：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
 - **v0.5.2 已发布范围**：M18 Redis 共享限流、M19 Nginx 边缘限速与 Compose 启动基线、M20 TOTP 安全中心均已完成验收并发布（记录见 [PROGRESS.md](../PROGRESS.md)）；Redis SSE Pub/Sub 仍移出，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。
