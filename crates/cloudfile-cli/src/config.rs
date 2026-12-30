@@ -22,15 +22,9 @@ pub use cloudfile_client::sdk::config::{
 };
 pub type Profile = ServerProfile;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ConfigFile(pub ProfileSet);
-
-impl Default for ConfigFile {
-    fn default() -> Self {
-        Self(ProfileSet::default())
-    }
-}
 
 impl Deref for ConfigFile {
     type Target = ProfileSet;
