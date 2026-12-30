@@ -5,7 +5,7 @@
 
 本手册面向平台管理员（`isPlatformAdmin`）与空间所有者/管理员。管理员功能通过 Web 管理后台或受保护的 API 提供。
 
-> 当前生产基线为 `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)）。F2 统一 node 模型（单一 node 表、`0018`–`0020` 迁移、权限/回收站/引用统一、API `kind`+`nodeId` 与 sync v2）、F3 标签/收藏/评论/统一搜索、F4 Web 设计系统、v0.9.0 公开链接/API Token/个人资料/配额及 v0.10 内核/CLI/Web 边界均已发布；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
+> 当前生产基线为 `v0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，迁移 `0028`；见 [P0-1 验收](../p0-1-acceptance.md)）。历史 `v0.10.0` 方向 1 基础批次（共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)）、F2 统一 node 模型（`0018`–`0020`）、F3 标签/收藏/评论/统一搜索、F4 Web 设计系统、v0.9.0 公开链接/API Token/个人资料/配额均已发布；M21 组织/角色管理后台未实现/冻结，不在发布声明中。详见 [当前状态](../STATUS.md)、[配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
 
 ## 1. 访问条件与入口
 

@@ -1,8 +1,20 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；Release run `52671017757` 成功；历史 `0.9.0` 第二阶段增强：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 名称/有效期编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；基于 `v0.8.1`、`v0.8.0` F4、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，包含迁移 `0028_upload_control_plane.sql`；发布验证待回填；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
-> **v0.10.0 尚未发布**：方向 1 基础批次处于 K0 规划完成、K1–K7 待实施；最终版本内容与发布验证将在 K7 完成后回填，当前不构成可用版本声明。规划见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[PROGRESS.md](../../PROGRESS.md)。
+> **v0.10.1 发布验证待回填**：P0-1 上传/外部 I/O 事务边界修复已合并且全量 CI 通过；本发布准备 PR 合并后创建 `v0.10.1` tag，Release workflow、镜像、GitHub Release 与 Compose 冒烟结果随后回填。P0-1 验收见 [P0-1 验收](../p0-1-acceptance.md)。
+
+## 0.22 v0.10.1 发布：上传控制面/数据面分离与安全/一致性修复
+
+- **版本策略**：补丁版本 `v0.10.1`；新增 append-only 迁移 `0028_upload_control_plane.sql`（`0001`–`0027` 不可变；`0028` 摘要随本发布写入 `scripts/released-migrations.sha256`）；保留独立分支/PR/merge commit，仅正式发布打 `v0.10.1` tag。
+- **P0-1 上传事务边界重构**：上传会话状态机扩展 `preparing`/`committing`，新增数据库 CAS/control token/lease；`create_upload` 的 multipart 创建、单文件流式 PUT、`complete_upload` 的 ListParts/Complete/HEAD 全部移出 PostgreSQL 事务/连接/行锁；心跳短事务续租、本地取消加速、并发 PUT/complete 明确返回 `409 upload_in_progress`/`upload_state_conflict`、`verifying` 重复 PUT 幂等、已提交 complete 幂等、策略 A 传输失败可重试保留 quota、确定性失败释放 quota 与幂等清理。
+- **Worker 与崩溃恢复**：过期/遗留上传恢复；stale `preparing` 通过 S3 `ListMultipartUploads`/abort 清理孤儿 multipart；stale `uploading` 恢复 `created`；stale `committing` 恢复 `verifying`；CompleteMultipartUpload 已成功但 DB 未提交时通过 `NoSuchUpload` + `HEAD` 恢复；不重复释放 quota。
+- **外部 I/O 边界与防护**：预览 pack 封口改为短事务 claim/finalize + claim lease 过期恢复，GC 不删除活跃 claim；请求体 idle/总时长超时（`CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS`/`CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS`）与独立上传流并发上限（`CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS`，超限 `503 server_busy` + `Retry-After`）；数据库池大小/获取超时配置化并设置 `idle_in_transaction_session_timeout`；copy 回退分支改为有界流式 GET/PUT。
+- **同批关联修复**：P0-2 `copy_job` 失败/取消清理重新锁定任务行并使用最新 `copied_bytes`/`quota_reserved_bytes` 精确释放配额与 staging/对象；P0-5 公开文件请求按请求行锁预留 `maxFiles`/`maxTotalBytes`，最终文件元数据/配额/请求计数/审计同事务提交，失败/abort/expire 释放预留且重复完成幂等；P0-6 `allowedContentTypes` 显式空数组/非法 pattern 返回 `400`，不静默放宽。
+- **API/客户端兼容**：上传外部路径/方法与成功语义保持；API 错误码新增 `upload_in_progress`/`upload_state_conflict`/`request_timeout`；CLI `cloudfile-transfer` 与 Web `upload-core` 识别 `preparing`/`committing`，提交中跳过重复传输并重试 complete；不新增 Web 运行时依赖、不改页面/样式/文案/交互与 13 张视觉基线。
+- **验证**：PR #75（merge `e86b0b4`，CI run `52802239644`）与回填 PR #76（merge `544f1c2`，CI run `52804402240`）全量 CI 通过（Rust fmt/clippy/全量测试/RustFS、OpenAPI/Web/Vitest/build/13 张视觉基线、边缘、供应链、Compose/overlay/备份恢复）；新增慢上传/并发/abort/lease/崩溃窗口/copy/preview/文件请求/DB 防护测试。详细验收见 [P0-1 验收](../p0-1-acceptance.md)。
+- **升级与回滚**：从 `v0.10.0` 升级需应用增量迁移 `0028`（轻量 DDL/索引/约束、无数据回填）；升级前停止旧栈并备份 PostgreSQL/对象存储/TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟；回滚使用升级前备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。
+- **已知不包含**：P0-3/P0-4 权限/scope 修复、attempt 独立对象 key 方案 B、多 API 实例联合压测/共享取消、新功能/新 Web UI/内容或 OCR 全文检索、M21–M23 解冻；标签/收藏/评论不进入公共 `sync_change`。
 
 ## 0.21 v0.10.0 方向 1 基础批次：共享 Rust 内核、CLI 拆分与 Web 平台边界（发布收口）
 

@@ -5,7 +5,7 @@
 
 本页是 cloudfile 架构的 Wiki 入口，面向新开发者、评审人员与运维人员，用较短篇幅说明**系统边界、进程拓扑、核心数据流、关键不变量与文档阅读路线**。具体细节以 [架构设计](../architecture.md) 与专项设计文档为准；字段级接口以 [OpenAPI](../../openapi/openapi.json) 与 [API 契约与接口规范](../api-contract.md) 为准。
 
-> 当前基线：`v0.10.0`（方向 1 基础批次：共享 Rust 客户端内核、CLI 内核/外壳拆分与同步状态 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)）。历史能力包含 v0.4 基线、F2 统一 node 模型（单一 node 表、权限/回收站/引用统一、`/api/v1` `kind`+`nodeId`、sync v2）、F1 配置 schema、F0 数据安全网、M18/M19/M20、F3/F4/v0.9.0 增强；未创建 `v0.5.0` tag。M21-M23 仍冻结；M17 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
+> 当前基线：`v0.10.1`（P0-1 上传/外部 I/O 事务边界修复与安全/一致性修复，迁移 `0028`；见 [P0-1 验收](../p0-1-acceptance.md)）。历史 `v0.10.0` 方向 1 基础批次（共享 Rust 客户端内核、CLI 内核/外壳拆分与同步状态 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)），更早能力包含 v0.4 基线、F2 统一 node 模型（单一 node 表、权限/回收站/引用统一、`/api/v1` `kind`+`nodeId`、sync v2）、F1 配置 schema、F0 数据安全网、M18/M19/M20、F3/F4/v0.9.0 增强；未创建 `v0.5.0` tag。M21-M23 仍冻结；M17 已取消。状态与验证结论统一见 [STATUS.md](../STATUS.md)，记录见 [PROGRESS.md](../../PROGRESS.md)，不在本页维护 CI 摘要。
 
 ## 1. 设计原则
 

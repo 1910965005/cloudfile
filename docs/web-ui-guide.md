@@ -14,7 +14,7 @@
 
 > **F4 状态（已完成，随 v0.8.0 发布）**：Web 已切换为 WinUI 3 + OneDrive 单设计系统，唯一一套设计 token 仅提供 light/dark 并保留 system 跟随系统；旧 Fluent/Material/Apple 多主题与旧视觉样式已移除。全站页面统一重做，规范见 [F4 Web/CLI 体验优化规范](f4-web-cli-optimization.md)。
 
-> **v0.10.0 状态（2026-12-30）**：Web 当前生产基线为 `v0.10.0`（方向 1 基础批次：`PlatformProvider` 平台适配边界已落地，transport/auth/PWA/media 收口，13 张视觉基线无差异；详见 [v0.10.0 验收](v0.10-acceptance.md)）。既有 F2/F3/F4/v0.9.0 能力保持；M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
+> **v0.10.1 状态（2026-12-31）**：Web 当前生产基线为 `v0.10.1`（P0-1 上传控制面/数据面修复；仅 `upload-core` 识别 `preparing`/`committing` 状态，页面/样式/文案/交互与 13 张视觉基线无变化；发布验证见 [P0-1 验收](p0-1-acceptance.md)）。既有 `v0.10.0` 方向 1 / F2/F3/F4/v0.9.0 能力保持；M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
 
 ## 1. 目标与设计原则
 
