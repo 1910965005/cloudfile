@@ -6,6 +6,7 @@ use aws_sdk_s3::{
         BehaviorVersion, Credentials, Region, RequestChecksumCalculation,
         ResponseChecksumValidation,
     },
+    error::ProvideErrorMetadata,
     presigning::PresigningConfig,
     primitives::ByteStream,
     types::{
@@ -678,7 +679,7 @@ impl S3Storage {
             .map_err(|error| {
                 if error
                     .as_service_error()
-                    .is_some_and(|service| service.is_no_such_upload())
+                    .is_some_and(|service| service.code() == Some("NoSuchUpload"))
                 {
                     StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
                 } else {
@@ -728,7 +729,7 @@ impl S3Storage {
             .map_err(|error| {
                 if error
                     .as_service_error()
-                    .is_some_and(|service| service.is_no_such_upload())
+                    .is_some_and(|service| service.code() == Some("NoSuchUpload"))
                 {
                     StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
                 } else {
@@ -770,7 +771,7 @@ impl S3Storage {
             let output = request.send().await.map_err(|error| {
                 if error
                     .as_service_error()
-                    .is_some_and(|service| service.is_no_such_upload())
+                    .is_some_and(|service| service.code() == Some("NoSuchUpload"))
                 {
                     StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
                 } else {
@@ -849,7 +850,7 @@ impl S3Storage {
         let output = request.send().await.map_err(|error| {
             if error
                 .as_service_error()
-                .is_some_and(|service| service.is_no_such_upload())
+                .is_some_and(|service| service.code() == Some("NoSuchUpload"))
             {
                 StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
             } else {
@@ -935,7 +936,7 @@ impl S3Storage {
             Err(error)
                 if error
                     .as_service_error()
-                    .is_some_and(|service| service.is_no_such_upload()) =>
+                    .is_some_and(|service| service.code() == Some("NoSuchUpload")) =>
             {
                 Ok(())
             }
