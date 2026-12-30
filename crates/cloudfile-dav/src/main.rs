@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env(ServiceRole::Dav)?;
     init_tracing(config.server.log_format);
-    let pool = cloudfile::db::connect(config.database.url.as_str()).await?;
+    let pool = cloudfile::db::connect(&config.database).await?;
     cloudfile::db::migrate(&pool).await?;
     let storage = S3Storage::new(config.storage.to_s3_config());
     storage.ensure_bucket().await?;

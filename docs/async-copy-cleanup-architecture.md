@@ -5,7 +5,7 @@
 | 文档状态 | v0.9 设计与实现对齐（首期已实现：文件夹异步复制、回收站批量/清空、S3 批量清理、任务治理与文件夹 purge 上传会话解绑修复） |
 | 日期 | 2026-12-26 |
 | 关联文档 | [设计与工程标准](design-standards.md)、[架构设计 v0.9](architecture.md)、[决策记录 v0.9](decisions.md)、[API 契约与接口规范](api-contract.md)、[文件版本架构](file-versions-architecture.md)、[运维手册](operations.md) |
-| 当前实现 | 首期已实现：文件复制改用 S3 CopyObject（失败回退 GET/PUT）、文件夹异步复制 job（202/进度/取消/staging 隐藏/配额预占结算/冲突 fail|rename/同步审计/失败批量清理）、回收站批量 restore/purge/clear 与逐项结果、过期回收站 sweep 只入队、S3 `delete_objects` 批量清理、`quota_ledger` 复用、任务归档与 copy 队列/worker-copy 隔离、Web 文件夹复制进度与回收站批量 UI；大目录分片/取消细粒度/对象存储 CopyObject 失败逐项重试等后续增强按需推进 |
+| 当前实现 | 首期已实现：文件复制改用 S3 CopyObject（失败回退有界流式 GET/PUT）、文件夹异步复制 job（202/进度/取消/staging 隐藏/配额预占结算/冲突 fail|rename/同步审计/失败批量清理）、回收站批量 restore/purge/clear 与逐项结果、过期回收站 sweep 只入队、S3 `delete_objects` 批量清理、`quota_ledger` 复用、任务归档与 copy 队列/worker-copy 隔离、Web 文件夹复制进度与回收站批量 UI；失败/取消清理时重新锁定 `copy_job` 使用最新 `copied_bytes`/`quota_reserved_bytes` 精确释放配额，避免 stale 快照导致用量漂移；大目录分片/取消细粒度/对象存储 CopyObject 失败逐项重试等后续增强按需推进 |
 
 ## 1. 目标与原则
 

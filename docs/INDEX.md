@@ -47,6 +47,7 @@
 | [F4 Web/CLI 体验与质量优化规范](f4-web-cli-optimization.md) | 已完成验收（F4，v0.8.0） | WinUI 3 + OneDrive 单设计系统、light/dark/system、品牌/PWA、全站 Web 页面重做、分页/URL 筛选/乐观更新/无障碍/响应式、CLI 质量、测试与发布记录 |
 | [F4 Web/CLI 体验与质量优化验收](f4-acceptance.md) | 当前有效（F4，v0.8.0） | F4-A–F4-F 验收矩阵、独立测试与 Playwright 视觉回归、发布验证清单 |
 | [v0.10.0 方向 1 基础批次验收](v0.10-acceptance.md) | 已完成验收（K0–K7；`v0.10.0`） | 共享内核、CLI 拆分与同步 v2、Web PlatformProvider、golden/视觉回归、13 PR 验证与发布收口 |
+| [P0-1 上传/外部 I/O 事务边界修复验收](p0-1-acceptance.md) | 实施完成，待 CI 验收/合并 | 控制面/数据面分离与 CAS/lease、迁移 `0028`、预览 pack claim/finalize、上传流/DB 防护、P0-2/P0-5/P0-6 与测试清单 |
 | [v0.9.0 公开链接/API Token/个人资料与配额增强](v0.9.0-profile-links-storage.md) | 已完成验收（v0.9.0） | 公开链接原链接/编辑、API Token 编辑/删除、头像/状态、个人空间配额、迁移 `0026`/`0027` |
 | [v0.8.1 Web 体验修复规范与验收](v0.8.1-web-experience.md) | 已完成验收（v0.8.1） | 字号/密度、详情 Tab、搜索/收藏视图、活动分段加载、上传队列与目录上传、共享来源导航、设置二级页与第二阶段提醒 |
 | [F3 后续功能与权限增强验收](f3-acceptance.md) | 当前有效（F3，v0.7.0） | F3-A–F3-F 验收矩阵、统一权限/deny/过期/批量授权、标签/收藏/评论、统一搜索与 include 聚合、迁移 `0021`–`0025` 与发布清单 |

@@ -177,7 +177,7 @@ pub async fn reconcile_quotas(pool: &PgPool) -> Result<Vec<QuotaDrift>, sqlx::Er
             "SELECT ( \
                  COALESCE((SELECT SUM(size_bytes) FROM upload_session \
                      WHERE tenant_id = $1 AND space_id = $2 \
-                       AND status IN ('created', 'uploading', 'verifying')), 0) \
+                       AND status IN ('preparing', 'created', 'uploading', 'verifying', 'committing')), 0) \
                  + COALESCE((SELECT SUM(quota_reserved_bytes) FROM copy_job \
                      WHERE tenant_id = $1 AND target_space_id = $2), 0) \
              )::bigint",
@@ -246,7 +246,7 @@ pub async fn ensure_space_quota(
                 AND f.deleted_at IS NULL), \
              (SELECT COALESCE(SUM(u.size_bytes), 0)::bigint FROM upload_session u \
               WHERE u.tenant_id = s.tenant_id AND u.space_id = s.id \
-                AND u.status IN ('created', 'uploading', 'verifying')) \
+                AND u.status IN ('preparing', 'created', 'uploading', 'verifying', 'committing')) \
          FROM space s WHERE s.id = $1 \
          ON CONFLICT (space_id) DO NOTHING",
     )

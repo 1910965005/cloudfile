@@ -1571,3 +1571,851 @@ async fn direct_multipart_upload_presigns_parts_and_resumes(pool: PgPool) {
         .await
         .expect("test object deleted");
 }
+
+struct ChannelBody {
+    rx: tokio::sync::mpsc::Receiver<bytes::Bytes>,
+}
+
+impl http_body::Body for ChannelBody {
+    type Data = bytes::Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        match self.rx.poll_recv(cx) {
+            std::task::Poll::Ready(Some(data)) => {
+                std::task::Poll::Ready(Some(Ok(http_body::Frame::data(data))))
+            }
+            std::task::Poll::Ready(None) => std::task::Poll::Ready(None),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
+
+fn channel_content_request(
+    uri: &str,
+    token: &str,
+    content_length: u64,
+    rx: tokio::sync::mpsc::Receiver<bytes::Bytes>,
+) -> Request<Body> {
+    Request::builder()
+        .method(Method::PUT)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_LENGTH, content_length.to_string())
+        .body(Body::new(ChannelBody { rx }))
+        .expect("valid request")
+}
+
+async fn wait_for_upload_status(pool: &PgPool, upload_id: Uuid, expected: &str) {
+    for _ in 0..200 {
+        let status: String = sqlx::query_scalar("SELECT status FROM upload_session WHERE id = $1")
+            .bind(upload_id)
+            .fetch_one(pool)
+            .await
+            .expect("upload status");
+        if status == expected {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("upload {upload_id} did not reach status {expected}");
+}
+
+fn spawn_content_request(
+    app: &Router,
+    request: Request<Body>,
+) -> tokio::task::JoinHandle<Response<Body>> {
+    let app = app.clone();
+    tokio::spawn(async move { app.oneshot(request).await.expect("request succeeds") })
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn slow_upload_does_not_hold_db_locks_and_rejects_concurrent_writer(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        stream_idle_timeout_seconds: 30,
+        stream_timeout_seconds: 60,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "slow.txt", "sizeBytes": 10 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let upload_id = created["id"].as_str().expect("upload id").to_owned();
+    let upload_uuid = Uuid::parse_str(&upload_id).expect("upload uuid");
+    let blob_id: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob id")
+        .parse()
+        .expect("blob uuid");
+    let object_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(blob_id)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+
+    let (tx, rx) = tokio::sync::mpsc::channel(4);
+    let handle = spawn_content_request(
+        &app,
+        channel_content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            10,
+            rx,
+        ),
+    );
+    tx.send(bytes::Bytes::from_static(b"hello"))
+        .await
+        .expect("first chunk");
+    wait_for_upload_status(&pool, upload_uuid, "uploading").await;
+
+    // The slow stream holds no DB connection/transaction/row lock: a metadata
+    // GET and a direct DB query both complete immediately while it is paused.
+    let response = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        send(
+            &app,
+            json_request(
+                Method::GET,
+                &format!("/api/v1/uploads/{upload_id}"),
+                &alice_token,
+                None,
+            ),
+        ),
+    )
+    .await
+    .expect("GET during slow upload must not block");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["status"], "uploading");
+    let one: i32 = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        sqlx::query_scalar("SELECT 1").fetch_one(&pool),
+    )
+    .await
+    .expect("database query during slow upload must not block")
+    .expect("query");
+    assert_eq!(one, 1);
+
+    // A second writer for the same upload ID is rejected with a stable code.
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            b"xxxxxxxxxx".to_vec(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "upload_in_progress"
+    );
+
+    tx.send(bytes::Bytes::from_static(b"world"))
+        .await
+        .expect("second chunk");
+    drop(tx);
+    let response = tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+        .await
+        .expect("upload completes")
+        .expect("upload task");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["status"], "verifying");
+    assert_eq!(
+        &storage.get_object(&object_key).await.expect("object")[..],
+        b"helloworld"
+    );
+
+    // Repeating PUT while verifying is idempotent and never rewrites bytes.
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            b"xxxxxxxxxx".to_vec(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["status"], "verifying");
+    assert_eq!(
+        &storage.get_object(&object_key).await.expect("object")[..],
+        b"helloworld"
+    );
+
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["upload"]["status"], "committed");
+    storage.delete_object(&object_key).await.expect("cleanup");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn upload_stream_timeouts_and_concurrency_limit_release_resources(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+
+    // Idle timeout returns 408, resets to created, and keeps quota reserved.
+    let timeout_settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        stream_idle_timeout_seconds: 1,
+        stream_timeout_seconds: 10,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone())
+            .with_upload_settings(timeout_settings),
+    );
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "idle.bin", "sizeBytes": 4 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let idle_id = created["id"].as_str().expect("upload id").to_owned();
+    let idle_uuid = Uuid::parse_str(&idle_id).expect("upload uuid");
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    tx.send(bytes::Bytes::from_static(b"ab"))
+        .await
+        .expect("partial");
+    let handle = spawn_content_request(
+        &app,
+        channel_content_request(
+            &format!("/api/v1/uploads/{idle_id}/content"),
+            &alice_token,
+            4,
+            rx,
+        ),
+    );
+    let response = tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+        .await
+        .expect("idle timeout fires")
+        .expect("upload task");
+    assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "request_timeout"
+    );
+    drop(tx);
+    let (status, token, lease): (String, Option<Uuid>, Option<chrono::DateTime<chrono::Utc>>) =
+        sqlx::query_as(
+            "SELECT status, control_token, control_lease_expires_at \
+             FROM upload_session WHERE id = $1",
+        )
+        .bind(idle_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("session row");
+    assert_eq!(status, "created");
+    assert!(token.is_none());
+    assert!(lease.is_none());
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (4, 0));
+    let response = send(
+        &app,
+        json_request(
+            Method::DELETE,
+            &format!("/api/v1/uploads/{idle_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    // Stream concurrency limit rejects a second long-lived stream with 503.
+    let limit_settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        max_concurrent_streams: 1,
+        stream_idle_timeout_seconds: 30,
+        stream_timeout_seconds: 60,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone())
+            .with_upload_settings(limit_settings),
+    );
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "first.bin", "sizeBytes": 4 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let first = json_body(response).await;
+    let first_id = first["id"].as_str().expect("id").to_owned();
+    let first_uuid = Uuid::parse_str(&first_id).expect("uuid");
+    let first_blob: Uuid = first["blobId"]
+        .as_str()
+        .expect("blob")
+        .parse()
+        .expect("blob uuid");
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "second.bin", "sizeBytes": 4 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let second = json_body(response).await;
+    let second_id = second["id"].as_str().expect("id").to_owned();
+
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    tx.send(bytes::Bytes::from_static(b"ab"))
+        .await
+        .expect("partial");
+    let handle = spawn_content_request(
+        &app,
+        channel_content_request(
+            &format!("/api/v1/uploads/{first_id}/content"),
+            &alice_token,
+            4,
+            rx,
+        ),
+    );
+
+    wait_for_upload_status(&pool, first_uuid, "uploading").await;
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{second_id}/content"),
+            &alice_token,
+            b"1234".to_vec(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json_body(response).await["error"]["code"], "server_busy");
+    assert!(
+        response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .is_some()
+    );
+    tx.send(bytes::Bytes::from_static(b"cd"))
+        .await
+        .expect("rest");
+    drop(tx);
+    let response = tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+        .await
+        .expect("first upload completes")
+        .expect("upload task");
+    assert_eq!(response.status(), StatusCode::OK);
+    for id in [&first_id, &second_id] {
+        let response = send(
+            &app,
+            json_request(
+                Method::DELETE,
+                &format!("/api/v1/uploads/{id}"),
+                &alice_token,
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
+    let first_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(first_blob)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+    let _ = storage.delete_object(&first_key).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn abort_during_stream_cancels_writer_and_releases_quota_once(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        stream_idle_timeout_seconds: 30,
+        stream_timeout_seconds: 60,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "abort-stream.txt", "sizeBytes": 6 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let upload_id = created["id"].as_str().expect("id").to_owned();
+    let upload_uuid = Uuid::parse_str(&upload_id).expect("uuid");
+    let blob_id: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob")
+        .parse()
+        .expect("blob uuid");
+    let object_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(blob_id)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+
+    let (tx, rx) = tokio::sync::mpsc::channel(2);
+    tx.send(bytes::Bytes::from_static(b"abc"))
+        .await
+        .expect("partial");
+    let handle = spawn_content_request(
+        &app,
+        channel_content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            6,
+            rx,
+        ),
+    );
+
+    wait_for_upload_status(&pool, upload_uuid, "uploading").await;
+    let response = send(
+        &app,
+        json_request(
+            Method::DELETE,
+            &format!("/api/v1/uploads/{upload_id}"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let _ = tx.send(bytes::Bytes::from_static(b"def")).await;
+    drop(tx);
+    let response = tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+        .await
+        .expect("cancelled stream finishes")
+        .expect("upload task");
+    assert!(!response.status().is_success());
+
+    let status: String = sqlx::query_scalar("SELECT status FROM upload_session WHERE id = $1")
+        .bind(upload_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("status");
+    assert_eq!(status, "aborted");
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (0, 0));
+    let releases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM quota_ledger WHERE upload_session_id = $1 AND kind = 'release'",
+    )
+    .bind(upload_uuid)
+    .fetch_one(&pool)
+    .await
+    .expect("release ledger");
+    assert_eq!(releases, 1);
+
+    let worker = cloudfile::worker::Worker::new(
+        pool.clone(),
+        storage.clone(),
+        cloudfile::worker::WorkerConfig {
+            worker_id: "abort-cleanup-test".to_owned(),
+            queues: vec!["cleanup".to_owned()],
+            lease: std::time::Duration::from_secs(30),
+            retry_base_delay: std::time::Duration::ZERO,
+            retry_max_delay: std::time::Duration::ZERO,
+            sweep_batch: 100,
+            webhook_allow_private_networks: false,
+        },
+    );
+    let _ = worker.run_until_idle().await.expect("cleanup task");
+    assert!(
+        storage.head_object(&object_key).await.is_err(),
+        "aborted stream object is cleaned"
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn multipart_complete_crash_window_recovers_via_head(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let total_size = 6 * MIB;
+    let data = payload(usize::try_from(total_size).expect("size"), 23);
+    let settings = UploadSettings {
+        single_threshold_bytes: 5 * MIB,
+        default_space_quota_bytes: 64 * MIB,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({
+            "name": "crash-multipart.bin",
+            "contentType": "application/octet-stream",
+            "sizeBytes": total_size
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let upload_id = created["id"].as_str().expect("id").to_owned();
+    let upload_uuid = Uuid::parse_str(&upload_id).expect("uuid");
+    let (object_key, multipart_id): (String, Option<String>) = sqlx::query_as(
+        "SELECT blob.object_key, session.multipart_upload_id \
+         FROM blob JOIN upload_session session ON session.blob_id = blob.id \
+         WHERE session.id = $1",
+    )
+    .bind(upload_uuid)
+    .fetch_one(&pool)
+    .await
+    .expect("session row");
+    let multipart_id = multipart_id.expect("multipart id");
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{upload_id}/parts/1"),
+            &alice_token,
+            data.clone(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Simulate a crash after CompleteMultipartUpload succeeded in S3 but
+    // before the database finalize transaction committed.
+    let mut parts = storage
+        .list_parts(&object_key, &multipart_id)
+        .await
+        .expect("list parts");
+    parts.sort_by_key(|part| part.part_number);
+    storage
+        .complete_multipart_upload(
+            &object_key,
+            &multipart_id,
+            &parts,
+            None,
+            Some(u64::try_from(total_size).expect("size")),
+        )
+        .await
+        .expect("external complete");
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let completed = json_body(response).await;
+    assert_eq!(completed["upload"]["status"], "committed");
+    assert_eq!(completed["file"]["sizeBytes"], total_size);
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (0, total_size));
+    storage.delete_object(&object_key).await.expect("cleanup");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn committing_lease_recovery_and_missing_object_failure(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-full", &["spaces:read", "spaces:write"]).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+    let settings = UploadSettings {
+        single_threshold_bytes: 100 * MIB,
+        default_space_quota_bytes: MIB,
+        ..UploadSettings::default()
+    };
+    let app = router(
+        AppState::with_dependencies(pool.clone(), storage.clone()).with_upload_settings(settings),
+    );
+
+    // Upload one file and simulate a crashed committing lease.
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "commit-crash.txt", "sizeBytes": 5 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let upload_id = created["id"].as_str().expect("id").to_owned();
+    let upload_uuid = Uuid::parse_str(&upload_id).expect("uuid");
+    let blob_id: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob")
+        .parse()
+        .expect("blob uuid");
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{upload_id}/content"),
+            &alice_token,
+            b"hello".to_vec(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    sqlx::query(
+        "UPDATE upload_session \
+         SET status = 'committing', control_token = $2, control_started_at = now(), \
+             control_lease_expires_at = now() + interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(upload_uuid)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .expect("simulate committing");
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(response).await["error"]["code"],
+        "upload_in_progress"
+    );
+    sqlx::query(
+        "UPDATE upload_session SET control_lease_expires_at = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(upload_uuid)
+    .execute(&pool)
+    .await
+    .expect("expire lease");
+    let worker = cloudfile::worker::Worker::new(
+        pool.clone(),
+        storage.clone(),
+        cloudfile::worker::WorkerConfig {
+            worker_id: "lease-recovery-test".to_owned(),
+            queues: vec!["cleanup".to_owned()],
+            lease: std::time::Duration::from_secs(30),
+            retry_base_delay: std::time::Duration::ZERO,
+            retry_max_delay: std::time::Duration::ZERO,
+            sweep_batch: 100,
+            webhook_allow_private_networks: false,
+        },
+    );
+    let _ = worker.sweep().await.expect("sweep");
+    let (status, token): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT status, control_token FROM upload_session WHERE id = $1")
+            .bind(upload_uuid)
+            .fetch_one(&pool)
+            .await
+            .expect("session row");
+    assert_eq!(status, "verifying");
+    assert!(token.is_none());
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{upload_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let completed = json_body(response).await;
+    assert_eq!(completed["upload"]["status"], "committed");
+    let object_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(blob_id)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (0, 5));
+    storage.delete_object(&object_key).await.expect("cleanup");
+
+    // Deterministic verification failure (missing stored object) enters
+    // failed, releases quota once and queues cleanup.
+    let response = create_upload(
+        &app,
+        &alice_token,
+        alice_space,
+        json!({ "name": "missing.txt", "sizeBytes": 4 }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let missing_id = created["id"].as_str().expect("id").to_owned();
+    let missing_uuid = Uuid::parse_str(&missing_id).expect("uuid");
+    let missing_blob: Uuid = created["blobId"]
+        .as_str()
+        .expect("blob")
+        .parse()
+        .expect("blob uuid");
+    let response = send(
+        &app,
+        content_request(
+            &format!("/api/v1/uploads/{missing_id}/content"),
+            &alice_token,
+            b"lost".to_vec(),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let missing_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(missing_blob)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+    storage
+        .delete_object(&missing_key)
+        .await
+        .expect("remove object");
+    let response = send(
+        &app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/uploads/{missing_id}/complete"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let (status, blob_status): (String, String) = sqlx::query_as(
+        "SELECT session.status, blob.status FROM upload_session session \
+         JOIN blob ON blob.id = session.blob_id WHERE session.id = $1",
+    )
+    .bind(missing_uuid)
+    .fetch_one(&pool)
+    .await
+    .expect("rows");
+    assert_eq!(status, "failed");
+    assert_eq!(blob_status, "deleted");
+    let releases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM quota_ledger WHERE upload_session_id = $1 AND kind = 'release'",
+    )
+    .bind(missing_uuid)
+    .fetch_one(&pool)
+    .await
+    .expect("release count");
+    assert_eq!(releases, 1);
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(alice_space)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (0, 5));
+}

@@ -126,6 +126,8 @@ pub enum StorageError {
     InvalidConfig(String),
     #[error("object not found: {0}")]
     NotFound(String),
+    #[error("multipart upload not found: {0}")]
+    NoSuchUpload(String),
     #[error("object storage request failed: {0}")]
     Backend(String),
     #[error("presigning request failed: {0}")]
@@ -470,6 +472,85 @@ impl S3Storage {
     }
 
     /// Copy an object within the configured bucket using server-side
+    /// CopyObject, falling back to a bounded streaming GET/PUT copy when the
+    /// backend does not support CopyObject. The fallback never buffers the
+    /// whole object in memory.
+    pub async fn copy_object_with_fallback(
+        &self,
+        source_key: &str,
+        destination_key: &str,
+        expected_size: Option<u64>,
+    ) -> Result<CompleteResult, StorageError> {
+        match self.copy_object(source_key, destination_key).await {
+            Ok(result) => Ok(result),
+            Err(copy_error) => {
+                tracing::warn!(
+                    error = %copy_error,
+                    source = %source_key,
+                    "CopyObject failed; falling back to streaming GET/PUT copy"
+                );
+                self.copy_object_streaming(source_key, destination_key, expected_size)
+                    .await
+            }
+        }
+    }
+
+    async fn copy_object_streaming(
+        &self,
+        source_key: &str,
+        destination_key: &str,
+        expected_size: Option<u64>,
+    ) -> Result<CompleteResult, StorageError> {
+        let output = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(source_key)
+            .send()
+            .await
+            .map_err(|error| {
+                if error.as_service_error().is_some_and(|e| e.is_no_such_key()) {
+                    StorageError::NotFound(source_key.to_owned())
+                } else {
+                    StorageError::backend(error)
+                }
+            })?;
+        let content_length = output
+            .content_length()
+            .and_then(|value| u64::try_from(value).ok())
+            .ok_or_else(|| {
+                StorageError::InvalidResponse(
+                    "GetObject response is missing content-length".to_owned(),
+                )
+            })?;
+        if let Some(expected) = expected_size
+            && content_length != expected
+        {
+            return Err(StorageError::InvalidResponse(format!(
+                "source object length {content_length} does not match expected {expected}"
+            )));
+        }
+        let request = self
+            .client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(destination_key)
+            .body(output.body)
+            .checksum_algorithm(self.checksum_algorithm.sdk())
+            .content_length(
+                i64::try_from(expected_size.unwrap_or(content_length))
+                    .map_err(|_| StorageError::InvalidConfig("object is too large".to_owned()))?,
+            );
+        let output = request.send().await.map_err(StorageError::backend)?;
+        Ok(CompleteResult {
+            etag: output.e_tag().map(str::to_owned),
+            checksum_crc64_nvme: output.checksum_crc64_nvme().map(str::to_owned),
+            checksum_crc32_c: output.checksum_crc32_c().map(str::to_owned),
+            checksum_sha256: output.checksum_sha256().map(str::to_owned),
+        })
+    }
+
+    /// Copy an object within the configured bucket using server-side
     /// CopyObject, avoiding a download/upload round trip.
     pub async fn copy_object(
         &self,
@@ -594,7 +675,16 @@ impl S3Storage {
             .checksum_algorithm(self.checksum_algorithm.sdk())
             .send()
             .await
-            .map_err(StorageError::backend)?;
+            .map_err(|error| {
+                if error
+                    .as_service_error()
+                    .is_some_and(|service| service.is_no_such_upload())
+                {
+                    StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
+                } else {
+                    StorageError::backend(error)
+                }
+            })?;
 
         let etag = output.e_tag().map(str::to_owned).ok_or_else(|| {
             StorageError::InvalidResponse("UploadPart response is missing ETag".to_owned())
@@ -635,7 +725,16 @@ impl S3Storage {
             .checksum_algorithm(self.checksum_algorithm.sdk())
             .send()
             .await
-            .map_err(StorageError::backend)?;
+            .map_err(|error| {
+                if error
+                    .as_service_error()
+                    .is_some_and(|service| service.is_no_such_upload())
+                {
+                    StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
+                } else {
+                    StorageError::backend(error)
+                }
+            })?;
 
         let etag = output.e_tag().map(str::to_owned).ok_or_else(|| {
             StorageError::InvalidResponse("UploadPart response is missing ETag".to_owned())
@@ -668,7 +767,16 @@ impl S3Storage {
             if let Some(marker) = marker.as_deref() {
                 request = request.part_number_marker(marker);
             }
-            let output = request.send().await.map_err(StorageError::backend)?;
+            let output = request.send().await.map_err(|error| {
+                if error
+                    .as_service_error()
+                    .is_some_and(|service| service.is_no_such_upload())
+                {
+                    StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
+                } else {
+                    StorageError::backend(error)
+                }
+            })?;
 
             parts.extend(output.parts().iter().map(|part| UploadedPart {
                 part_number: part.part_number().unwrap_or_default(),
@@ -738,13 +846,75 @@ impl S3Storage {
             }
         }
 
-        let output = request.send().await.map_err(StorageError::backend)?;
+        let output = request.send().await.map_err(|error| {
+            if error
+                .as_service_error()
+                .is_some_and(|service| service.is_no_such_upload())
+            {
+                StorageError::NoSuchUpload(format!("{key} ({upload_id})"))
+            } else {
+                StorageError::backend(error)
+            }
+        })?;
         Ok(CompleteResult {
             etag: output.e_tag().map(str::to_owned),
             checksum_crc64_nvme: output.checksum_crc64_nvme().map(str::to_owned),
             checksum_crc32_c: output.checksum_crc32_c().map(str::to_owned),
             checksum_sha256: output.checksum_sha256().map(str::to_owned),
         })
+    }
+
+    /// List in-progress multipart uploads whose object key exactly matches
+    /// `key`. Used by crash recovery when the DB row never recorded the S3
+    /// multipart upload ID.
+    pub async fn list_multipart_uploads_for_key(
+        &self,
+        key: &str,
+    ) -> Result<Vec<String>, StorageError> {
+        let mut upload_ids = Vec::new();
+        let mut key_marker: Option<String> = None;
+        let mut upload_id_marker: Option<String> = None;
+        loop {
+            let mut request = self
+                .client
+                .list_multipart_uploads()
+                .bucket(&self.bucket)
+                .prefix(key);
+            if let Some(marker) = key_marker.as_deref() {
+                request = request.key_marker(marker);
+            }
+            if let Some(marker) = upload_id_marker.as_deref() {
+                request = request.upload_id_marker(marker);
+            }
+            let output = request.send().await.map_err(StorageError::backend)?;
+            for upload in output.uploads() {
+                if upload.key() == Some(key)
+                    && let Some(upload_id) = upload.upload_id()
+                {
+                    upload_ids.push(upload_id.to_owned());
+                }
+            }
+            if !output.is_truncated().unwrap_or(false) {
+                break;
+            }
+            key_marker = output.next_key_marker().map(str::to_owned);
+            upload_id_marker = output.next_upload_id_marker().map(str::to_owned);
+            if key_marker.is_none() && upload_id_marker.is_none() {
+                break;
+            }
+        }
+        Ok(upload_ids)
+    }
+
+    /// Abort every unfinished multipart upload for an exact object key.
+    pub async fn abort_multipart_uploads_for_key(&self, key: &str) -> Result<usize, StorageError> {
+        let upload_ids = self.list_multipart_uploads_for_key(key).await?;
+        let mut aborted = 0;
+        for upload_id in &upload_ids {
+            self.abort_multipart_upload(key, upload_id).await?;
+            aborted += 1;
+        }
+        Ok(aborted)
     }
 
     pub async fn abort_multipart_upload(

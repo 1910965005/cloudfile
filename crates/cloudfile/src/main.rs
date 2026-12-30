@@ -368,7 +368,7 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     db::migrate(&pool).await?;
     cloudfile::totp::validate_startup(&pool, &runtime_config.auth.totp)
         .await
@@ -429,7 +429,7 @@ async fn run_api(args: ApiArgs) -> Result<(), Box<dyn std::error::Error>> {
 async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> {
     let runtime_config = Config::from_env(ServiceRole::Worker)?;
     init_tracing(runtime_config.server.log_format);
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     db::migrate(&pool).await?;
     let storage = S3Storage::new(runtime_config.storage.to_s3_config());
     storage.ensure_bucket().await?;
@@ -501,7 +501,7 @@ async fn run_reset_totp(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let runtime_config = Config::from_env(ServiceRole::AdminResetTotp)?;
     init_tracing(runtime_config.server.log_format);
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     db::migrate(&pool).await?;
     let user_id = cloudfile::totp::break_glass_reset(&pool, tenant, username, reason)
         .await
@@ -514,7 +514,7 @@ async fn run_reset_totp(
 async fn run_migrate() -> Result<(), Box<dyn std::error::Error>> {
     let runtime_config = Config::from_env(ServiceRole::Migrate)?;
     init_tracing(runtime_config.server.log_format);
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     db::migrate(&pool).await?;
     Ok(())
 }
@@ -524,7 +524,7 @@ async fn run_db_check(args: DbCheckArgs) -> Result<(), Box<dyn std::error::Error
     if !args.json {
         init_tracing(runtime_config.server.log_format);
     }
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     let report = cloudfile::integrity::check_database(&pool).await?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);

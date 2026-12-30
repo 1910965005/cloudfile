@@ -571,20 +571,20 @@ async fn copy_one_file(
     if let Some((source_key, ..)) = &blob {
         let blob_id = Uuid::now_v7();
         let key = format!("blobs/{blob_id}");
-        if let Err(copy_error) = storage.copy_object(source_key, &key).await {
-            tracing::warn!(
-                error = %copy_error,
-                source = %source_key,
-                "CopyObject failed; falling back to GET/PUT copy"
-            );
-            let bytes = storage.get_object(source_key).await?;
-            if i64::try_from(bytes.len()).unwrap_or(-1) != source_file.size_bytes {
-                return Err(CopyJobError::Conflict(
-                    "source object size does not match file metadata".to_owned(),
-                ));
-            }
-            storage.put_object(&key, bytes).await?;
-        }
+        let expected_size = u64::try_from(source_file.size_bytes).ok();
+        storage
+            .copy_object_with_fallback(source_key, &key, expected_size)
+            .await
+            .map_err(|error| match error {
+                StorageError::InvalidResponse(message)
+                    if message.contains("source object length") =>
+                {
+                    CopyJobError::Conflict(
+                        "source object size does not match file metadata".to_owned(),
+                    )
+                }
+                other => CopyJobError::Storage(other),
+            })?;
         new_blob_id = Some(blob_id);
         new_key = Some(key);
     }
@@ -820,11 +820,23 @@ async fn cleanup_job(
     storage: &S3Storage,
     job: &CopyJob,
 ) -> Result<(), CopyJobError> {
-    let copied_bytes = job.copied_bytes;
-    let reserved_bytes = job.quota_reserved_bytes;
     let mut keys: Vec<String> = Vec::new();
     let mut tx = pool.begin().await?;
-    if let Some(staging_id) = job.staging_node_id {
+    // Re-lock the job row and use the latest counters. A copy worker mutates
+    // copied_bytes/quota_reserved_bytes per file, so the in-memory job snapshot
+    // taken before execution can be stale and must never drive quota release.
+    let latest: Option<(Option<Uuid>, i64, i64)> = sqlx::query_as(
+        "SELECT staging_node_id, copied_bytes, quota_reserved_bytes \
+         FROM copy_job WHERE id = $1 FOR UPDATE",
+    )
+    .bind(job.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((staging_node_id, copied_bytes, reserved_bytes)) = latest else {
+        tx.rollback().await?;
+        return Ok(());
+    };
+    if let Some(staging_id) = staging_node_id {
         let folder_ids: Vec<Uuid> = sqlx::query_scalar(
             "WITH RECURSIVE sub AS ( \
                  SELECT id FROM node WHERE id = $1 AND tenant_id = $2 AND kind = 'folder' \

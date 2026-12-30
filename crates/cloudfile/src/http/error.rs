@@ -348,6 +348,15 @@ impl From<UploadError> for ApiError {
             UploadError::NotFound => Self::not_found("resource not found"),
             UploadError::Forbidden => Self::forbidden("permission denied"),
             UploadError::Conflict(message) => Self::conflict(message),
+            UploadError::InProgress(message) => {
+                Self::new(StatusCode::CONFLICT, "upload_in_progress", message)
+            }
+            UploadError::StateConflict(message) => {
+                Self::new(StatusCode::CONFLICT, "upload_state_conflict", message)
+            }
+            UploadError::RequestTimeout(message) => {
+                Self::new(StatusCode::REQUEST_TIMEOUT, "request_timeout", message)
+            }
             UploadError::QuotaExceeded(message) => {
                 Self::new(StatusCode::CONFLICT, "quota_exceeded", message)
             }
@@ -490,6 +499,9 @@ impl From<FileRequestError> for ApiError {
             FileRequestError::NotFound => Self::not_found("resource not found"),
             FileRequestError::Forbidden => Self::forbidden("permission denied"),
             FileRequestError::Conflict(message) => Self::conflict(message),
+            FileRequestError::RequestTimeout(message) => {
+                Self::new(StatusCode::REQUEST_TIMEOUT, "request_timeout", message)
+            }
             FileRequestError::TooLarge(message) => {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", message)
             }

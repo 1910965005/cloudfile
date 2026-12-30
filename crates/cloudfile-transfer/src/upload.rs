@@ -192,7 +192,7 @@ pub async fn upload_file(
     }
     if !matches!(
         session.status.as_str(),
-        "created" | "uploading" | "verifying"
+        "preparing" | "created" | "uploading" | "verifying" | "committing"
     ) {
         return Err(KernelError::general(format!(
             "upload session {upload_id} is {}",
@@ -207,7 +207,7 @@ pub async fn upload_file(
 
     let upload_result: Result<CompleteUploadResponse, KernelError> = async {
         if strategy == "single" {
-            if session.status != "verifying" {
+            if session.status != "verifying" && session.status != "committing" {
                 upload_single_content(client, local_path, upload_id, &mode, size, sink, cancel)
                     .await?;
             }
@@ -217,19 +217,21 @@ pub async fn upload_file(
                     "upload session has invalid multipart parameters",
                 ));
             }
-            upload_multipart(
-                client,
-                local_path,
-                upload_id,
-                &mode,
-                size,
-                part_size,
-                part_count,
-                params.transfers,
-                sink,
-                cancel,
-            )
-            .await?;
+            if session.status != "committing" {
+                upload_multipart(
+                    client,
+                    local_path,
+                    upload_id,
+                    &mode,
+                    size,
+                    part_size,
+                    part_count,
+                    params.transfers,
+                    sink,
+                    cancel,
+                )
+                .await?;
+            }
         } else {
             return Err(KernelError::general(format!(
                 "unsupported upload strategy {strategy}"

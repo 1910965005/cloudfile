@@ -55,7 +55,7 @@ docker compose ... exec -T api cloudfile db check --json
 | Code | 含义 | 建议 |
 | --- | --- | --- |
 | `orphan_committed_blob` | `committed` blob 没有任何文件/版本/上传会话引用 | 检查清理任务和对象存储对账 |
-| `expired_active_upload_session` | 活跃上传会话已过期但尚未清理 | 确认 Worker 运行，等待/触发清理 |
+| `expired_active_upload_session` | 活跃上传会话（含 `preparing`/`committing`）已过期但尚未清理 | 确认 Worker 运行，等待/触发清理；Worker 同时回收过期 lease 与孤儿 multipart |
 | `expired_task_lease` | 任务 lease 已过期 | 确认 Worker 运行与任务恢复 |
 | `expired_node_grant` | 存在已过期的节点授权（保留行但默认忽略） | 可按需清理，不影响有效权限判定 |
 | `webhook_delivery_state_invalid` | Webhook 投递状态与时间戳不一致 | 检查投递逻辑与历史数据 |
@@ -66,7 +66,7 @@ docker compose ... exec -T api cloudfile db check --json
 - `db check` 只读取数据，不执行 UPDATE/DELETE。
 - 修复应通过领域/Worker 逻辑完成并写审计，例如：
   - 配额漂移：`quota::reconcile_quotas`
-  - 过期上传：`upload::expire_stale_uploads`
+  - 过期/遗留上传：`upload::expire_stale_uploads`（终态过期、清理 stale `preparing` 的孤儿 multipart、将过期 `uploading` lease 恢复为 `created`、将过期 `committing` lease 恢复为 `verifying`）
   - 对象清理：`file.cleanup`/`upload.cleanup` 任务
 - 如果 `db check` 失败，不建议直接手工删除行；先备份并定位是哪条业务路径破坏了不变量。
 

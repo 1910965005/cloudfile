@@ -35,6 +35,7 @@ pub enum FileRequestError {
     Conflict(String),
     TooLarge(String),
     QuotaExceeded(String),
+    RequestTimeout(String),
 }
 
 impl From<sqlx::Error> for FileRequestError {
@@ -58,8 +59,11 @@ impl From<UploadError> for FileRequestError {
             UploadError::Validation(message) => Self::Validation(message),
             UploadError::NotFound => Self::NotFound,
             UploadError::Forbidden => Self::Forbidden,
-            UploadError::Conflict(message) => Self::Conflict(message),
+            UploadError::Conflict(message)
+            | UploadError::InProgress(message)
+            | UploadError::StateConflict(message) => Self::Conflict(message),
             UploadError::QuotaExceeded(message) => Self::QuotaExceeded(message),
+            UploadError::RequestTimeout(message) => Self::RequestTimeout(message),
         }
     }
 }
@@ -88,6 +92,7 @@ impl std::fmt::Display for FileRequestError {
             Self::Conflict(message) => f.write_str(message),
             Self::TooLarge(message) => f.write_str(message),
             Self::QuotaExceeded(message) => f.write_str(message),
+            Self::RequestTimeout(message) => f.write_str(message),
         }
     }
 }
@@ -116,6 +121,17 @@ pub struct FileRequest {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct PublicRequestLock {
+    node_id: Option<Uuid>,
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+    max_files: i32,
+    max_total_bytes: i64,
+    uploaded_files: i32,
+    uploaded_bytes: i64,
 }
 
 const COLUMNS: &str = "id, tenant_id, space_id, node_id, token_hash, token_prefix, title, \
@@ -182,6 +198,59 @@ fn content_type_allowed(allowed: &[String], content_type: Option<&str>) -> bool 
                 .strip_suffix("/*")
                 .is_some_and(|prefix| content_type.starts_with(&format!("{prefix}/")))
     })
+}
+
+fn valid_content_type_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'!' | b'#' | b'$' | b'&' | b'^' | b'_' | b'.' | b'+' | b'-'
+                )
+        })
+}
+
+fn validate_allowed_content_types(
+    values: Option<Vec<String>>,
+) -> Result<Option<Vec<String>>, FileRequestError> {
+    let Some(values) = values else {
+        return Ok(None);
+    };
+    if values.is_empty() {
+        return Err(FileRequestError::Validation(
+            "allowedContentTypes must contain at least one content type".to_owned(),
+        ));
+    }
+    let mut normalized = Vec::with_capacity(values.len());
+    for raw in values {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.len() > 200 {
+            return Err(FileRequestError::Validation(
+                "allowedContentTypes entries must be 1-200 characters".to_owned(),
+            ));
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let pattern = if lower == "*" || lower == "*/*" {
+            "*".to_owned()
+        } else {
+            let Some((kind, subtype)) = lower.split_once('/') else {
+                return Err(FileRequestError::Validation(format!(
+                    "allowedContentTypes entry is invalid: {raw}"
+                )));
+            };
+            let valid = valid_content_type_token(kind)
+                && (subtype == "*" || valid_content_type_token(subtype));
+            if !valid {
+                return Err(FileRequestError::Validation(format!(
+                    "allowedContentTypes entry is invalid: {raw}"
+                )));
+            }
+            lower
+        };
+        normalized.push(pattern);
+    }
+    Ok(Some(normalized))
 }
 
 async fn ensure_manage(
@@ -256,14 +325,7 @@ pub async fn create_file_request(
             "maxFileBytes must be between 1 and {global_max}"
         )));
     }
-    let allowed_content_types = input.allowed_content_types.and_then(|values| {
-        let normalized: Vec<String> = values
-            .into_iter()
-            .map(|value| value.trim().to_ascii_lowercase())
-            .filter(|value| !value.is_empty() && value.len() <= 200)
-            .collect();
-        (!normalized.is_empty()).then_some(normalized)
-    });
+    let allowed_content_types = validate_allowed_content_types(input.allowed_content_types)?;
 
     // Resolve target folder and require editor permission before creating the token.
     let _folder = metadata::get_folder(pool, actor_id, input.folder_id)
@@ -441,6 +503,87 @@ pub async fn public_file_request(
     active_request_by_token(pool, token).await
 }
 
+async fn reserve_public_upload(
+    pool: &PgPool,
+    request: &FileRequest,
+    upload_id: Uuid,
+    file_name: &str,
+    size_bytes: i64,
+) -> Result<(), FileRequestError> {
+    let mut tx = pool.begin().await?;
+    let Some(locked) = sqlx::query_as::<_, PublicRequestLock>(
+        "SELECT node_id, revoked_at, expires_at, max_files, max_total_bytes, \
+                uploaded_files, uploaded_bytes \
+         FROM file_request WHERE id = $1 FOR UPDATE",
+    )
+    .bind(request.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Err(FileRequestError::NotFound);
+    };
+    if locked.revoked_at.is_some() || locked.expires_at.is_some_and(|value| value <= Utc::now()) {
+        return Err(FileRequestError::NotFound);
+    }
+    let Some(node_id) = locked.node_id else {
+        return Err(FileRequestError::NotFound);
+    };
+    let folder_active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM node \
+         WHERE id = $1 AND tenant_id = $2 AND space_id = $3 AND kind = 'folder' \
+           AND deleted_at IS NULL AND staging_job_id IS NULL)",
+    )
+    .bind(node_id)
+    .bind(request.tenant_id)
+    .bind(request.space_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !folder_active {
+        return Err(FileRequestError::NotFound);
+    }
+    // Active linked upload sessions are reservations: they count against both
+    // maxFiles and maxTotalBytes even before their file metadata commits.
+    let (reserved_files, reserved_bytes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*)::bigint, COALESCE(SUM(s.size_bytes), 0)::bigint \
+         FROM file_request_upload fru \
+         JOIN upload_session s ON s.id = fru.upload_id \
+         WHERE fru.request_id = $1 \
+           AND s.status IN ('preparing', 'created', 'uploading', 'verifying', 'committing')",
+    )
+    .bind(request.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let projected_files = i64::from(locked.uploaded_files) + reserved_files + 1;
+    if projected_files > i64::from(locked.max_files) {
+        return Err(FileRequestError::Conflict(
+            "file request has reached maxFiles".to_owned(),
+        ));
+    }
+    let projected_bytes =
+        i128::from(locked.uploaded_bytes) + i128::from(reserved_bytes) + i128::from(size_bytes);
+    if projected_bytes > i128::from(locked.max_total_bytes) {
+        return Err(FileRequestError::TooLarge(
+            "file request has reached maxTotalBytes".to_owned(),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO file_request_upload (upload_id, request_id, tenant_id, file_name) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(upload_id)
+    .bind(request.id)
+    .bind(request.tenant_id)
+    .bind(file_name)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE file_request SET last_used_at = now(), updated_at = now() WHERE id = $1")
+        .bind(request.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn create_public_upload(
     pool: &PgPool,
     storage: &S3Storage,
@@ -481,6 +624,7 @@ pub async fn create_public_upload(
         ));
     }
     let actor_id = request.created_by.ok_or(FileRequestError::Forbidden)?;
+    let parent_id = request.node_id.ok_or(FileRequestError::NotFound)?;
     let mut settings = upload_settings;
     settings.single_threshold_bytes = ABSOLUTE_MAX_FILE_BYTES;
     settings.direct_upload_enabled = false;
@@ -490,7 +634,7 @@ pub async fn create_public_upload(
         actor_id,
         CreateUpload {
             space_id: request.space_id,
-            parent_id: request.node_id,
+            parent_id: Some(parent_id),
             name: name.clone(),
             content_type: content_type.clone(),
             size_bytes,
@@ -502,27 +646,19 @@ pub async fn create_public_upload(
     )
     .await?;
     if session.strategy != "single" {
-        let _ = upload::abort_upload(pool, actor_id, session.id).await;
+        if let Ok(aborted) = upload::abort_upload(pool, actor_id, session.id).await {
+            upload::cleanup_terminated_storage(storage, &aborted).await;
+        }
         return Err(FileRequestError::TooLarge(
             "file exceeds the public single-upload limit".to_owned(),
         ));
     }
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO file_request_upload (upload_id, request_id, tenant_id, file_name) \
-         VALUES ($1, $2, $3, $4)",
-    )
-    .bind(session.id)
-    .bind(request.id)
-    .bind(request.tenant_id)
-    .bind(&name)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("UPDATE file_request SET last_used_at = now(), updated_at = now() WHERE id = $1")
-        .bind(request.id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    if let Err(error) = reserve_public_upload(pool, &request, session.id, &name, size_bytes).await {
+        if let Ok(aborted) = upload::abort_upload(pool, actor_id, session.id).await {
+            upload::cleanup_terminated_storage(storage, &aborted).await;
+        }
+        return Err(error);
+    }
     Ok(PublicUploadSession {
         upload_id: session.id,
         name,
@@ -559,71 +695,68 @@ where
     }
     let actor_id = request.created_by.ok_or(FileRequestError::Forbidden)?;
     let session = upload::get_upload(pool, actor_id, upload_id).await?;
-    if request.uploaded_files >= request.max_files {
-        let _ = upload::abort_upload(pool, actor_id, upload_id).await;
-        return Err(FileRequestError::Conflict(
-            "file request has reached maxFiles".to_owned(),
-        ));
-    }
-    if request.uploaded_bytes.saturating_add(session.size_bytes) > request.max_total_bytes {
-        let _ = upload::abort_upload(pool, actor_id, upload_id).await;
-        return Err(FileRequestError::TooLarge(
-            "file request has reached maxTotalBytes".to_owned(),
-        ));
-    }
     let mut settings = upload_settings;
     settings.single_threshold_bytes = ABSOLUTE_MAX_FILE_BYTES;
     settings.direct_upload_enabled = false;
-    if let Err(error) = upload::upload_single_stream(
-        pool,
-        storage,
-        actor_id,
-        upload_id,
-        body,
-        content_length,
-        settings,
-    )
-    .await
-    {
-        if let Ok(aborted) = upload::abort_upload(pool, actor_id, upload_id).await {
-            upload::cleanup_terminated_storage(storage, &aborted).await;
+
+    let completed = if matches!(session.status.as_str(), "committed" | "verifying") {
+        match upload::complete_upload_with_settings(pool, storage, actor_id, upload_id, settings)
+            .await
+        {
+            Ok(completed) => completed,
+            Err(error) => {
+                if !matches!(
+                    error,
+                    UploadError::InProgress(_) | UploadError::StateConflict(_)
+                ) && let Ok(aborted) = upload::abort_upload(pool, actor_id, upload_id).await
+                {
+                    upload::cleanup_terminated_storage(storage, &aborted).await;
+                }
+                return Err(error.into());
+            }
         }
-        return Err(error.into());
-    }
-    let completed = match upload::complete_upload(pool, storage, actor_id, upload_id).await {
-        Ok(completed) => completed,
-        Err(error) => {
-            if let Ok(aborted) = upload::abort_upload(pool, actor_id, upload_id).await {
+    } else {
+        if let Err(error) = upload::upload_single_stream(
+            pool,
+            storage,
+            actor_id,
+            upload_id,
+            body,
+            content_length,
+            settings,
+        )
+        .await
+        {
+            if !matches!(
+                error,
+                UploadError::InProgress(_) | UploadError::StateConflict(_)
+            ) && let Ok(aborted) = upload::abort_upload(pool, actor_id, upload_id).await
+            {
                 upload::cleanup_terminated_storage(storage, &aborted).await;
             }
             return Err(error.into());
         }
+        match upload::complete_upload_with_settings(pool, storage, actor_id, upload_id, settings)
+            .await
+        {
+            Ok(completed) => completed,
+            Err(error) => {
+                if !matches!(
+                    error,
+                    UploadError::InProgress(_) | UploadError::StateConflict(_)
+                ) && let Ok(aborted) = upload::abort_upload(pool, actor_id, upload_id).await
+                {
+                    upload::cleanup_terminated_storage(storage, &aborted).await;
+                }
+                return Err(error.into());
+            }
+        }
     };
-    let mut tx = pool.begin().await?;
-    let (uploaded_files, uploaded_bytes): (i32, i64) = sqlx::query_as(
-        "UPDATE file_request \
-         SET uploaded_files = uploaded_files + 1, uploaded_bytes = uploaded_bytes + $2, \
-             last_used_at = now(), updated_at = now() \
-         WHERE id = $1 RETURNING uploaded_files, uploaded_bytes",
-    )
-    .bind(request.id)
-    .bind(completed.file.size_bytes)
-    .fetch_one(&mut *tx)
-    .await?;
-    audit::record(
-        &mut tx,
-        &AuditEntry::new("file_request.uploaded")
-            .tenant(request.tenant_id)
-            .target("file", completed.file.id)
-            .metadata(json!({
-                "requestId": request.id,
-                "uploadId": upload_id,
-                "fileName": completed.file.name,
-                "sizeBytes": completed.file.size_bytes,
-            })),
-    )
-    .await?;
-    tx.commit().await?;
+    let (uploaded_files, uploaded_bytes): (i32, i64) =
+        sqlx::query_as("SELECT uploaded_files, uploaded_bytes FROM file_request WHERE id = $1")
+            .bind(request.id)
+            .fetch_one(pool)
+            .await?;
     Ok(PublicUploadResult {
         file_id: completed.file.id,
         name: completed.file.name,

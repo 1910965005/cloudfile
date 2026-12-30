@@ -80,10 +80,11 @@
 | HTTP | 稳定 code（示例） | 语义 |
 | --- | --- | --- |
 | 400 | `invalid_request`, `invalid_cursor` | 参数/格式错误、游标非法 |
+| 408 | `request_timeout` | 上传请求体 idle/总时长超时（可重试状态） |
 | 401 | `unauthenticated`, `invalid_credentials`, `invalid_share_password` | 未认证或密码错误 |
 | 403 | `forbidden`, `insufficient_scope` | 权限或 scope 不足 |
 | 404 | `not_found`, `preview_not_ready`, `preview_unavailable` | 不存在、隐藏越权、未就绪 |
-| 409 | `conflict`, `quota_exceeded` | 名称冲突、状态冲突、配额不足 |
+| 409 | `conflict`, `quota_exceeded`, `upload_in_progress`, `upload_state_conflict` | 名称冲突、状态冲突、配额不足、同一上传会话并发写/提交或状态不允许 |
 | 410 | `sync_reset_required` | 同步游标过期/换代，需重新快照 |
 | 413 | `invalid_request`（消息说明上限） | 超出大小/归档上限、超限时也使用 507/413 按端点定义 |
 | 416 | `invalid_request` | Range 不满足 |
@@ -178,9 +179,14 @@
 `GET /api/v1/files/{file_id}/preview/{variant}`、`GET .../preview/{variant}/status`、
 `GET /api/v1/spaces/{space_id}/sync/snapshot`、`GET /api/v1/spaces/{space_id}/changes`、`GET /api/v1/sync/events`。
 
+- 上传会话 `UploadSessionDto.status` 支持 `preparing`、`created`、`uploading`、`verifying`、`committing`、`committed`、`failed`、`aborted`、`expired`；`preparing`/`committing` 表示服务端正在事务外执行 S3 创建/完成校验，客户端应视为处理中并可重试/轮询。
+- 代理单文件上传与提交使用短事务 CAS/lease：同一 upload ID 并发写入返回 `409 upload_in_progress`；状态不允许返回 `409 upload_state_conflict`；`verifying` 下重复 PUT 幂等返回当前会话且不重写对象；已提交会话重复 complete 幂等返回原文件。
+- 传输中断可按策略 A 回到 `created` 并保留配额预留重试；确定性校验/策略错误进入 `failed` 并释放配额；请求体 idle/总时长超限返回 `408 request_timeout`，并发上传流超限返回 `503 server_busy`（带 `Retry-After`）。
+- 所有上传/外部 S3 I/O 均在 PostgreSQL 事务/连接/行锁之外执行；最终文件元数据、blob、配额结算、文件请求计数与预览入队在短事务中提交。
+
 ### 9.5 发现、文件请求、Webhook 与管理
 `GET /api/v1/search`、`GET /api/v1/activity`、`GET/POST /api/v1/webhooks`、`DELETE /api/v1/webhooks/{webhook_id}`、`GET /api/v1/webhooks/{webhook_id}/deliveries`、
-`GET/POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`、公开文件请求 3 个端点、
+`GET/POST /api/v1/spaces/{space_id}/file-requests`、`GET/DELETE /api/v1/file-requests/{request_id}`、公开文件请求 3 个端点（`allowedContentTypes` 显式传入空数组/非法 pattern 返回 400，不静默放宽；并发创建按请求行锁预留 `maxFiles`/`maxTotalBytes`，失败/abort/expire 释放预留，提交与文件元数据/计数原子落库；重复完成幂等）、
 公开分享端点（见 6.1）、
 `GET /api/v1/admin/ops/summary`、`GET /api/v1/admin/audit/export`（D2 审计导出）、`GET /api/v1/admin/spaces`、`GET/PUT /api/v1/admin/spaces/{space_id}/quota`、`GET /metrics`、`GET /api/v1/openapi.json`。
 

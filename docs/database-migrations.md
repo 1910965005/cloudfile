@@ -2,15 +2,15 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 当前有效（F0 迁移安全网 + F2/F3/v0.9 增量迁移；v0.10 无新增迁移） |
-| 当前基线 | `v0.10.0` / `0001`–`0027`（`0018`–`0020` F2 统一 node；`0021`–`0025` F3 权限/标签/收藏/评论/搜索索引；`0026`–`0027` v0.9.0 公开链接 token 与个人资料字段）；历史 `v0.7.0` / `0001`–`0025`、`v0.6.0` / `0001`–`0020`、`v0.5.13` / `0001`–`0017` |
+| 状态 | 当前有效（F0 迁移安全网 + F2/F3/v0.9 增量迁移；P0-1 修复新增待发布迁移 `0028`） |
+| 当前基线 | `v0.10.0` / `0001`–`0027`；当前分支新增待发布 `0028_upload_control_plane.sql`（上传控制面/lease 与预览 pack claim 字段；未加入已发布 manifest）；历史 `v0.7.0` / `0001`–`0025`、`v0.6.0` / `0001`–`0020`、`v0.5.13` / `0001`–`0017` |
 | 迁移目录 | `crates/cloudfile/migrations/` |
 | 校验脚本 | `scripts/check-migrations.sh`、`scripts/released-migrations.sha256` |
 | 升级测试 | `crates/cloudfile/tests/migration_safety.rs` |
 
 ## 1. 基本原则
 
-1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；`0018`–`0020` 随 `v0.6.0` 发布；`0021`–`0025` 随 `v0.7.0` 发布；`0026`–`0027` 随 `v0.9.0` 发布（v0.8.1、v0.10.0 无新增迁移）；修改或删除会导致已有数据库的 SQLx checksum 校验失败。
+1. **已发布迁移不可修改**：`0001`–`0017` 已在 `v0.5.2` 发布并在 `v0.5.9`/`v0.5.13` 保持；`0018`–`0020` 随 `v0.6.0` 发布；`0021`–`0025` 随 `v0.7.0` 发布；`0026`–`0027` 随 `v0.9.0` 发布（v0.8.1、v0.10.0 无新增迁移）；`0028` 为当前待发布修复迁移，发布 tag 前不写入 `scripts/released-migrations.sha256`；修改或删除已发布迁移会导致已有数据库的 SQLx checksum 校验失败。
 2. **只追加新迁移**：所有变更写入下一个连续编号的 `NNNN_description.sql`，不重排、不复用编号。
 3. **破坏性变更使用 expand / contract**：
    - 先新增兼容结构（表/列/索引/双写）；
@@ -41,6 +41,15 @@ F3 全部为增量、可在线/短停机执行的 append-only 迁移，不修改
 - `0025_search_indexes.sql`：`pg_trgm` 标签名/评论正文 GIN 索引、`node_tag` 过滤索引与统一搜索排序索引。
 
 升级 `v0.6.0` → `v0.7.0` 无需数据回填；既有 grant 默认等价 allow 且无过期。`scripts/released-migrations.sha256` 在发布时追加 `0021`–`0025` 摘要。
+
+## P0-1 上传控制面/数据面迁移（待发布，`0028`）
+
+`0028_upload_control_plane.sql` 为增量/短事务兼容迁移，不修改 `0001`–`0027`：
+
+- 扩展 `upload_session.status` 为 `preparing`/`created`/`uploading`/`verifying`/`committing`/`committed`/`failed`/`aborted`/`expired`；multipart `preparing`/失败终态允许 `multipart_upload_id` 为空，其余仍要求非空；既有行数据保持兼容。
+- `upload_session` 增加 `control_token`、`control_lease_expires_at`、`control_started_at` 与一致性约束/过期索引；旧行控制字段为 NULL。
+- `preview_asset` 增加 `pack_claim_token`/`pack_claim_lease_expires_at`，`preview_pack` 增加 `claim_token`/`claim_lease_expires_at` 与一致性约束/索引，用于预览 pack 封口短事务 claim/finalize。
+- 迁移只做轻量 DDL/索引/约束；无需数据回填。升级前仍按 F0 流程备份数据库与对象存储；回滚使用备份 + 旧镜像，不支持新旧 schema 混跑。发布后再把 `0028` 摘要追加到 `scripts/released-migrations.sha256`。
 
 ## 2. 已发布迁移校验
 

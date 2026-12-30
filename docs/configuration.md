@@ -55,6 +55,9 @@
 | 变量 | 默认值 | 类型/约束 | 作用域/角色 | Secret | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `CLOUDFILE_DATABASE_URL` | `***` | PostgreSQL URL | server (api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp) | yes | PostgreSQL connection URL |
+| `CLOUDFILE_DB_MAX_CONNECTIONS` | `20` | 1..=200 | server (api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp) | no | Maximum PostgreSQL pool connections per process |
+| `CLOUDFILE_DB_ACQUIRE_TIMEOUT_SECONDS` | `5` | 1..=300 | server (api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp) | no | PostgreSQL pool connection acquire timeout in seconds |
+| `CLOUDFILE_DB_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS` | `30` | 1..=3600 | server (api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp) | no | PostgreSQL idle-in-transaction session timeout in seconds |
 | `DATABASE_URL` | `***` | PostgreSQL URL | server (api, worker, dav, preview-worker, migrate, db-check, admin-reset-totp) | yes | Legacy PostgreSQL URL alias when CLOUDFILE_DATABASE_URL is unset |
 
 ### Object storage
@@ -132,6 +135,10 @@
 | `CLOUDFILE_DEFAULT_SPACE_QUOTA_BYTES` | `107374182400` | 1..=9223372036854775807 | server (api, worker) | no | Default space quota in bytes |
 | `CLOUDFILE_UPLOAD_PRESIGN_TTL_MINUTES` | `15` | 1..=10080 | server (api, worker) | no | Upload presigned URL lifetime in minutes |
 | `CLOUDFILE_UPLOAD_DIRECT_ENABLED` | `true` | boolean | server (api, worker) | no | Allow direct-to-storage uploads when requested |
+| `CLOUDFILE_UPLOAD_CONTROL_LEASE_SECONDS` | `60` | 5..=600 | server (api, worker, dav, preview-worker) | no | Upload control-plane lease lifetime in seconds |
+| `CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS` | `30` | 1..=3600 | server (api, worker, dav, preview-worker) | no | Idle timeout while waiting for the next upload request body frame |
+| `CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS` | `3600` | 1..=86400 | server (api, worker, dav, preview-worker) | no | Maximum total duration of a streamed proxy upload request |
+| `CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS` | `32` | 1..=1024 | server (api, worker, dav, preview-worker) | no | Maximum concurrent streamed proxy upload requests per process |
 
 ### Download
 
