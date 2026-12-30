@@ -3,28 +3,24 @@
 
 use std::time::Duration;
 
-use cloudfile_client::sdk::auth::{
-    CredentialStore, poll_device_authorization, start_device_authorization,
+use cloudfile_client::{
+    sdk::{
+        auth::{CredentialStore, poll_device_authorization, start_device_authorization},
+        error::ErrorKind,
+    },
+    services::AuthIdentity,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{
     args::GlobalOpts,
     client::ApiClient,
     config::{ConfigFile, DEFAULT_API_URL, FileCredentialStore},
-    error::{CliError, CliResult, EXIT_AUTH},
+    error::{CliError, CliResult},
     output::Output,
 };
 
 pub const CLI_SCOPES: [&str; 2] = ["spaces:read", "spaces:write"];
-
-struct LoginIdentity {
-    display_name: String,
-    email: Option<String>,
-    method: String,
-    scopes: Option<Value>,
-    token_expires_at: Option<String>,
-}
 
 fn normalize_api_url(raw: &str) -> CliResult<String> {
     let trimmed = raw.trim().trim_end_matches('/').to_owned();
@@ -61,46 +57,28 @@ async fn verify_identity(
     base_url: &str,
     token: &str,
     global: &GlobalOpts,
-) -> CliResult<LoginIdentity> {
+) -> CliResult<AuthIdentity> {
     let timeout = Duration::from_secs(global.timeout.unwrap_or(30).clamp(1, 86_400));
     let retries = global.retries.unwrap_or(2).min(20);
     let client = ApiClient::new(base_url, token, timeout, retries, global.verbose)?;
-    let value = client.get_json("/api/v1/auth/me").await.map_err(|error| {
-        if error.exit_code == EXIT_AUTH {
-            error.with_hint("the API token was rejected; check or recreate the token")
-        } else {
-            error
-        }
-    })?;
-    let user = value.get("user").cloned().unwrap_or(Value::Null);
-    let display_name = user
-        .get("displayName")
-        .and_then(Value::as_str)
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or("user")
-        .to_owned();
-    let email = user.get("email").and_then(Value::as_str).map(str::to_owned);
-    let method = value
-        .get("method")
-        .and_then(Value::as_str)
-        .unwrap_or("api_token")
-        .to_owned();
-    Ok(LoginIdentity {
-        display_name,
-        email,
-        method,
-        scopes: value.get("apiScopes").cloned(),
-        token_expires_at: value
-            .get("apiTokenExpiresAt")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    })
+    client
+        .domains()
+        .verify_identity()
+        .await
+        .map_err(|error| {
+            if error.kind == ErrorKind::Authentication {
+                error.with_hint("the API token was rejected; check or recreate the token")
+            } else {
+                error
+            }
+        })
+        .map_err(CliError::from)
 }
 
 fn login_result(
     profile_name: &str,
     base_url: &str,
-    identity: &LoginIdentity,
+    identity: &AuthIdentity,
     output: &Output,
     label: &str,
 ) {
@@ -179,7 +157,7 @@ async fn device_login(
     global: &GlobalOpts,
     client_name: Option<&str>,
     no_browser: bool,
-) -> CliResult<(String, LoginIdentity)> {
+) -> CliResult<(String, AuthIdentity)> {
     let timeout = Duration::from_secs(global.timeout.unwrap_or(30).clamp(1, 86_400));
     let client = cloudfile_client::sdk::transport::ApiClient::new_public(
         base_url,

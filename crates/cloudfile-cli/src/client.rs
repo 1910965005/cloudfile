@@ -62,6 +62,10 @@ impl ApiClient {
         &self.inner
     }
 
+    pub fn domains(&self) -> cloudfile_client::services::DomainClient<'_> {
+        cloudfile_client::services::DomainClient::new(&self.inner)
+    }
+
     pub fn url(&self, path_or_url: &str) -> String {
         self.inner.url(path_or_url)
     }

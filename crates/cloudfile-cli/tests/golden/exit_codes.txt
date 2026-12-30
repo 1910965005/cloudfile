@@ -1,0 +1,6 @@
+help=0
+version=0
+unknown-command=2
+no-token=2
+local-io=7
+auth-401=3

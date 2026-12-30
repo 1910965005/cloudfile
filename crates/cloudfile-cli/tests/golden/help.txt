@@ -1,0 +1,105 @@
+cloudfile-cli is the script-friendly REST API client and local sync engine for cloudfile. It uses API tokens and never accesses PostgreSQL or object storage directly.
+
+Usage: cloudfile-cli [OPTIONS] <COMMAND>
+
+Commands:
+  whoami            Show the authenticated user and token information
+  doctor            Check connectivity, authentication, API version and capabilities
+  spaces            List spaces visible to the token owner
+  config            Local configuration profiles and tokens
+  completion        Generate shell completion scripts
+  shell             Interactive cloudfile shell
+  login             Log in with a browser device flow or an API token
+  logout            Remove the stored API token from the current profile
+  ls                List a space root or a directory path/folder
+  stat              Show metadata for a file or folder
+  mkdir             Create a folder (supports multi-level paths with --parents)
+  rename            Rename a file or folder
+  move              Move a file or folder to another folder in the same space
+  copy              Copy a file or folder. Folders use the asynchronous copy-job API
+  copy-job          Show status of an asynchronous folder copy job
+  copy-cancel       Cancel an asynchronous folder copy job
+  upload            Upload local file(s) or directories (proxy or presigned direct mode)
+  download          Download a file or recursively download a folder
+  download-version  Download a historical file version
+  versions          List retained versions of a file
+  restore-version   Restore a historical version as a new current version
+  delete-version    Delete a non-current historical version
+  trash             Recycle bin: list, batch purge/restore, clear, or inspect batch status
+  remove            Move a file/folder to the recycle bin (by ID or path target)
+  restore           Restore a single recycle-bin root by ID
+  share             Public share links (create/list/revoke/stats/unlock)
+  search            Search files and folders across accessible spaces
+  tags              Tags: space dictionary, personal tags and node tag assignments
+  favorites         Personal favorites (list/add/remove)
+  comments          Flat node comments (list/create/edit/delete)
+  activity          Show audit activity timeline
+  file-requests     File request management
+  directory         Directory lookup for users/teams (sharing/member pickers)
+  members           Space membership management
+  sync              Raw sync snapshot/changes and local sync engine
+  help              Print this message or the help of the given subcommand(s)
+
+Options:
+      --api-url <API_URL>
+          Base URL of the cloudfile API
+          
+          [env: CLOUDFILE_API_URL=]
+
+      --token <TOKEN>
+          API token used as a Bearer credential (temporary override)
+          
+          [env: CLOUDFILE_API_TOKEN]
+
+      --token-stdin
+          Read the API token from standard input
+
+      --profile <PROFILE>
+          Configuration profile name
+          
+          [env: CLOUDFILE_PROFILE=]
+
+      --config <CONFIG>
+          Path to the JSON configuration file
+          
+          [env: CLOUDFILE_CONFIG=]
+
+      --json
+          Emit JSON (or NDJSON) on stdout
+
+  -q, --quiet
+          Reduce non-essential output
+
+  -v, --verbose
+          Print request/transfer diagnostics to stderr
+
+      --no-progress
+          Disable progress output on stderr
+
+      --dry-run
+          Preview write operations without performing them
+
+      --timeout <TIMEOUT>
+          HTTP request/stream timeout in seconds (default 300)
+
+      --retries <RETRIES>
+          Maximum retries for transient failures (default 3)
+
+      --color <COLOR>
+          Colorize interactive errors/prompts (auto, always, never)
+          
+          [env: CLOUDFILE_COLOR=]
+          [default: auto]
+          [possible values: auto, always, never]
+
+      --no-color
+          Disable colored output (same as --color never)
+
+  -l, --detail
+          Show detailed columns/fields instead of the concise default output
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

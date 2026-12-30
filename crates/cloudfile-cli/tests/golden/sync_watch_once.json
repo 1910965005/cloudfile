@@ -1,0 +1,16 @@
+{
+  "cycles": 1,
+  "lastSummary": {
+    "cursor": "v2:1:0",
+    "deleted": [],
+    "deletedCount": 0,
+    "downloaded": [],
+    "downloadedCount": 0,
+    "dryRun": false,
+    "localDir": "<DIR>",
+    "skippedFiles": 0,
+    "spaceId": "22222222-2222-7222-8222-222222222222",
+    "stateFile": "<DIR>/.cloudfile-sync.json"
+  },
+  "stopped": true
+}

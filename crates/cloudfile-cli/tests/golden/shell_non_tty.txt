@@ -1,0 +1,1 @@
+error: interactive shell requires a terminal (TTY); use ordinary subcommands for scripts

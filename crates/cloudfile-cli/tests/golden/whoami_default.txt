@@ -1,0 +1,4 @@
+displayName    Golden User
+email          golden@example.com
+method         api_token
+platformAdmin  false
