@@ -3,18 +3,19 @@
 | 项目 | 内容 |
 | --- | --- |
 | 更新日期 | 2026-12-30 |
-| 代码基线 | `main`（最新正式版本 `v0.9.0`；v0.10 方向 1 处于 K0 规划文档先行、K1–K7 未实施，见 [v0.10 规划](v0.10-kernel-cli-web-plan.md)；v0.9.0 验收见 [v0.9.0 验收](v0.9.0-profile-links-storage.md)；历史 v0.8.1 验收见 [v0.8.1 验收](v0.8.1-web-experience.md)；验证证据见 [PROGRESS.md](../PROGRESS.md)） |
-| 最新正式版本 | `v0.9.0`（公开链接管理、API Token 编辑/永久删除、个人资料/头像/状态、个人配额统计；`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag） |
-| 当前阶段 | `v0.10.0` 方向 1 基础批次（共享 Rust 客户端内核、CLI 拆分、Web 平台边界）：K0 规划/基线文档完成，K1–K7 待按 [13 PR 计划](v0.10-kernel-cli-web-plan.md) 分步实施；最新正式版本仍为 `v0.9.0`；M21-M23 保持冻结 |
-| 发布验证 | `v0.9.0` Release workflow run `52550845328`（attempt 1）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过；历史 `v0.8.1` Release workflow run `52520769959`（attempt 1）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过；历史 `v0.8.0` Release workflow run `52493020672`（第 2 次尝试）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets：3 平台归档 + `SHA256SUMS`）与单实例 HTTP/HTTPS Compose 冒烟全部通过（首次 HTTPS 冒烟因 runner 宿主 443 端口占用失败，仅重跑失败 job 后通过）；历史 `v0.7.0` Release run `52467649714`、`v0.6.0` `52453346243`、`v0.5.13` `52414375948`、`v0.5.9` `52337521370`、`v0.5.2` `52298063064`、`v0.5.1` `52270783162` 均成功 |
+| 代码基线 | `main`（`v0.10.0` 方向 1 基础批次 K0–K7 已实施并通过全量 CI；验收见 [v0.10.0 验收](v0.10-acceptance.md)；历史 `v0.9.0` 验收见 [v0.9.0 验收](v0.9.0-profile-links-storage.md)；验证证据见 [PROGRESS.md](../PROGRESS.md)） |
+| 最新正式版本 | `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 内核/外壳拆分与同步状态 v2、Web `PlatformProvider` 边界；`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本；未创建 `v0.5.0` tag；`v0.10.0` Release 验证结果待回填） |
+| 当前阶段 | `v0.10.0` 方向 1 基础批次已完成 13 个 PR（K0–K7）实施与验收；发布验证/本地容器回填待完成；M21-M23 保持冻结 |
+| 发布验证 | `v0.10.0` Release workflow / tag / assets / Compose 冒烟结果待回填；历史 `v0.9.0` Release workflow run `52550845328`（attempt 1）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过；历史 `v0.8.1` Release workflow run `52520769959`（attempt 1）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets）与单实例 HTTP/HTTPS Compose 冒烟全部通过；历史 `v0.8.0` Release workflow run `52493020672`（第 2 次尝试）成功：CLI 三平台归档与 `SHA256SUMS`、`cloudfile`/`cloudfile-web` 正式镜像、GitHub Release（4 assets：3 平台归档 + `SHA256SUMS`）与单实例 HTTP/HTTPS Compose 冒烟全部通过（首次 HTTPS 冒烟因 runner 宿主 443 端口占用失败，仅重跑失败 job 后通过）；历史 `v0.7.0` Release run `52467649714`、`v0.6.0` `52453346243`、`v0.5.13` `52414375948`、`v0.5.9` `52337521370`、`v0.5.2` `52298063064`、`v0.5.1` `52270783162` 均成功 |
 | 说明 | 本页是项目唯一“当前状态”来源；其他文档只描述各自主题，不再重复维护最新提交、CI 结果或完成度 |
 
 ## 1. 版本与发布边界
 
-- **可部署版本**：`v0.9.0`（当前生产基线；在 `v0.8.1` 上增加公开链接 UUIDv4 原链接查看/原地编辑、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额统计；包含 `v0.8.1`、`v0.8.0`、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
-- **升级要求**：`v0.9.0` 新增迁移 `0026_share_link_token.sql`（公开链接 UUIDv4 token 字段）与 `0027_user_profile.sql`（头像/状态字段），为增量迁移、无数据回填；无破坏性 API 变更，可从 `v0.8.1` 升级，回滚需恢复数据库备份至升级前并切回 `v0.8.1` 镜像；升级前停止旧栈并备份数据库、对象存储与 TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟。旧公开链接无原 token 仅支持重新生成；`v0.7.0` 的增量迁移 `0021`–`0025` 已包含在基线中；`v0.6.0` 是历史破坏性版本（F2 升级说明保留在 [API 契约第 13 节](api-contract.md#13-v060-f2-破坏性变更与升级步骤)）；不支持旧二进制与新 schema 混跑。
+- **可部署版本**：`v0.10.0`（当前生产基线；方向 1 基础批次：共享 Rust 内核 crate、CLI「内核库 + 外壳」拆分、同步状态 v2/SSE watch、Web `PlatformProvider` 边界；在 `v0.9.0` 既有能力上增量交付，无新增服务端 API/迁移）。`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
+- **升级要求（v0.10.0）**：无新增数据库迁移，迁移仍为 `0001`–`0027`、已发布迁移不可变；可从 `v0.9.0` 升级，回滚切回 `v0.9.0` 镜像即可。**CLI 破坏性变更**：`.cloudfile-sync.json` 由 v1 切换为干净 v2，不自动迁移，旧状态提示 `sync pull --reset`；`--json` stdout 不再混入人类可读 info 行；Web 路由/页面/视觉零变化，无新服务端破坏性 API。
+- **历史升级要求（v0.9.0）**：`v0.9.0` 新增迁移 `0026_share_link_token.sql`（公开链接 UUIDv4 token 字段）与 `0027_user_profile.sql`（头像/状态字段），为增量迁移、无数据回填；无破坏性 API 变更，可从 `v0.8.1` 升级，回滚需恢复数据库备份至升级前并切回 `v0.8.1` 镜像；升级前停止旧栈并备份数据库、对象存储与 TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟。旧公开链接无原 token 仅支持重新生成；`v0.7.0` 的增量迁移 `0021`–`0025` 已包含在基线中；`v0.6.0` 是历史破坏性版本（F2 升级说明保留在 [API 契约第 13 节](api-contract.md#13-v060-f2-破坏性变更与升级步骤)）；不支持旧二进制与新 schema 混跑。
 - **冻结范围**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 继续冻结，不在 `v0.6.0` 发布声明中。
-- **v0.10.0 状态（规划中，未实施/未验收）**：方向 1 基础批次规划与决策（KD1–KD14）已随 K0 文档先行确认，目标为共享 Rust 内核 `cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`、CLI「内核库 + 外壳」拆分（同步状态升级为 v2 干净格式，旧 `.cloudfile-sync.json` v1 不兼容）、Web `PlatformProvider` 边界；计划 13 个 PR（K0–K7）逐批合并，最终统一发布 `v0.10.0`。SQLite 与内容缓存本批次仅定义 trait/DDL/文档；默认不改服务端 API/迁移（有明确收益的契约修正须单列并同步消费者；已发布迁移 `0001`–`0027` 保持不可变）。详见 [v0.10 规划](v0.10-kernel-cli-web-plan.md) 与 [决策记录](decisions.md) KD1–KD14。
+- **v0.10.0 状态（K0–K7 已实现并通过全量 CI；Release 验证待回填）**：共享 Rust 内核 `cloudfile-sdk`/`cloudfile-transfer`/`cloudfile-store`/`cloudfile-sync` + `cloudfile-client`；CLI 迁移至内核传输/认证/同步/状态并完成路径/域服务入口收口、golden fixtures；同步状态升级为 v2 干净格式（旧 v1 不兼容，`sync pull --reset`）；`sync watch` SSE 唤醒 + 轮询兜底；Web `PlatformProvider` 边界与 browser/fake provider，13 张视觉基线无差异；SQLite/内容缓存仅定义 trait/DDL/文档，无 SQLite 驱动/实现；无服务端 API/迁移变更。详见 [v0.10.0 验收](v0.10-acceptance.md)、[v0.10 规划](v0.10-kernel-cli-web-plan.md) 与 [决策记录](decisions.md) KD1–KD14。
 - **v0.9.0 状态（已完成并随 `v0.9.0` 发布）**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 名称/有效期编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额/用量/文件数统计；详见 [v0.9.0 规范与验收](v0.9.0-profile-links-storage.md)。
 - **v0.8.1 状态（已完成并随 `v0.8.1` 发布）**：针对 `v0.8.0` 巡查反馈完成纯前端体验修复（全局字号/密度、详情抽屉二级 Tab、版本徽章、搜索/收藏视图与缩略图、活动分段加载、上传队列/目录上传、共享来源导航、设置二级页）；详见 [v0.8.1 规范与验收](v0.8.1-web-experience.md)。第二阶段（公开链接加密/编辑、API Token 编辑/删除、头像/状态、个人配额）已记录为下一步待讨论事项，不在 `v0.8.1` 范围内。
 - **F4 状态（已完成并随 `v0.8.0` 发布）**：Web 全站统一重做为 WinUI 3 + OneDrive 单设计系统（仅保留一套 token 的 light/dark + 跟随系统）、品牌/PWA、异步状态/乐观更新/评论确认/共享分页（20/50/100/200 默认 50）/搜索 URL 筛选/无障碍/响应式与 CLI 输出质量优化；新增独立 Web/CLI 测试与 Playwright 视觉回归门禁；验收见 [F4 验收](f4-acceptance.md)，规范见 [F4 体验优化规范](f4-web-cli-optimization.md)。
@@ -29,7 +30,7 @@
 
 | 里程碑 | 状态 | 已落地内容 | 未完成 / 不能验收的原因 |
 | --- | --- | --- | --- |
-| v0.10.0 方向 1 基础批次（内核/CLI/Web） | **规划完成（K0 文档先行）；K1–K7 未实施，未验收** | K0：v0.10 规划文档、KD1–KD14 决策、架构/CLI/同步协议/Web/开发环境/索引/进度基线修正；13 个 PR 拆分、验收/测试/风险/回滚与发布策略 | 共享 Rust 内核、CLI 拆分与同步状态 v2、Web `PlatformProvider` 均未实现；必须按 K1–K7 逐 PR 全量 CI 绿灯后合并，最终 `v0.10.0` 发布验收；SQLite/内容缓存仅预留 trait/DDL/文档；未合并前不得描述为可用 |
+| v0.10.0 方向 1 基础批次（内核/CLI/Web） | **K0–K7 已实现并通过全量 CI；发布验证待回填** | 共享 Rust 内核 5 crate + 边界/契约/golden 测试；CLI 拆分、同步 v2、SSE watch；Web `PlatformProvider` 与 13 张视觉基线回归；版本/文档验收 | 不得新增 SQLite/内容缓存实现（仅预留）；旧同步状态 v1 不自动迁移；最终 Release workflow/本地容器结果待回填；M21-M23 继续冻结 |
 | F3 后续功能与统一权限增强 | **已完成并通过验收，随 v0.7.0 发布（Release run `52467649714`）** | `authz` 统一权限/deny/过期/批量授权/有效权限解释；`0021`–`0025` 迁移；空间+个人标签、个人收藏、扁平评论硬删除、统一搜索与 `include` 聚合；Web/CLI/OpenAPI/文档同步 | 不做文件内容/OCR 全文检索；标签/收藏/评论不进入公共 `sync_change`；M21-M23 继续冻结 |
 | F2 统一 node 模型 | **已完成并通过验收，随 v0.6.0 发布（Release run `52453346243`）** | `0018` 单一 node 表/回填/预检/过渡触发器；`0019` 引用统一与多态列移除；`0020` 移除旧 `file`/`folder` 与过渡触发器；权限祖先递归、统一回收站、file_request 撤销、share/grant/sync/DAV/版本/上传/复制统一；`/api/v1` 路径与 DTO `kind` 清理、sync v2；Web/CLI/OpenAPI/文档同步 | 无当前阶段遗留；旧 v1 同步游标需 410 后重新 snapshot；不支持旧二进制与新 schema 混跑 |
 | F1 统一配置 schema | **已完成并通过验收，随 v0.5.13 发布** | 单一配置 schema、严格校验/失败退出、capabilities 同源、配置文档/`.env.example` 生成与差异矩阵 | 无当前阶段遗留；不引入热加载/配置中心或运行时 profile 开关 |
@@ -46,11 +47,11 @@
 | F4 Web/CLI 体验与质量优化 | **已完成并通过验收，随 v0.8.0 发布（Release run `52493020672`）** | WinUI/OneDrive 单设计系统、light/dark/system 主题、品牌/PWA、全站页面重做、异步/乐观/确认/分页/URL 筛选、无障碍/响应式、CLI 质量与独立测试、Playwright 视觉回归 | 无当前阶段遗留；不新增业务功能/API/DB 迁移；不做文件内容/OCR 全文检索，标签/收藏/评论不进入公共 `sync_change`；M21-M23 继续冻结 |
 | M24 文档与发布 | **v0.9.0 已发布（Release run `52550845328`）** | v0.9.0 文档、验收、版本、视觉回归基线、镜像与 Compose 冒烟；历史 v0.8.1/v0.8.0/v0.7.0/v0.6.0/v0.5.x 发布记录见 Release Notes | 无当前阶段遗留 |
 
-**完成度结论**：最新正式版本为 `v0.9.0`（第二阶段增强）；v0.10 方向 1 仅完成 K0 规划，K1–K7 待实施；v0.8.1、F4 随 `v0.8.0`、F3 随 `v0.7.0`、F2 随 `v0.6.0`、F1 随 `v0.5.13`、F0 随 `v0.5.9` 发布；M18/M19/M20 已发布；M21-M23 继续冻结；`v0.5.0` 未创建 tag。
+**完成度结论**：`v0.10.0` 方向 1 基础批次已完成 K0–K7 实施与全量 CI 验收（发布验证待回填）；历史最新正式版本记录为 `v0.9.0`；v0.8.1、F4 随 `v0.8.0`、F3 随 `v0.7.0`、F2 随 `v0.6.0`、F1 随 `v0.5.13`、F0 随 `v0.5.9` 发布；M18/M19/M20 已发布；M21-M23 继续冻结；`v0.5.0` 未创建 tag。
 
 ## 3. 当前部署与安全注意事项
 
-1. 生产使用已发布的 `v0.9.0` 镜像与 Compose 模板；`v0.8.1` 及更早版本为历史版本。
+1. 生产使用 `v0.10.0` 镜像与 Compose 模板（Release 验证后生效）；`v0.9.0` 及更早版本为历史版本。
 2. 配置入口统一为 `crates/cloudfile/src/config/schema.rs`；修改环境变量须同步 schema 并重新生成 [配置参考](configuration.md)、根 `.env.example` 与 `deploy/compose/.env.example`。启动严格校验，非法已声明变量失败退出，未知 `CLOUDFILE_*` 默认 warning。
 3. 部署前/排障时可运行 `cloudfile config check --role api --json`（或 `worker`/`dav`/`preview-worker`/`migrate`/`db-check`/`admin-reset-totp`/`all`）。
 4. TOTP 密钥仅注入 API 容器；缺失/格式错误/无法解密已有密文时 API 启动失败。密钥与数据库备份分开保管；生产 `.env.example` 的 `CHANGE_ME*` 占位符必须替换。

@@ -2,9 +2,9 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前生产支持版本**：`v0.9.0`（第二阶段增强：公开链接管理、API Token 编辑/永久删除、个人资料/头像/状态、个人空间配额统计；包含 v0.8.1、v0.8.0 F4、v0.7.0 F3、v0.6.0 F2、v0.5.13 F1、v0.5.9 F0 与 M18/M19/M20；未创建 `v0.5.0` tag；更早版本为历史版本）
-- **当前代码基线**：`main`（最新正式版本 `v0.9.0`；v0.10 方向 1 处于 K0 规划文档先行、K1–K7 未实施；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：`v0.10.0` 方向 1 基础批次规划完成（K0：共享 Rust 客户端内核、CLI 拆分、Web 平台边界；13 个 PR 分步实施），最新正式版本仍为 `v0.9.0`；M17 可观测性 A 已取消
+- **当前版本**：`v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分为内核/外壳与同步 v2、Web `PlatformProvider`；基于 `v0.9.0` 第二阶段增强、v0.8.1、F4/F3/F2/F1/F0 与 M18/M19/M20；Release 验证结果待回填；未创建 `v0.5.0` tag；更早版本为历史版本）
+- **代码基线**：`main`（`v0.10.0` 方向 1 基础批次已完成 K0–K7 收口，发布验证见 [v0.10 验收](v0.10-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：`v0.10.0` 方向 1 基础批次（共享 Rust 内核、CLI 内核/外壳拆分与同步 v2、Web `PlatformProvider`）已完成 13 个 PR 实施；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md) · [v0.10 规划](v0.10-kernel-cli-web-plan.md)
 
@@ -90,7 +90,7 @@ gh pr checks --watch
 | [Wiki 首页](wiki/Home.md) | 用户/管理员/集成/开发操作手册入口、功能状态与安全提示 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 架构、数据流、模块/队列/安全边界与文档阅读路线 |
 | [架构设计](architecture.md) | 总体架构、模块边界、各子系统、v0.9 实现收敛、F2 统一 node 模型与 v0.10 客户端内核规划（第 31/34 节） |
-| [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md) | 共享 Rust 内核 crate/依赖边界、CLI 内核+外壳拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分与验收 |
+| [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[v0.10.0 验收](v0.10-acceptance.md) | 共享 Rust 内核 crate/依赖边界、CLI 内核+外壳拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分与验收证据 |
 | [API 契约与接口规范](api-contract.md) | 认证/错误/分页/202 异步/能力 Token/Webhook 约定与端点目录 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | CLI 拆分/自动发现、配置与 Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与测试 |
 | [OpenAPI 契约](../openapi/openapi.json) | 字段级可机读契约 |
