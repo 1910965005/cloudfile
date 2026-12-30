@@ -540,7 +540,7 @@ async fn fetch_owned_in_tx(
     actor_id: Uuid,
     upload_id: Uuid,
 ) -> Result<UploadSession, UploadError> {
-    sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+    sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(
         "SELECT u.id, u.tenant_id, u.space_id, u.parent_id, u.name, u.content_type, \
                 u.size_bytes, u.mode, u.requested_mode, u.fallback_used, u.status, \
                 u.strategy, u.blob_id, u.bucket, u.object_key, u.multipart_upload_id, \
@@ -551,8 +551,8 @@ async fn fetch_owned_in_tx(
          FROM upload_session u \
          JOIN app_user a ON a.id = u.created_by AND a.tenant_id = u.tenant_id \
          WHERE u.id = $1 AND u.created_by = $2 AND a.status = 'active' \
-         FOR UPDATE OF u"
-    )))
+         FOR UPDATE OF u",
+    ))
     .bind(upload_id)
     .bind(actor_id)
     .fetch_optional(&mut *conn)
@@ -756,8 +756,9 @@ async fn reset_attempt(
 // the source of truth).
 // ---------------------------------------------------------------------------
 
-static UPLOAD_CANCELS: LazyLock<Mutex<BTreeMap<Uuid, (Uuid, watch::Sender<bool>)>>> =
-    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+type UploadCancels = Mutex<BTreeMap<Uuid, (Uuid, watch::Sender<bool>)>>;
+
+static UPLOAD_CANCELS: LazyLock<UploadCancels> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 struct CancelGuard {
     upload_id: Uuid,
