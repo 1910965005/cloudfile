@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档状态 | 历史规划与后续路线；当前实际状态统一见 [STATUS.md](STATUS.md) |
 | 日期 | 2026-12-30 |
-| 当前生产基线 | `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20 已发布）；v0.10 方向 1 已完成 K0–K7 实施（见 [v0.10 验收](v0.10-acceptance.md)）；M21-M23 冻结，不在发布声明中 |
+| 当前生产基线 | `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20 已发布）；v0.10 方向 1 已完成 K0–K7 实施并发布（见 [v0.10 验收](v0.10-acceptance.md)）；M21-M23 冻结，不在发布声明中 |
 | 相关文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 

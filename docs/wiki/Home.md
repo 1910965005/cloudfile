@@ -1,5 +1,5 @@
 # cloudfile Wiki · 操作手册首页
-> **v0.10.0 已收口（发布验证待回填）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）已完成 K0–K7 共 13 个 PR 实施与全量 CI；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）与 [PROGRESS.md](../../PROGRESS.md)。
+> **v0.10.0 已发布**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）已完成 K0–K7 共 13 个 PR 实施与全量 CI；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）与 [PROGRESS.md](../../PROGRESS.md)。
 
 > **v0.9.0 已发布（历史版本）**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；详见 [v0.9.0 规范与验收](../v0.9.0-profile-links-storage.md) 与 [发布说明](Release-Notes.md)。
 
@@ -18,7 +18,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.10.0` 方向 1 基础批次已收口（发布验证待回填）**（共享 Rust 内核/CLI 拆分/同步 v2/Web PlatformProvider）；历史 `v0.9.0` 已发布（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。**`v0.10.0` 方向 1 已完成 K0–K7（发布验证待回填）**。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.10.0` 已发布（方向 1 基础批次，K0–K7 完成）**（共享 Rust 内核/CLI 拆分/同步 v2/Web PlatformProvider；Release run `52671017757` 成功）；历史 `v0.9.0` 已发布（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
 | 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.9.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.9.0)（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.9（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA） |
@@ -94,7 +94,7 @@
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；搜索不做文件内容/OCR 全文检索（已有 Playwright 路由 mock 截图视觉回归门禁，未接入完整后端 E2E）
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
 - **v0.5.9 已发布（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `cloudfile db check`、PostgreSQL 备份恢复脚本与 CI 恢复演练、`cargo deny` 与当前源码镜像 Trivy 扫描；无新增迁移与 Web 界面变更。见 [F0 验收](../f0-acceptance.md)。
-- **v0.10.0 方向 1 基础批次（K0–K7 已完成，发布验证待回填）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分与同步状态 `version: 2` 干净格式（旧 v1 不兼容，需 `sync pull --reset`）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；SQLite/内容缓存仅定义 trait/DDL/文档；默认零服务端 API/迁移变更。详见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md) 与 [STATUS.md](../STATUS.md)。
+- **v0.10.0 已发布（方向 1 基础批次）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分与同步状态 `version: 2` 干净格式（旧 v1 不兼容，需 `sync pull --reset`）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；SQLite/内容缓存仅定义 trait/DDL/文档；默认零服务端 API/迁移变更。详见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md) 与 [STATUS.md](../STATUS.md)。
 - **v0.9.0 已发布（第二阶段增强）**：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额统计；迁移 `0026`/`0027`；详见 [v0.9.0 规范与验收](../v0.9.0-profile-links-storage.md) 与 [发布说明](Release-Notes.md)。
 - **v0.8.1 已发布（Web 体验修复）**：字号/密度、详情二级 Tab、版本徽章、搜索/收藏视图与缩略图、活动分段加载、上传队列/目录上传、共享来源导航、设置二级页；无新增迁移（保持 `0001`–`0025`）；详见 [v0.8.1 规范与验收](../v0.8.1-web-experience.md) 与 [发布说明](Release-Notes.md)。
 - **v0.8.0 已发布（F4）**：WinUI 3 + OneDrive 单设计系统与 light/dark/system、品牌/PWA、全站 Web 重做、异步/乐观/确认/分页/URL 筛选/无障碍/响应式、CLI 质量、独立测试与 Playwright 视觉回归门禁；无新增迁移（保持 `0001`–`0025`）；详见 [F4 验收](../f4-acceptance.md) 与 [发布说明](Release-Notes.md)。

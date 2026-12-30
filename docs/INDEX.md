@@ -69,7 +69,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试、配置 schema/漂移测试、CLI mock 测试与 `config check --role all --json`）、`OpenAPI contract + Web`（含配置文档/`.env.example` 生成 diff 检查、Web 类型检查/Vitest/构建与 Playwright 视觉回归）、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、API 容器内 `config check`、`db check` 与备份恢复演练）。
-- 当前版本为 `v0.10.0` 方向 1 基础批次（K0–K7 已完成，发布验证见 [v0.10 验收](v0.10-acceptance.md)）；历史基线 `v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）；`v0.8.1`/`v0.8.0`/`v0.7.0`/`v0.6.0`/`v0.5.13`/`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前版本为 `v0.10.0` 方向 1 基础批次（K0–K7 已完成并发布，见 [v0.10 验收](v0.10-acceptance.md)）；历史基线 `v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）；`v0.8.1`/`v0.8.0`/`v0.7.0`/`v0.6.0`/`v0.5.13`/`v0.5.9`/`v0.5.2`/`v0.5.1`/`v0.4.0` 为历史版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - Playwright 视觉回归（路由 mock 截图，13 张 Linux 基线）已接入 `OpenAPI contract + Web` CI 门禁；v0.10 K6 要求 13 张基线零差异。现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest/独立测试、视觉回归、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担；v0.10 K1 起增加 Linux-only `kernel` job（内核测试/边界检查）。未接入完整后端 Playwright E2E；已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求
