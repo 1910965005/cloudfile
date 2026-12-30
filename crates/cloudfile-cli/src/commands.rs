@@ -709,7 +709,8 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
             "capabilities" => client.domains().system_capabilities().await,
             "spaces" => client.domains().list_spaces().await,
             _ => client.domains().healthz().await,
-        };
+        }
+        .map_err(CliError::from);
         match response {
             Ok(value) => {
                 let detail = match name {
@@ -1998,7 +1999,7 @@ async fn resolve_version_id(client: &ApiClient, file_id: Uuid, version: &str) ->
         .find(|version| version.get("versionNo").and_then(Value::as_i64) == Some(i64::from(number)))
         .and_then(|version| version.get("id").and_then(Value::as_str))
         .ok_or_else(|| CliError::not_found(format!("version {number} not found")))
-        .and_then(|id| parse_uuid(id, "version id"))
+        .and_then(|id| parse_uuid(id, "version id").map_err(CliError::from))
 }
 
 #[allow(clippy::too_many_arguments)]
