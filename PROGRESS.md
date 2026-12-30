@@ -6,7 +6,7 @@
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；中间批次不单独打 tag，最终只发 `v0.10.0`。
 
-## P0-1 上传/外部 I/O 事务边界修复（实施完成，待 CI 验收合并）
+## P0-1 上传/外部 I/O 事务边界修复（已合并且全量 CI 通过，未发布）
 
 > 分支：`fix/p0-1-upload-control-data-plane`；基线 `main` `b7db17e`；待发布迁移 `0028_upload_control_plane.sql`（未写入已发布 manifest）；验收记录：[docs/p0-1-acceptance.md](docs/p0-1-acceptance.md)。
 
@@ -16,7 +16,7 @@
 - [x] P0-2 copy cleanup 重新锁行使用最新计数 + copy 回退流式化；P0-5 文件请求预留/原子提交；P0-6 allowedContentTypes 严格校验
 - [x] DB pool 配置化与 `idle_in_transaction_session_timeout` 防护；配置 schema/docs/env 示例同步
 - [x] CLI/Web 上传状态兼容；新增慢上传/并发/abort/lease/崩溃窗口/copy/preview/文件请求/DB 防护测试
-- [ ] 推送 PR → GitHub Actions 全量 CI 绿 → 合并并回填本页/STATUS（仅正式发布才打 tag）
+- [x] PR #75 全量 CI run `52802239644` 全绿 → merge commit `e86b0b4` 合并保留分支；未打 tag（仅正式发布才打 tag）
 
 ## v0.10.0 方向 1 基础批次（已完成并发布）
 
