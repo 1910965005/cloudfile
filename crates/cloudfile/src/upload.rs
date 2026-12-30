@@ -2175,7 +2175,7 @@ struct FileRequestFinalizeRow {
     max_files: i32,
     max_total_bytes: i64,
     uploaded_files: i32,
-    uploaded_bytes: i32,
+    uploaded_bytes: i64,
 }
 
 #[allow(clippy::too_many_arguments)]
