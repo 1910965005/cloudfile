@@ -3,7 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { configurePlatform, createBrowserPlatform, getPlatform } from "./platform";
 import "./styles.css";
+
+configurePlatform(createBrowserPlatform());
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,10 +30,4 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js").catch(() => {
-      // PWA is optional; ignore registration failures in unsupported environments.
-    });
-  });
-}
+getPlatform().environment.registerServiceWorker();

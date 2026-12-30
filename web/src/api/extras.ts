@@ -1,6 +1,7 @@
 // Typed helpers for search, activity, public file requests and webhooks.
 // Uses the shared same-origin fetch helpers in ./http.
 
+import { getPlatform } from "../platform";
 import {
   apiUrl,
   messageFromPayload as messageFromError,
@@ -73,7 +74,7 @@ export async function searchFiles(input: {
   if (input.hasComments != null) params.set("hasComments", String(input.hasComments));
   params.set("limit", String(input.limit ?? 50));
   params.set("offset", String(input.offset ?? 0));
-  const response = await fetch(apiUrl(`/api/v1/search?${params.toString()}`));
+  const response = await getPlatform().transport.fetch(apiUrl(`/api/v1/search?${params.toString()}`));
   const payload = await parseJson(response);
   if (!response.ok) {
     throw new Error(messageFromError(payload, response.status, "搜索失败"));
@@ -103,7 +104,7 @@ export async function fetchActivity(input?: {
   params.set("offset", String(input?.offset ?? 0));
   if (input?.action) params.set("action", input.action);
   if (input?.spaceId) params.set("spaceId", input.spaceId);
-  const response = await fetch(apiUrl(`/api/v1/activity?${params.toString()}`));
+  const response = await getPlatform().transport.fetch(apiUrl(`/api/v1/activity?${params.toString()}`));
   const payload = await parseJson(response);
   if (!response.ok) {
     throw new Error(messageFromError(payload, response.status, "活动时间线请求失败"));
@@ -124,7 +125,7 @@ export interface PublicFileRequest {
 }
 
 export async function fetchPublicFileRequest(token: string): Promise<PublicFileRequest> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/public/file-requests/${encodeURIComponent(token)}`),
   );
   const payload = await parseJson(response);
@@ -145,7 +146,7 @@ export async function createPublicFileRequestUpload(
   token: string,
   input: { name: string; contentType: string | null; sizeBytes: number },
 ): Promise<PublicUploadSession> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/public/file-requests/${encodeURIComponent(token)}/uploads`),
     {
       method: "POST",
@@ -173,7 +174,7 @@ export async function uploadPublicFileRequestBody(
   uploadId: string,
   file: File,
 ): Promise<PublicUploadResult> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/public/file-requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(uploadId)}/content`),
     {
       method: "PUT",
@@ -231,7 +232,7 @@ export async function createFileRequest(
     allowedContentTypes?: string[] | null;
   },
 ): Promise<CreatedFileRequest> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file-requests`),
     {
       method: "POST",
@@ -249,7 +250,7 @@ export async function createFileRequest(
 export async function listFileRequests(
   spaceId: string,
 ): Promise<FileRequestDto[]> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/spaces/${encodeURIComponent(spaceId)}/file-requests`),
   );
   const payload = await parseJson(response);
@@ -260,7 +261,7 @@ export async function listFileRequests(
 }
 
 export async function revokeFileRequest(requestId: string): Promise<FileRequestDto> {
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(`/api/v1/file-requests/${encodeURIComponent(requestId)}`),
     { method: "DELETE" },
   );
@@ -288,7 +289,7 @@ export async function resolveFolderPath(
   path: string,
 ): Promise<ResolvedFolder> {
   const params = new URLSearchParams({ path });
-  const response = await fetch(
+  const response = await getPlatform().transport.fetch(
     apiUrl(
       `/api/v1/spaces/${encodeURIComponent(spaceId)}/folders/resolve?${params.toString()}`,
     ),
