@@ -1,0 +1,20 @@
+{
+  "apiScopes": [
+    "spaces:read",
+    "spaces:write"
+  ],
+  "apiTokenExpiresAt": "2027-01-01T00:00:00Z",
+  "emergencyModeId": null,
+  "method": "api_token",
+  "sessionId": null,
+  "user": {
+    "createdAt": "2026-01-01T00:00:00Z",
+    "displayName": "Golden User",
+    "email": "golden@example.com",
+    "id": "11111111-1111-7111-8111-111111111111",
+    "isPlatformAdmin": false,
+    "status": "active",
+    "tenantId": "11111111-1111-7111-8111-111111111112",
+    "updatedAt": "2026-01-01T00:00:00Z"
+  }
+}

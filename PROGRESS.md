@@ -25,7 +25,7 @@
 | 7 | K3b CLI 切换 sdk+transfer | `feat/v0.10-k3b-cli-sdk-transfer` | [x] 实现完成（待合并记录回填） | CLI 网络/登录/传输切换内核，删除重复传输逻辑；现有 CLI/真实 API 测试全绿 | PR 待填 / CI 待填 |
 | 8 | K4a store 与 v2 状态后端 | `feat/v0.10-k4a-store-state` | [x] 实现完成（待合并记录回填） | `StateStore` trait、JSON v2 模型/原子写/v1 报错、LocalFs/Clock、ContentCache trait、SQLite DDL 文档（无实现/无驱动） | PR 待填 / CI 待填 |
 | 9 | K4b sync 内核与 CLI 切换 | `feat/v0.10-k4b-sync-kernel` | [x] 实现完成（待合并记录回填） | 同步引擎 pull/push/status/watch/raw/410/冲突、SSE+轮询兜底、CLI v2 状态与 `sync pull --reset`、删除旧 sync 逻辑、预留接口 | PR 待填 / CI 待填 |
-| 10 | K5 CLI 外壳收口与黄金测试 | `feat/v0.10-k5-cli-shell` | [ ] | 全域网关/领域服务下沉 `cloudfile-client`、CLI 仅外壳；golden fixtures/输出/退出码/配置/shell/sync v2/watch；旧/新对照记录 | PR #待填 |
+| 10 | K5 CLI 外壳收口与黄金测试 | `feat/v0.10-k5-cli-shell` | [x] 实现完成（待合并记录回填） | 全域网关/领域服务下沉 `cloudfile-client`、CLI 仅外壳；golden fixtures/输出/退出码/配置/shell/sync v2/watch；旧/新对照记录 | PR 待填 / CI 待填 |
 | 11 | K6a Web platform 契约与 provider | `feat/v0.10-k6a-web-platform-contract` | [ ] | `web/src/platform/` types/browser/fake/index（runtime+React hooks）、provider 单测、扩展点清单 | PR #待填 |
 | 12 | K6b Web 接入改造与回归 | `feat/v0.10-k6b-web-platform-integration` | [ ] | client/http/auth/env/PWA/media/files 最小收口；浏览器等价测试；未收口清单；13 张视觉基线无差异 | PR #待填 |
 | 13 | K7 文档、验收与 `v0.10.0` | `docs/v0.10-k7-acceptance` | [ ] | 版本统一 `0.10.0`、全套文档/Wiki/Release Notes、`docs/v0.10-acceptance.md`、全量 CI；合并后 tag `v0.10.0` + Release 验证 + 本地容器 + 证据回填 | PR #待填 / tag 待填 |

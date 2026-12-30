@@ -801,6 +801,8 @@ dependencies = [
  "http",
  "serde",
  "serde_json",
+ "url",
+ "uuid",
 ]
 
 [[package]]

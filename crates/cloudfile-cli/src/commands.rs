@@ -666,7 +666,7 @@ async fn handle_config(
 }
 
 async fn cmd_whoami(client: &ApiClient, output: &Output) -> CliResult<()> {
-    let value = client.get_json("/api/v1/auth/me").await?;
+    let value = client.domains().auth_me().await?;
     if output.json {
         output.print_json(&value);
     } else {
@@ -702,8 +702,16 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
         ("spaces", "/api/v1/spaces"),
         ("healthz", "/healthz"),
     ];
-    for (name, path) in endpoints {
-        match client.get_json(path).await {
+    for (name, _path) in endpoints {
+        let response = match name {
+            "system-info" => client.domains().system_info().await,
+            "auth-me" => client.domains().auth_me().await,
+            "capabilities" => client.domains().system_capabilities().await,
+            "spaces" => client.domains().list_spaces().await,
+            _ => client.domains().healthz().await,
+        }
+        .map_err(CliError::from);
+        match response {
             Ok(value) => {
                 let detail = match name {
                     "system-info" => format!(
@@ -790,7 +798,7 @@ async fn cmd_doctor(client: &ApiClient, output: &Output) -> CliResult<()> {
 }
 
 async fn cmd_spaces(client: &ApiClient, output: &Output) -> CliResult<()> {
-    let value = client.get_json("/api/v1/spaces").await?;
+    let value = client.domains().list_spaces().await?;
     if output.json {
         output.print_json(&value);
     } else if output.detail {
@@ -838,15 +846,11 @@ async fn cmd_ls(
         return Err(CliError::usage("use either a path or --folder, not both"));
     }
     let entries_value = if let Some(folder_id) = folder {
-        client
-            .get_json(&format!("/api/v1/folders/{folder_id}/entries"))
-            .await?
+        client.domains().list_folder_entries(folder_id).await?
     } else {
         let path = path.unwrap_or("").trim();
         if path.is_empty() || path == "/" {
-            client
-                .get_json(&format!("/api/v1/spaces/{}/entries", space.id))
-                .await?
+            client.domains().list_space_entries(space.id).await?
         } else {
             let node = resolve_node_in_space(client, space.id, path).await?;
             match node.kind {
@@ -1995,7 +1999,7 @@ async fn resolve_version_id(client: &ApiClient, file_id: Uuid, version: &str) ->
         .find(|version| version.get("versionNo").and_then(Value::as_i64) == Some(i64::from(number)))
         .and_then(|version| version.get("id").and_then(Value::as_str))
         .ok_or_else(|| CliError::not_found(format!("version {number} not found")))
-        .and_then(|id| parse_uuid(id, "version id"))
+        .and_then(|id| parse_uuid(id, "version id").map_err(CliError::from))
 }
 
 #[allow(clippy::too_many_arguments)]

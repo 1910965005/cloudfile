@@ -1,8 +1,9 @@
 //! High-level domain service modules for the shared client kernel.
-//!
-//! K2c provides the core typed service facade and a generic JSON service
-//! helper for outer domains. K3b/K4b/K5 add transfer, sync and the remaining
-//! domain orchestration on top of the same API client.
+
+pub mod domains;
+pub mod paths;
+
+pub use domains::{AuthIdentity, DomainClient};
 
 use cloudfile_sdk::{
     dto::{
@@ -111,8 +112,8 @@ impl CoreClient {
     }
 }
 
-/// Generic JSON wrapper for outer domains (admin, public shares, file requests,
-/// webhooks, directory/members) until they receive dedicated typed models.
+/// Generic JSON wrapper for outer/intermediate domains until every command has
+/// a dedicated typed model; all HTTP paths/request construction live here.
 pub struct GenericJsonService<'a> {
     client: &'a ApiClient,
 }

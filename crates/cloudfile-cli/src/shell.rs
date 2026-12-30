@@ -229,11 +229,11 @@ impl ShellSession {
             global.token_stdin = false;
         }
         let (config, client, file) = load_config_and_client(&global, stdin_token)?;
-        let me = client.get_json("/api/v1/auth/me").await?;
+        let me = client.domains().auth_me().await?;
         if let Some(warning) = crate::config::token_expiry_warning(&me) {
             eprintln!("warning: {warning}");
         }
-        let spaces_value = client.get_json("/api/v1/spaces").await?;
+        let spaces_value = client.domains().list_spaces().await?;
         let spaces = parse_spaces(&spaces_value)?;
         if spaces.is_empty() {
             return Err(CliError::not_found(
@@ -347,11 +347,11 @@ impl ShellSession {
             None => self.global.profile.clone(),
         };
         let (config, client, file) = load_config_and_client(&global, None)?;
-        let me = client.get_json("/api/v1/auth/me").await?;
+        let me = client.domains().auth_me().await?;
         if let Some(warning) = crate::config::token_expiry_warning(&me) {
             eprintln!("warning: {warning}");
         }
-        let spaces_value = client.get_json("/api/v1/spaces").await?;
+        let spaces_value = client.domains().list_spaces().await?;
         let spaces = parse_spaces(&spaces_value)?;
         if spaces.is_empty() {
             return Err(CliError::not_found(

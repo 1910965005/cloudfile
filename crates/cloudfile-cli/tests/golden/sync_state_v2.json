@@ -1,0 +1,29 @@
+{
+  "spaces": {
+    "22222222-2222-7222-8222-222222222222": {
+      "cursor": "v2:7:42",
+      "generation": 7,
+      "lastSyncAt": "2026-01-01T00:00:00Z",
+      "localFiles": {
+        "report.txt": {
+          "modifiedNanos": 123,
+          "modifiedSecs": 1700000000,
+          "nodeId": "44444444-4444-7444-8444-444444444444",
+          "sizeBytes": 12
+        }
+      },
+      "nodes": {
+        "44444444-4444-7444-8444-444444444444": {
+          "kind": "file",
+          "name": "report.txt",
+          "nodeId": "44444444-4444-7444-8444-444444444444",
+          "sizeBytes": 12
+        }
+      },
+      "remoteRootId": null,
+      "remoteRootPath": "/golden",
+      "spaceId": "22222222-2222-7222-8222-222222222222"
+    }
+  },
+  "version": 2
+}

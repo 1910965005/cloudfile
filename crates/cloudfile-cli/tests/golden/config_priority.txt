@@ -1,0 +1,4 @@
+profile=Bearer profile-token
+env=Bearer env-token
+flag=Bearer cli-token
+stdin=Bearer stdin-token

@@ -99,7 +99,7 @@ impl Output {
 
     /// Print a human-readable action result on stdout (suppressed by --quiet).
     pub fn info(&self, message: impl AsRef<str>) {
-        if !self.quiet {
+        if !self.quiet && !self.json {
             println!("{}", message.as_ref());
         }
     }
