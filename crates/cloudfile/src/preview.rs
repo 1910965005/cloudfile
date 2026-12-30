@@ -773,11 +773,121 @@ fn checksum_parts(
     }
 }
 
+async fn cleanup_pack_claim(
+    pool: &PgPool,
+    storage: &S3Storage,
+    tenant_id: Uuid,
+    pack_id: Uuid,
+    token: Uuid,
+    pack_key: &str,
+) -> Result<(), PreviewError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE preview_asset \
+         SET pack_claim_token = NULL, pack_claim_lease_expires_at = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND pack_claim_token = $2 AND pack_id IS NULL",
+    )
+    .bind(tenant_id)
+    .bind(token)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM preview_pack \
+         WHERE id = $1 AND tenant_id = $2 AND status = 'open' AND claim_token = $3",
+    )
+    .bind(pack_id)
+    .bind(tenant_id)
+    .bind(token)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if let Err(error) = storage.delete_object(pack_key).await
+        && !matches!(error, StorageError::NotFound(_))
+    {
+        tracing::warn!(
+            pack_id = %pack_id,
+            object_key = %pack_key,
+            error = %error,
+            "failed to delete abandoned preview pack object"
+        );
+    }
+    Ok(())
+}
+
+async fn recover_expired_pack_claims(
+    pool: &PgPool,
+    storage: &S3Storage,
+    tenant_id: Uuid,
+) -> Result<(), PreviewError> {
+    let expired: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, object_key, claim_token FROM preview_pack \
+         WHERE tenant_id = $1 AND status = 'open' AND claim_token IS NOT NULL \
+           AND claim_lease_expires_at <= now() \
+         ORDER BY id LIMIT 100",
+    )
+    .bind(tenant_id)
+    .fetch_all(pool)
+    .await?;
+    for (pack_id, object_key, claim_token) in expired {
+        let mut tx = pool.begin().await?;
+        let deleted = sqlx::query(
+            "DELETE FROM preview_pack \
+             WHERE id = $1 AND tenant_id = $2 AND status = 'open' \
+               AND claim_token = $3 AND claim_lease_expires_at <= now()",
+        )
+        .bind(pack_id)
+        .bind(tenant_id)
+        .bind(claim_token)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if let Some(token) = claim_token {
+            sqlx::query(
+                "UPDATE preview_asset \
+                 SET pack_claim_token = NULL, pack_claim_lease_expires_at = NULL, \
+                     updated_at = now() \
+                 WHERE tenant_id = $1 AND pack_claim_token = $2 AND pack_id IS NULL \
+                   AND pack_claim_lease_expires_at <= now()",
+            )
+            .bind(tenant_id)
+            .bind(token)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        if deleted == 1
+            && let Err(error) = storage.delete_object(&object_key).await
+            && !matches!(error, StorageError::NotFound(_))
+        {
+            tracing::warn!(
+                pack_id = %pack_id,
+                object_key = %object_key,
+                error = %error,
+                "failed to delete expired preview pack claim object"
+            );
+        }
+    }
+    sqlx::query(
+        "UPDATE preview_asset \
+         SET pack_claim_token = NULL, pack_claim_lease_expires_at = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND pack_claim_token IS NOT NULL \
+           AND pack_claim_lease_expires_at <= now() \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM preview_pack p \
+               WHERE p.tenant_id = $1 AND p.claim_token = preview_asset.pack_claim_token \
+           )",
+    )
+    .bind(tenant_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Seal ready single-object previews for a tenant into pack objects once the
-/// configured threshold is reached. Assets are locked with SKIP LOCKED so
-/// multiple preview workers can run concurrently. After a pack commits, the
-/// original single-object bytes are deleted best-effort; readers already use
-/// the pack range index.
+/// configured threshold is reached. Candidate assets are claimed in a short
+/// transaction with a lease token; all S3 reads/uploads run with no database
+/// connection, transaction or row lock held, and finalization CAS-commits the
+/// pack and asset metadata in a second short transaction.
 pub async fn seal_ready_previews(
     pool: &PgPool,
     storage: &S3Storage,
@@ -790,8 +900,10 @@ pub async fn seal_ready_previews(
     }
     let max_assets = settings.max_assets.max(1);
     let max_bytes = i64::try_from(settings.max_bytes).unwrap_or(i64::MAX);
+    let lease_seconds: i64 = 300;
 
     loop {
+        recover_expired_pack_claims(pool, storage, tenant_id).await?;
         let mut tx = pool.begin().await?;
         let candidates = sqlx::query_as::<_, PackCandidate>(
             "SELECT id, storage_key, byte_length \
@@ -799,6 +911,8 @@ pub async fn seal_ready_previews(
              WHERE tenant_id = $1 AND status = 'ready' AND pack_id IS NULL \
                AND storage_key IS NOT NULL AND storage_bucket = $2 \
                AND byte_length IS NOT NULL AND byte_length >= 0 AND byte_length <= $3 \
+               AND (pack_claim_token IS NULL OR pack_claim_lease_expires_at IS NULL \
+                    OR pack_claim_lease_expires_at <= now()) \
              ORDER BY id \
              LIMIT $4 FOR UPDATE SKIP LOCKED",
         )
@@ -832,36 +946,90 @@ pub async fn seal_ready_previews(
             selected.truncate(max_assets);
         }
 
+        let token = Uuid::now_v7();
+        let pack_id = Uuid::now_v7();
+        let pack_key = format!("previews/packs/{tenant_id}/{pack_id}.pack");
+        let lease_expires = Utc::now() + chrono::Duration::seconds(lease_seconds);
+        let asset_ids: Vec<Uuid> = selected.iter().map(|candidate| candidate.id).collect();
+        let claimed = sqlx::query(
+            "UPDATE preview_asset \
+             SET pack_claim_token = $2, pack_claim_lease_expires_at = $3, updated_at = now() \
+             WHERE id = ANY($1) AND tenant_id = $4 AND status = 'ready' AND pack_id IS NULL \
+               AND (pack_claim_token IS NULL OR pack_claim_lease_expires_at IS NULL \
+                    OR pack_claim_lease_expires_at <= now())",
+        )
+        .bind(&asset_ids)
+        .bind(token)
+        .bind(lease_expires)
+        .bind(tenant_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if claimed != selected.len() as u64 {
+            tx.rollback().await?;
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO preview_pack \
+             (id, tenant_id, bucket, object_key, status, size_bytes, \
+              claim_token, claim_lease_expires_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'open', 0, $5, $6, now())",
+        )
+        .bind(pack_id)
+        .bind(tenant_id)
+        .bind(storage.bucket())
+        .bind(&pack_key)
+        .bind(token)
+        .bind(lease_expires)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        // Data plane: read single-object previews and build the pack with no
+        // database transaction/row lock held.
         let mut pack_bytes = Vec::with_capacity(usize::try_from(total_bytes).unwrap_or(0));
         let mut placements = Vec::with_capacity(selected.len());
         let mut source_keys = Vec::with_capacity(selected.len());
-        for candidate in &selected {
-            let key = candidate
-                .storage_key
-                .as_deref()
-                .ok_or(PreviewError::NotReady)?;
-            let expected_length = candidate.byte_length.ok_or(PreviewError::NotReady)?;
-            let bytes = storage.get_object(key).await?;
-            if i64::try_from(bytes.len()).unwrap_or(i64::MAX) != expected_length {
-                return Err(PreviewError::Storage(StorageError::InvalidResponse(
-                    "stored preview object length does not match metadata".to_owned(),
-                )));
+        let build_result: Result<(), PreviewError> = async {
+            for candidate in &selected {
+                let key = candidate
+                    .storage_key
+                    .as_deref()
+                    .ok_or(PreviewError::NotReady)?;
+                let expected_length = candidate.byte_length.ok_or(PreviewError::NotReady)?;
+                let bytes = storage.get_object(key).await?;
+                if i64::try_from(bytes.len()).unwrap_or(i64::MAX) != expected_length {
+                    return Err(PreviewError::Storage(StorageError::InvalidResponse(
+                        "stored preview object length does not match metadata".to_owned(),
+                    )));
+                }
+                let offset = i64::try_from(pack_bytes.len()).map_err(|_| {
+                    PreviewError::Storage(StorageError::InvalidConfig(
+                        "preview pack is too large".to_owned(),
+                    ))
+                })?;
+                pack_bytes.extend_from_slice(&bytes);
+                placements.push((candidate.id, offset, expected_length, key.to_owned()));
+                source_keys.push(key.to_owned());
             }
-            let offset = i64::try_from(pack_bytes.len()).map_err(|_| {
-                PreviewError::Storage(StorageError::InvalidConfig(
-                    "preview pack is too large".to_owned(),
-                ))
-            })?;
-            pack_bytes.extend_from_slice(&bytes);
-            placements.push((candidate.id, offset, expected_length, key.to_owned()));
-            source_keys.push(key.to_owned());
+            Ok(())
+        }
+        .await;
+        if let Err(error) = build_result {
+            cleanup_pack_claim(pool, storage, tenant_id, pack_id, token, &pack_key).await?;
+            return Err(error);
         }
 
-        let pack_id = Uuid::now_v7();
-        let pack_key = format!("previews/packs/{tenant_id}/{pack_id}.pack");
-        let stored = storage
+        let stored = match storage
             .put_object(&pack_key, Bytes::from(pack_bytes.clone()))
-            .await?;
+            .await
+        {
+            Ok(stored) => stored,
+            Err(error) => {
+                cleanup_pack_claim(pool, storage, tenant_id, pack_id, token, &pack_key).await?;
+                return Err(PreviewError::Storage(error));
+            }
+        };
         let (checksum_algorithm, checksum_value) = checksum_parts(storage, &stored);
         let size_bytes = i64::try_from(pack_bytes.len()).map_err(|_| {
             PreviewError::Storage(StorageError::InvalidConfig(
@@ -869,35 +1037,49 @@ pub async fn seal_ready_previews(
             ))
         })?;
 
+        // Short finalize transaction with CAS on pack + asset claim token.
+        let mut finalize_tx = pool.begin().await?;
         let persisted: Result<(), PreviewError> = async {
-            sqlx::query(
-                "INSERT INTO preview_pack \
-                 (id, tenant_id, bucket, object_key, status, size_bytes, \
-                  checksum_algorithm, checksum_value, sealed_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, 'sealed', $5, $6, $7, now(), now())",
+            let sealed = sqlx::query(
+                "UPDATE preview_pack \
+                 SET status = 'sealed', size_bytes = $2, checksum_algorithm = $3, \
+                     checksum_value = $4, sealed_at = now(), updated_at = now(), \
+                     claim_token = NULL, claim_lease_expires_at = NULL \
+                 WHERE id = $1 AND tenant_id = $5 AND status = 'open' \
+                   AND claim_token = $6",
             )
             .bind(pack_id)
-            .bind(tenant_id)
-            .bind(storage.bucket())
-            .bind(&pack_key)
             .bind(size_bytes)
             .bind(checksum_algorithm.as_deref())
             .bind(checksum_value.as_deref())
-            .execute(&mut *tx)
-            .await?;
+            .bind(tenant_id)
+            .bind(token)
+            .execute(&mut *finalize_tx)
+            .await?
+            .rows_affected();
+            if sealed != 1 {
+                return Err(PreviewError::Validation(
+                    "preview pack claim was lost before finalization".to_owned(),
+                ));
+            }
             for (asset_id, offset, length, _) in &placements {
                 let updated = sqlx::query(
                     "UPDATE preview_asset \
                      SET pack_id = $2, pack_offset = $3, pack_length = $4, \
-                         storage_bucket = $5, storage_key = NULL, updated_at = now() \
-                     WHERE id = $1 AND pack_id IS NULL",
+                         storage_bucket = $5, storage_key = NULL, \
+                         pack_claim_token = NULL, pack_claim_lease_expires_at = NULL, \
+                         updated_at = now() \
+                     WHERE id = $1 AND pack_id IS NULL AND pack_claim_token = $6 \
+                       AND tenant_id = $7",
                 )
                 .bind(asset_id)
                 .bind(pack_id)
                 .bind(offset)
                 .bind(length)
                 .bind(storage.bucket())
-                .execute(&mut *tx)
+                .bind(token)
+                .bind(tenant_id)
+                .execute(&mut *finalize_tx)
                 .await?
                 .rows_affected();
                 if updated != 1 {
@@ -907,7 +1089,7 @@ pub async fn seal_ready_previews(
                 }
             }
             audit::record(
-                &mut tx,
+                &mut finalize_tx,
                 &AuditEntry::new("preview.pack.sealed")
                     .tenant(tenant_id)
                     .target("preview_pack", pack_id)
@@ -923,11 +1105,13 @@ pub async fn seal_ready_previews(
         }
         .await;
         if let Err(error) = persisted {
-            let _ = storage.delete_object(&pack_key).await;
+            finalize_tx.rollback().await?;
+            cleanup_pack_claim(pool, storage, tenant_id, pack_id, token, &pack_key).await?;
             return Err(error);
         }
-        if let Err(error) = tx.commit().await {
-            let _ = storage.delete_object(&pack_key).await;
+        if let Err(error) = finalize_tx.commit().await {
+            // Commit outcome is ambiguous; leave the claim to expire so
+            // recovery either observes the sealed pack or reclaims it safely.
             return Err(error.into());
         }
         for key in source_keys {
@@ -972,7 +1156,15 @@ pub async fn gc_pack_if_empty(
             .bind(pack_id)
             .fetch_one(&mut *tx)
             .await?;
-    if has_assets {
+    let active_claim: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM preview_pack \
+         WHERE id = $1 AND status = 'open' AND claim_token IS NOT NULL \
+           AND claim_lease_expires_at > now())",
+    )
+    .bind(pack_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_assets || active_claim {
         tx.commit().await?;
         return Ok(false);
     }
@@ -1008,6 +1200,8 @@ pub async fn gc_empty_packs(pool: &PgPool, storage: &S3Storage) -> Result<usize,
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT p.id FROM preview_pack p \
              WHERE NOT EXISTS (SELECT 1 FROM preview_asset a WHERE a.pack_id = p.id) \
+               AND NOT (p.status = 'open' AND p.claim_token IS NOT NULL \
+                        AND p.claim_lease_expires_at > now()) \
              ORDER BY p.id LIMIT 200",
         )
         .fetch_all(pool)

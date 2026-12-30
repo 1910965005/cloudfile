@@ -57,7 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn run_worker(args: WorkerArgs) -> Result<(), Box<dyn std::error::Error>> {
     let runtime_config = Config::from_env(ServiceRole::PreviewWorker)?;
     init_tracing(runtime_config.server.log_format);
-    let pool = db::connect(runtime_config.database.url.as_str()).await?;
+    let pool = db::connect(&runtime_config.database).await?;
     db::migrate(&pool).await?;
     let storage = S3Storage::new(runtime_config.storage.to_s3_config());
     storage.ensure_bucket().await?;

@@ -498,3 +498,131 @@ async fn quota_reconciliation_repairs_drift_and_audits(pool: PgPool) {
             .is_empty()
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn worker_recovers_stale_preparing_multipart_and_aborts_orphan(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+
+    let session = upload::create_upload(
+        &pool,
+        &storage,
+        alice,
+        CreateUpload {
+            space_id,
+            parent_id: None,
+            name: "orphan.bin".to_owned(),
+            content_type: Some("application/octet-stream".to_owned()),
+            size_bytes: 17 * MIB,
+            preferred_mode: None,
+            allow_fallback: false,
+            target_file_id: None,
+        },
+        UploadSettings {
+            single_threshold_bytes: 5 * MIB,
+            ..UploadSettings::default()
+        },
+    )
+    .await
+    .expect("multipart session");
+    let original_multipart = session
+        .multipart_upload_id
+        .clone()
+        .expect("multipart upload id");
+    // Simulate a crash after S3 CreateMultipartUpload succeeded but before the
+    // database recorded the upload ID. The original upload is replaced by an
+    // untracked orphan on the same object key.
+    storage
+        .abort_multipart_upload(&session.object_key, &original_multipart)
+        .await
+        .expect("abort original multipart");
+    let orphan = storage
+        .create_multipart_upload(&session.object_key)
+        .await
+        .expect("orphan multipart created");
+    assert_eq!(
+        storage
+            .list_multipart_uploads_for_key(&session.object_key)
+            .await
+            .expect("list orphan multipart"),
+        vec![orphan.clone()]
+    );
+    sqlx::query(
+        "UPDATE upload_session \
+         SET status = 'preparing', multipart_upload_id = NULL, control_token = $2, \
+             control_started_at = now() - interval '1 hour', \
+             control_lease_expires_at = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(session.id)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .expect("prepare stale row");
+
+    let worker = cleanup_worker(&pool, &storage);
+    let summary = worker.sweep().await.expect("sweep succeeds");
+    assert_eq!(summary.expired_uploads, 0);
+
+    let (status, token, lease, multipart_id): (
+        String,
+        Option<Uuid>,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT status, control_token, control_lease_expires_at, multipart_upload_id \
+         FROM upload_session WHERE id = $1",
+    )
+    .bind(session.id)
+    .fetch_one(&pool)
+    .await
+    .expect("session row");
+    assert_eq!(status, "failed");
+    assert!(token.is_none());
+    assert!(lease.is_none());
+    assert!(multipart_id.is_none());
+    let blob_status: String = sqlx::query_scalar("SELECT status FROM blob WHERE id = $1")
+        .bind(session.blob_id)
+        .fetch_one(&pool)
+        .await
+        .expect("blob row");
+    assert_eq!(blob_status, "deleted");
+    let (reserved, used): (i64, i64) =
+        sqlx::query_as("SELECT reserved_bytes, used_bytes FROM space_quota WHERE space_id = $1")
+            .bind(space_id)
+            .fetch_one(&pool)
+            .await
+            .expect("quota");
+    assert_eq!((reserved, used), (0, 0));
+    let releases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM quota_ledger WHERE upload_session_id = $1 AND kind = 'release'",
+    )
+    .bind(session.id)
+    .fetch_one(&pool)
+    .await
+    .expect("release ledger");
+    assert_eq!(releases, 1);
+    assert!(
+        storage
+            .list_multipart_uploads_for_key(&session.object_key)
+            .await
+            .expect("orphan list")
+            .is_empty(),
+        "orphan multipart upload is aborted"
+    );
+    assert!(matches!(
+        storage.head_object(&session.object_key).await,
+        Err(StorageError::NotFound(_))
+    ));
+}

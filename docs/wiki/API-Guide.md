@@ -22,7 +22,7 @@ OpenAPI 契约：`openapi/openapi.json`（运行时 `GET /api/v1/openapi.json`�
 { "error": { "code": "invalid_request", "message": "..." } }
 ```
 
-常见状态/错误码：`400 invalid_request` / `invalid_cursor`、`401 unauthenticated` / `invalid_credentials` / `invalid_share_password`、`403 forbidden` / `insufficient_scope`、`404 not_found`（能力 Token 无效/过期/撤销/次数耗尽也统一 404）/ `preview_not_ready` / `preview_unavailable`、`409 conflict` / `quota_exceeded`、`410 sync_reset_required`、`416` Range 不满足、`429 rate_limited`（带 `Retry-After`）、`503 server_busy` / `service_unavailable`。每个响应带 `x-request-id`。
+常见状态/错误码：`400 invalid_request` / `invalid_cursor`、`401 unauthenticated` / `invalid_credentials` / `invalid_share_password`、`403 forbidden` / `insufficient_scope`、`404 not_found`（能力 Token 无效/过期/撤销/次数耗尽也统一 404）/ `preview_not_ready` / `preview_unavailable`、`408 request_timeout`（上传流超时）、`409 conflict` / `quota_exceeded` / `upload_in_progress` / `upload_state_conflict`、`410 sync_reset_required`、`416` Range 不满足、`429 rate_limited`（带 `Retry-After`）、`503 server_busy`（含上传流并发上限，带 `Retry-After`）/ `service_unavailable`。每个响应带 `x-request-id`。
 
 ## 2. 快速 curl：登录与 Token
 
@@ -110,6 +110,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ```
 
 其他上传接口：`GET/DELETE /api/v1/uploads/{upload_id}`、`POST .../content/presign`、`PUT .../parts/{part_number}`、`POST .../parts/{part_number}/presign`、`GET .../parts`。请求可指定 `preferredMode`（`proxy`/`direct`）/`allowFallback`；直传需服务端开启直传且客户端完成预签名上传。
+
+会话状态：`preparing`/`created`/`uploading`/`verifying`/`committing`/`committed`/`failed`/`aborted`/`expired`。`preparing`（multipart 事务外创建中）与 `committing`（事务外完成校验中）按处理中处理；同一 upload ID 并发写入/提交返回 `409 upload_in_progress`，状态不允许返回 `409 upload_state_conflict`；`verifying` 重复 PUT 幂等成功且不重写对象，`committed` 重复 complete 幂等返回原文件。传输中断（策略 A）回到 `created` 并保留配额预留可重试；确定性校验失败进入 `failed` 并释放配额；请求体 idle/总时长超限返回 `408 request_timeout`。公开文件请求的 `allowedContentTypes` 非法/空数组返回 `400`，并发提交受 `maxFiles`/`maxTotalBytes` 预留与原子计数保护。
 
 ### 3.5 下载与预览
 

@@ -226,7 +226,8 @@ impl Worker {
     /// Expire stale upload sessions and repair any quota counter drift.
     pub async fn sweep(&self) -> Result<SweepSummary, WorkerError> {
         let expired_uploads =
-            upload::expire_stale_uploads(&self.pool, self.config.sweep_batch).await?;
+            upload::expire_stale_uploads(&self.pool, &self.storage, self.config.sweep_batch)
+                .await?;
         let drifts = quota::reconcile_quotas(&self.pool).await?;
         for drift in &drifts {
             tracing::warn!(

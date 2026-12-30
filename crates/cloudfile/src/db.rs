@@ -6,14 +6,29 @@ use sqlx::{
 use std::{str::FromStr, time::Duration};
 use tracing::info;
 
+use crate::config::DatabaseConfig;
+
 /// Embedded migrations, shipped with the binary.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
-pub async fn connect(url: &str) -> Result<PgPool, sqlx::Error> {
-    let options = PgConnectOptions::from_str(url)?.application_name("cloudfile");
+pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
+    let options = PgConnectOptions::from_str(config.url.as_str())?.application_name("cloudfile");
+    let idle_timeout = format!("{}s", config.idle_in_transaction_timeout_seconds.max(1));
     PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(5))
+        .max_connections(config.max_connections.max(1))
+        .acquire_timeout(Duration::from_secs(config.acquire_timeout_seconds.max(1)))
+        .after_connect(move |connection, _meta| {
+            let idle_timeout = idle_timeout.clone();
+            Box::pin(async move {
+                let _: String = sqlx::query_scalar(
+                    "SELECT set_config('idle_in_transaction_session_timeout', $1, false)",
+                )
+                .bind(&idle_timeout)
+                .fetch_one(&mut *connection)
+                .await?;
+                Ok(())
+            })
+        })
         .connect_with(options)
         .await
 }

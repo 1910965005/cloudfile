@@ -51,6 +51,7 @@ pub struct DavState {
     pub storage: cloudfile_storage::S3Storage,
     pub settings: DavSettings,
     pub upload: UploadSettings,
+    pub upload_streams: std::sync::Arc<tokio::sync::Semaphore>,
     pub rate: std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<Uuid, (Instant, u64)>>>,
 }
 
@@ -65,12 +66,18 @@ impl DavState {
             storage,
             settings,
             upload: UploadSettings::default(),
+            upload_streams: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                UploadSettings::default().max_concurrent_streams,
+            )),
             rate: std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
     pub fn with_upload_settings(mut self, upload: UploadSettings) -> Self {
         self.upload = upload;
+        self.upload_streams = std::sync::Arc::new(tokio::sync::Semaphore::new(
+            upload.sanitized().max_concurrent_streams,
+        ));
         self
     }
 }
@@ -932,7 +939,10 @@ fn map_upload_error(error: UploadError) -> DavError {
         UploadError::Validation(message) => DavError::bad_request(message),
         UploadError::NotFound => DavError::not_found(),
         UploadError::Forbidden => DavError::forbidden("permission denied"),
-        UploadError::Conflict(message) => DavError::conflict(message),
+        UploadError::Conflict(message)
+        | UploadError::InProgress(message)
+        | UploadError::StateConflict(message) => DavError::conflict(message),
+        UploadError::RequestTimeout(message) => DavError::new(StatusCode::REQUEST_TIMEOUT, message),
         UploadError::QuotaExceeded(message) => DavError::quota_exceeded(message),
     }
 }
@@ -1039,6 +1049,16 @@ async fn handle_put(
         .unwrap_or("application/octet-stream")
         .to_owned();
 
+    let _stream_permit = state
+        .upload_streams
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            DavError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "too many concurrent upload streams",
+            )
+        })?;
     let mut upload_settings = state.upload;
     upload_settings.single_threshold_bytes = MAX_SINGLE_UPLOAD;
     upload_settings.direct_upload_enabled = false;
@@ -1077,19 +1097,24 @@ async fn handle_put(
         }
         return Err(map_upload_error(error));
     }
-    let completed =
-        match upload::complete_upload(&state.pool, &state.storage, auth.actor_id, session.id).await
-        {
-            Ok(completed) => completed,
-            Err(error) => {
-                if let Ok(aborted) =
-                    upload::abort_upload(&state.pool, auth.actor_id, session.id).await
-                {
-                    upload::cleanup_terminated_storage(&state.storage, &aborted).await;
-                }
-                return Err(map_upload_error(error));
+    let completed = match upload::complete_upload_with_settings(
+        &state.pool,
+        &state.storage,
+        auth.actor_id,
+        session.id,
+        upload_settings,
+    )
+    .await
+    {
+        Ok(completed) => completed,
+        Err(error) => {
+            if let Ok(aborted) = upload::abort_upload(&state.pool, auth.actor_id, session.id).await
+            {
+                upload::cleanup_terminated_storage(&state.storage, &aborted).await;
             }
-        };
+            return Err(map_upload_error(error));
+        }
+    };
     let etag = Node::File(completed.file.clone()).etag();
     let status = if overwriting {
         StatusCode::NO_CONTENT

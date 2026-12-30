@@ -190,22 +190,22 @@ pub async fn copy_file(
         }
         let new_blob_id = Uuid::now_v7();
         let new_key = format!("blobs/{new_blob_id}");
-        if let Err(copy_error) = storage.copy_object(&blob.1, &new_key).await {
-            tracing::warn!(
-                error = %copy_error,
-                source = %blob.1,
-                "CopyObject failed; falling back to GET/PUT copy"
-            );
-            let bytes = storage.get_object(&blob.1).await?;
-            if i64::try_from(bytes.len()).unwrap_or(-1) != blob.2 {
-                return Err(CopyError::Storage(StorageError::InvalidResponse(
-                    "source object length does not match blob metadata".to_owned(),
-                )));
-            }
-            if let Err(error) = storage.put_object(&new_key, bytes).await {
-                return Err(CopyError::Storage(error));
-            }
-        }
+        let expected_size = u64::try_from(blob.2).ok();
+        storage
+            .copy_object_with_fallback(&blob.1, &new_key, expected_size)
+            .await
+            .map_err(|error| {
+                CopyError::Storage(match error {
+                    StorageError::InvalidResponse(message)
+                        if message.contains("source object length") =>
+                    {
+                        StorageError::InvalidResponse(
+                            "source object length does not match blob metadata".to_owned(),
+                        )
+                    }
+                    other => other,
+                })
+            })?;
         copied_blob = Some((new_blob_id, new_key, blob.3, blob.4, Some(blob.0)));
     }
 

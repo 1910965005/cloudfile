@@ -254,6 +254,9 @@ pub struct WebConfig {
 #[derive(Debug, Clone)]
 pub struct DatabaseConfig {
     pub url: SecretString,
+    pub max_connections: u32,
+    pub acquire_timeout_seconds: u64,
+    pub idle_in_transaction_timeout_seconds: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -505,6 +508,11 @@ impl Config {
 
         let database = DatabaseConfig {
             url: r.database_url(),
+            max_connections: r.int_value("CLOUDFILE_DB_MAX_CONNECTIONS") as u32,
+            acquire_timeout_seconds: r.int_value("CLOUDFILE_DB_ACQUIRE_TIMEOUT_SECONDS") as u64,
+            idle_in_transaction_timeout_seconds: r
+                .int_value("CLOUDFILE_DB_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS")
+                as u64,
         };
 
         let storage = StorageConfig {
@@ -605,6 +613,11 @@ impl Config {
             absolute_ttl_days: UploadSettings::default().absolute_ttl_days,
             presign_ttl_minutes: r.int_value("CLOUDFILE_UPLOAD_PRESIGN_TTL_MINUTES"),
             direct_upload_enabled: r.bool_value("CLOUDFILE_UPLOAD_DIRECT_ENABLED"),
+            control_lease_seconds: r.int_value("CLOUDFILE_UPLOAD_CONTROL_LEASE_SECONDS"),
+            stream_idle_timeout_seconds: r.int_value("CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS")
+                as u64,
+            stream_timeout_seconds: r.int_value("CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS") as u64,
+            max_concurrent_streams: r.int_value("CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS") as usize,
         };
         let download = DownloadSettings {
             direct_download_enabled: r.bool_value("CLOUDFILE_DOWNLOAD_DIRECT_ENABLED"),
@@ -1414,5 +1427,45 @@ mod tests {
                 .iter()
                 .any(|entry| entry.name == "CLOUDFILE_TOTP_ENCRYPTION_KEY")
         );
+    }
+
+    #[test]
+    fn database_pool_and_upload_stream_settings_are_parsed_and_validated() {
+        let source = base_api()
+            .set("CLOUDFILE_DB_MAX_CONNECTIONS", "12")
+            .set("CLOUDFILE_DB_ACQUIRE_TIMEOUT_SECONDS", "9")
+            .set("CLOUDFILE_DB_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS", "45")
+            .set("CLOUDFILE_UPLOAD_CONTROL_LEASE_SECONDS", "90")
+            .set("CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS", "12")
+            .set("CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS", "1800")
+            .set("CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS", "7");
+        let config = Config::from_source(ServiceRole::Api, &source).expect("valid settings");
+        assert_eq!(config.database.max_connections, 12);
+        assert_eq!(config.database.acquire_timeout_seconds, 9);
+        assert_eq!(config.database.idle_in_transaction_timeout_seconds, 45);
+        assert_eq!(config.upload.control_lease_seconds, 90);
+        assert_eq!(config.upload.stream_idle_timeout_seconds, 12);
+        assert_eq!(config.upload.stream_timeout_seconds, 1800);
+        assert_eq!(config.upload.max_concurrent_streams, 7);
+
+        let defaults = Config::from_source(ServiceRole::Api, &base_api()).expect("defaults");
+        assert_eq!(defaults.database.max_connections, 20);
+        assert_eq!(defaults.upload.max_concurrent_streams, 32);
+
+        for (variable, value) in [
+            ("CLOUDFILE_DB_MAX_CONNECTIONS", "0"),
+            ("CLOUDFILE_DB_ACQUIRE_TIMEOUT_SECONDS", "0"),
+            ("CLOUDFILE_DB_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS", "0"),
+            ("CLOUDFILE_UPLOAD_CONTROL_LEASE_SECONDS", "1"),
+            ("CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS", "0"),
+            ("CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS", "0"),
+        ] {
+            let invalid = base_api().set(variable, value);
+            let error = Config::from_source(ServiceRole::Api, &invalid).expect_err("invalid range");
+            assert!(
+                error.issues.iter().any(|issue| issue.variable == variable),
+                "missing issue for {variable}: {error}"
+            );
+        }
     }
 }

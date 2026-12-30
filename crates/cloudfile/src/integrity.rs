@@ -263,7 +263,7 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
                COALESCE(( \
                  SELECT SUM(size_bytes) FROM upload_session \
                  WHERE tenant_id = q.tenant_id AND space_id = q.space_id \
-                   AND status IN ('created', 'uploading', 'verifying')), 0) \
+                   AND status IN ('preparing', 'created', 'uploading', 'verifying', 'committing')), 0) \
                + COALESCE(( \
                  SELECT SUM(quota_reserved_bytes) FROM copy_job \
                  WHERE tenant_id = q.tenant_id AND target_space_id = q.space_id), 0) \
@@ -279,7 +279,7 @@ pub async fn check_database(pool: &PgPool) -> Result<IntegrityReport, sqlx::Erro
             "active upload sessions are past their expiry/idle deadline and await cleanup",
             "SELECT u.id::text, count(*) OVER() AS total \
              FROM upload_session u \
-             WHERE u.status IN ('created', 'uploading', 'verifying') \
+             WHERE u.status IN ('preparing', 'created', 'uploading', 'verifying', 'committing') \
                AND (u.expires_at <= now() OR u.idle_expires_at <= now()) \
              ORDER BY u.id LIMIT 5",
         )

@@ -195,18 +195,24 @@ pub(crate) fn streaming_body(mut body: Body) -> StreamingBody {
     use http_body_util::BodyExt;
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     tokio::spawn(async move {
-        while let Some(frame) = body.frame().await {
-            match frame {
-                Ok(frame) => {
-                    if let Ok(data) = frame.into_data()
-                        && tx.send(Ok(data)).await.is_err()
-                    {
-                        break;
+        loop {
+            tokio::select! {
+                _ = tx.closed() => break,
+                frame = body.frame() => {
+                    match frame {
+                        Some(Ok(frame)) => {
+                            if let Ok(data) = frame.into_data()
+                                && tx.send(Ok(data)).await.is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Some(Err(error)) => {
+                            let _ = tx.send(Err(Box::new(error) as BoxError)).await;
+                            break;
+                        }
+                        None => break,
                     }
-                }
-                Err(error) => {
-                    let _ = tx.send(Err(Box::new(error) as BoxError)).await;
-                    break;
                 }
             }
         }
@@ -218,6 +224,19 @@ fn storage(state: &AppState) -> Result<&cloudfile_storage::S3Storage, ApiError> 
     state
         .storage()
         .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))
+}
+
+pub(crate) fn acquire_upload_stream(
+    state: &AppState,
+) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+    state.try_acquire_upload_stream().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "server_busy",
+            "server is handling too many concurrent upload streams",
+        )
+        .with_retry_after(1)
+    })
 }
 
 pub(crate) fn declared_content_length(headers: &HeaderMap) -> Result<u64, ApiError> {
@@ -329,6 +348,7 @@ pub async fn upload_single_content(
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
     let content_length = declared_content_length(&headers)?;
+    let _stream_permit = acquire_upload_stream(&state)?;
     let session = upload::upload_single_stream(
         db,
         storage,
@@ -369,6 +389,7 @@ pub async fn upload_part(
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
     let content_length = declared_content_length(&headers)?;
+    let _stream_permit = acquire_upload_stream(&state)?;
     let part = upload::upload_part_stream(
         db,
         storage,
@@ -510,7 +531,14 @@ pub async fn complete_upload(
     let storage = storage(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_WRITE)?;
-    let completed = upload::complete_upload(db, storage, context.user.id, upload_id).await?;
+    let completed = upload::complete_upload_with_settings(
+        db,
+        storage,
+        context.user.id,
+        upload_id,
+        state.upload_settings(),
+    )
+    .await?;
     Ok(Json(CompleteUploadResponse {
         upload: UploadSessionDto::from(completed.session),
         file: FileDto::from(completed.file),

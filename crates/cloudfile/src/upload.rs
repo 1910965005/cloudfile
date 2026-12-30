@@ -5,12 +5,30 @@
 //! verifies the stored object, and atomically commits file metadata together
 //! with blob state and quota settlement. Direct uploads will reuse the same
 //! session state machine in stage 3.
+//!
+//! Control-plane/data-plane separation: every state change runs in a short
+//! PostgreSQL transaction; all object-storage I/O (multipart create, streaming
+//! PUT, ListParts/Complete, HEAD, preview pack sealing) runs outside database
+//! connections, transactions and row locks. Concurrent writers are serialized
+//! through database CAS tokens and leases rather than in-memory state.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    pin::Pin,
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    task::{Context, Poll, Waker},
+    time::{Duration as StdDuration, Instant},
+};
 
+use bytes::Bytes;
 use chrono::{DateTime, Duration, Utc};
+use http_body::{Body as HttpBody, Frame};
 use serde_json::json;
 use sqlx::{FromRow, PgConnection, PgPool};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::{
@@ -38,6 +56,12 @@ const DEFAULT_SPACE_QUOTA_BYTES: i64 = 100 * 1024 * MIB;
 const PRESIGN_TTL_MINUTES: i64 = 15;
 const MAX_PRESIGN_TTL_MINUTES: i64 = 7 * 24 * 60;
 
+const SESSION_COLUMNS: &str = "id, tenant_id, space_id, parent_id, name, content_type, \
+    size_bytes, mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
+    object_key, multipart_upload_id, part_size_bytes, part_count, checksum_algorithm, \
+    expires_at, idle_expires_at, created_by, created_at, updated_at, completed_at, \
+    last_error, control_token, control_lease_expires_at, control_started_at";
+
 /// Upload policy values from O3, configurable per deployment and test.
 #[derive(Debug, Clone, Copy)]
 pub struct UploadSettings {
@@ -47,6 +71,10 @@ pub struct UploadSettings {
     pub absolute_ttl_days: i64,
     pub presign_ttl_minutes: i64,
     pub direct_upload_enabled: bool,
+    pub control_lease_seconds: i64,
+    pub stream_idle_timeout_seconds: u64,
+    pub stream_timeout_seconds: u64,
+    pub max_concurrent_streams: usize,
 }
 
 impl Default for UploadSettings {
@@ -58,6 +86,10 @@ impl Default for UploadSettings {
             absolute_ttl_days: ABSOLUTE_TTL_DAYS,
             presign_ttl_minutes: PRESIGN_TTL_MINUTES,
             direct_upload_enabled: true,
+            control_lease_seconds: 60,
+            stream_idle_timeout_seconds: 30,
+            stream_timeout_seconds: 3600,
+            max_concurrent_streams: 32,
         }
     }
 }
@@ -77,6 +109,10 @@ impl UploadSettings {
             self.absolute_ttl_days = ABSOLUTE_TTL_DAYS;
         }
         self.presign_ttl_minutes = self.presign_ttl_minutes.clamp(1, MAX_PRESIGN_TTL_MINUTES);
+        self.control_lease_seconds = self.control_lease_seconds.clamp(5, 600);
+        self.stream_idle_timeout_seconds = self.stream_idle_timeout_seconds.clamp(1, 3600);
+        self.stream_timeout_seconds = self.stream_timeout_seconds.clamp(1, 86_400);
+        self.max_concurrent_streams = self.max_concurrent_streams.clamp(1, 1024);
         self
     }
 }
@@ -90,6 +126,9 @@ pub enum UploadError {
     NotFound,
     Forbidden,
     Conflict(String),
+    InProgress(String),
+    StateConflict(String),
+    RequestTimeout(String),
     QuotaExceeded(String),
 }
 
@@ -143,6 +182,9 @@ impl std::fmt::Display for UploadError {
             Self::NotFound => f.write_str("upload session not found"),
             Self::Forbidden => f.write_str("permission denied"),
             Self::Conflict(message) => f.write_str(message),
+            Self::InProgress(message) => f.write_str(message),
+            Self::StateConflict(message) => f.write_str(message),
+            Self::RequestTimeout(message) => f.write_str(message),
             Self::QuotaExceeded(message) => f.write_str(message),
         }
     }
@@ -178,15 +220,32 @@ pub struct UploadSession {
     pub updated_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    pub control_token: Option<Uuid>,
+    pub control_lease_expires_at: Option<DateTime<Utc>>,
+    pub control_started_at: Option<DateTime<Utc>>,
 }
 
 impl UploadSession {
     pub fn is_active(&self) -> bool {
-        matches!(self.status.as_str(), "created" | "uploading" | "verifying")
+        matches!(
+            self.status.as_str(),
+            "preparing" | "created" | "uploading" | "verifying" | "committing"
+        )
     }
 
     pub fn is_expired_at(&self, now: DateTime<Utc>) -> bool {
         now >= self.expires_at || now >= self.idle_expires_at
+    }
+
+    pub fn owns_control_token(&self, token: Uuid) -> bool {
+        self.control_token == Some(token)
+    }
+
+    pub fn control_lease_active_at(&self, now: DateTime<Utc>) -> bool {
+        self.control_token.is_some()
+            && self
+                .control_lease_expires_at
+                .is_some_and(|expires_at| expires_at > now)
     }
 }
 
@@ -481,23 +540,38 @@ async fn fetch_owned_in_tx(
     actor_id: Uuid,
     upload_id: Uuid,
 ) -> Result<UploadSession, UploadError> {
-    sqlx::query_as::<_, UploadSession>(
+    sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(
         "SELECT u.id, u.tenant_id, u.space_id, u.parent_id, u.name, u.content_type, \
                 u.size_bytes, u.mode, u.requested_mode, u.fallback_used, u.status, \
                 u.strategy, u.blob_id, u.bucket, u.object_key, u.multipart_upload_id, \
                 u.part_size_bytes, u.part_count, u.checksum_algorithm, u.expires_at, \
                 u.idle_expires_at, u.created_by, u.created_at, u.updated_at, \
-                u.completed_at, u.last_error \
+                u.completed_at, u.last_error, u.control_token, \
+                u.control_lease_expires_at, u.control_started_at \
          FROM upload_session u \
          JOIN app_user a ON a.id = u.created_by AND a.tenant_id = u.tenant_id \
          WHERE u.id = $1 AND u.created_by = $2 AND a.status = 'active' \
          FOR UPDATE OF u",
-    )
+    ))
     .bind(upload_id)
     .bind(actor_id)
     .fetch_optional(&mut *conn)
     .await?
     .ok_or(UploadError::NotFound)
+}
+
+async fn fetch_session_in_tx(
+    conn: &mut PgConnection,
+    upload_id: Uuid,
+) -> Result<Option<UploadSession>, UploadError> {
+    Ok(
+        sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+            "SELECT {SESSION_COLUMNS} FROM upload_session WHERE id = $1 FOR UPDATE"
+        )))
+        .bind(upload_id)
+        .fetch_optional(&mut *conn)
+        .await?,
+    )
 }
 
 async fn fetch_file_by_blob(
@@ -531,7 +605,9 @@ async fn transition_terminal(
 ) -> Result<(), UploadError> {
     sqlx::query(
         "UPDATE upload_session \
-         SET status = $2, updated_at = now(), last_error = $3 \
+         SET status = $2, updated_at = now(), last_error = $3, \
+             control_token = NULL, control_lease_expires_at = NULL, \
+             control_started_at = NULL \
          WHERE id = $1",
     )
     .bind(session.id)
@@ -566,6 +642,9 @@ async fn transition_terminal(
     audit::record(&mut *conn, &entry).await?;
     session.status = status.to_owned();
     session.last_error = Some(reason.to_owned());
+    session.control_token = None;
+    session.control_lease_expires_at = None;
+    session.control_started_at = None;
     session.updated_at = Utc::now();
     Ok(())
 }
@@ -578,17 +657,10 @@ async fn expire_if_due(
         return Ok(session);
     }
     let mut tx = pool.begin().await?;
-    let mut locked = sqlx::query_as::<_, UploadSession>(
-        "SELECT id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                object_key, multipart_upload_id, part_size_bytes, part_count, \
-                checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                updated_at, completed_at, last_error \
-         FROM upload_session WHERE id = $1 FOR UPDATE",
-    )
-    .bind(session.id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let Some(mut locked) = fetch_session_in_tx(&mut tx, session.id).await? else {
+        tx.rollback().await?;
+        return Err(UploadError::NotFound);
+    };
     if locked.is_active() && locked.is_expired_at(Utc::now()) {
         let actor_id = locked.created_by;
         transition_terminal(
@@ -599,75 +671,339 @@ async fn expire_if_due(
             actor_id,
         )
         .await?;
+        cancel_active_upload(locked.id);
     }
     tx.commit().await?;
     Ok(locked)
 }
 
-async fn mark_failed(
+async fn expire_attempt_if_due(
+    pool: &PgPool,
+    upload_id: Uuid,
+) -> Result<Option<UploadSession>, UploadError> {
+    let mut tx = pool.begin().await?;
+    let Some(mut session) = fetch_session_in_tx(&mut tx, upload_id).await? else {
+        tx.rollback().await?;
+        return Ok(None);
+    };
+    if session.is_active() && session.is_expired_at(Utc::now()) {
+        let actor_id = session.created_by;
+        transition_terminal(
+            &mut tx,
+            &mut session,
+            "expired",
+            "upload session expired",
+            actor_id,
+        )
+        .await?;
+        tx.commit().await?;
+        cancel_active_upload(upload_id);
+        return Ok(Some(session));
+    }
+    tx.rollback().await?;
+    Ok(None)
+}
+
+async fn fail_attempt_with_token(
     pool: &PgPool,
     actor_id: Uuid,
     upload_id: Uuid,
+    token: Uuid,
     reason: &str,
-) -> Result<UploadSession, UploadError> {
+) -> Result<Option<UploadSession>, UploadError> {
     let mut tx = pool.begin().await?;
-    let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
-    if session.is_active() {
-        transition_terminal(&mut tx, &mut session, "failed", reason, Some(actor_id)).await?;
+    let Some(mut session) = fetch_session_in_tx(&mut tx, upload_id).await? else {
+        tx.rollback().await?;
+        return Ok(None);
+    };
+    if session.created_by != Some(actor_id)
+        || !session.is_active()
+        || !session.owns_control_token(token)
+    {
+        tx.commit().await?;
+        return Ok(None);
     }
+    transition_terminal(&mut tx, &mut session, "failed", reason, Some(actor_id)).await?;
     tx.commit().await?;
-    Ok(session)
+    cancel_active_upload(upload_id);
+    Ok(Some(session))
 }
 
-/// Expire active upload sessions past their absolute or idle deadline. Used
-/// by the background worker so quota is released and cleanup tasks are queued
-/// even when a client never touches the session again.
-pub async fn expire_stale_uploads(pool: &PgPool, limit: i64) -> Result<usize, UploadError> {
-    let limit = limit.clamp(1, 1000);
-    let candidates: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM upload_session \
-         WHERE status IN ('created', 'uploading', 'verifying') \
-           AND (expires_at <= now() OR idle_expires_at <= now()) \
-         ORDER BY expires_at ASC, id ASC \
-         LIMIT $1",
+async fn reset_attempt(
+    pool: &PgPool,
+    upload_id: Uuid,
+    token: Uuid,
+    previous_status: &str,
+    reason: &str,
+) -> Result<(), UploadError> {
+    sqlx::query(
+        "UPDATE upload_session \
+         SET status = $3, control_token = NULL, control_lease_expires_at = NULL, \
+             control_started_at = NULL, last_error = $4, updated_at = now() \
+         WHERE id = $1 AND status IN ('uploading', 'committing') AND control_token = $2",
     )
-    .bind(limit)
-    .fetch_all(pool)
+    .bind(upload_id)
+    .bind(token)
+    .bind(previous_status)
+    .bind(reason)
+    .execute(pool)
     .await?;
-    let mut expired = 0;
-    for upload_id in candidates {
-        let mut tx = pool.begin().await?;
-        let session = sqlx::query_as::<_, UploadSession>(
-            "SELECT id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                    mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                    object_key, multipart_upload_id, part_size_bytes, part_count, \
-                    checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                    updated_at, completed_at, last_error \
-             FROM upload_session WHERE id = $1 FOR UPDATE",
-        )
-        .bind(upload_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(mut session) = session else {
-            tx.rollback().await?;
-            continue;
-        };
-        if session.is_active() && session.is_expired_at(Utc::now()) {
-            let actor_id = session.created_by;
-            transition_terminal(
-                &mut tx,
-                &mut session,
-                "expired",
-                "upload session expired",
-                actor_id,
-            )
-            .await?;
-            expired += 1;
-        }
-        tx.commit().await?;
-    }
-    Ok(expired)
+    Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// In-process cancellation + stream limits (acceleration only; DB CAS/lease is
+// the source of truth).
+// ---------------------------------------------------------------------------
+
+type UploadCancels = Mutex<BTreeMap<Uuid, (Uuid, watch::Sender<bool>)>>;
+
+static UPLOAD_CANCELS: LazyLock<UploadCancels> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+struct CancelGuard {
+    upload_id: Uuid,
+    token: Uuid,
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        let mut cancels = UPLOAD_CANCELS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cancels
+            .get(&self.upload_id)
+            .is_some_and(|(token, _)| *token == self.token)
+        {
+            cancels.remove(&self.upload_id);
+        }
+    }
+}
+
+fn register_cancel(upload_id: Uuid, token: Uuid) -> (CancelGuard, watch::Receiver<bool>) {
+    let (tx, rx) = watch::channel(false);
+    let mut cancels = UPLOAD_CANCELS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, previous)) = cancels.insert(upload_id, (token, tx)) {
+        let _ = previous.send(true);
+    }
+    (CancelGuard { upload_id, token }, rx)
+}
+
+/// Ask any in-process stream currently owning `upload_id` to stop promptly.
+/// The database state transition is what actually decides the outcome.
+pub fn cancel_active_upload(upload_id: Uuid) {
+    let cancels = UPLOAD_CANCELS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, sender)) = cancels.get(&upload_id) {
+        let _ = sender.send(true);
+    }
+}
+
+struct StreamState {
+    bytes_read: AtomicU64,
+    cancelled: AtomicBool,
+    idle_timed_out: AtomicBool,
+    total_timed_out: AtomicBool,
+    last_frame: Mutex<Instant>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl StreamState {
+    fn new() -> Self {
+        Self {
+            bytes_read: AtomicU64::new(0),
+            cancelled: AtomicBool::new(false),
+            idle_timed_out: AtomicBool::new(false),
+            total_timed_out: AtomicBool::new(false),
+            last_frame: Mutex::new(Instant::now()),
+            waker: Mutex::new(None),
+        }
+    }
+
+    fn wake(&self) {
+        let waker = self
+            .waker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.wake();
+    }
+
+    fn failure(&self) -> Option<String> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            Some("upload was cancelled".to_owned())
+        } else if self.total_timed_out.load(Ordering::SeqCst) {
+            Some("upload stream exceeded the maximum duration".to_owned())
+        } else if self.idle_timed_out.load(Ordering::SeqCst) {
+            Some("upload stream timed out waiting for request body data".to_owned())
+        } else {
+            None
+        }
+    }
+}
+
+struct GuardedBody<B> {
+    inner: Pin<Box<B>>,
+    state: Arc<StreamState>,
+}
+
+impl<B> GuardedBody<B> {
+    fn new(inner: B, state: Arc<StreamState>) -> Self {
+        Self {
+            inner: Box::pin(inner),
+            state,
+        }
+    }
+}
+
+impl<B> HttpBody for GuardedBody<B>
+where
+    B: HttpBody<Data = Bytes>,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    type Data = Bytes;
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        if let Some(reason) = self.state.failure() {
+            return Poll::Ready(Some(Err(Box::new(std::io::Error::other(reason)))));
+        }
+        match self.inner.as_mut().poll_frame(cx) {
+            Poll::Ready(Some(Ok(frame))) => {
+                if let Some(data) = frame.data_ref() {
+                    self.state
+                        .bytes_read
+                        .fetch_add(data.len() as u64, Ordering::SeqCst);
+                }
+                *self
+                    .state
+                    .last_frame
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(Some(Err(error))) => Poll::Ready(Some(Err(error.into()))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => {
+                *self
+                    .state
+                    .waker
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(cx.waker().clone());
+                if let Some(reason) = self.state.failure() {
+                    return Poll::Ready(Some(Err(Box::new(std::io::Error::other(reason)))));
+                }
+                Poll::Pending
+            }
+        }
+    }
+}
+
+fn spawn_stream_watchdog(
+    mut cancel_rx: watch::Receiver<bool>,
+    state: Arc<StreamState>,
+    idle_timeout: StdDuration,
+    total_timeout: StdDuration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let started = Instant::now();
+        let total_deadline = started + total_timeout;
+        loop {
+            let now = Instant::now();
+            if now >= total_deadline {
+                state.total_timed_out.store(true, Ordering::SeqCst);
+                state.wake();
+                break;
+            }
+            let last_frame = *state
+                .last_frame
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if now.duration_since(last_frame) >= idle_timeout {
+                state.idle_timed_out.store(true, Ordering::SeqCst);
+                state.wake();
+                break;
+            }
+            let wait = idle_timeout
+                .saturating_sub(now.duration_since(last_frame))
+                .min(total_deadline.saturating_duration_since(now))
+                .min(StdDuration::from_millis(100))
+                .max(StdDuration::from_millis(10));
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                changed = cancel_rx.changed() => {
+                    if changed.is_err() || *cancel_rx.borrow() {
+                        state.cancel();
+                        break;
+                    }
+                }
+            }
+        }
+    })
+}
+
+fn spawn_heartbeat(
+    pool: PgPool,
+    upload_id: Uuid,
+    token: Uuid,
+    expected_status: &'static str,
+    lease_seconds: i64,
+    state: Arc<StreamState>,
+) -> tokio::task::JoinHandle<()> {
+    let interval_seconds = (lease_seconds / 3).max(1) as u64;
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(StdDuration::from_secs(interval_seconds)).await;
+            let result = sqlx::query(
+                "UPDATE upload_session \
+                 SET control_lease_expires_at = now() + make_interval(secs => $3), \
+                     updated_at = now() \
+                 WHERE id = $1 AND status = $4 AND control_token = $2",
+            )
+            .bind(upload_id)
+            .bind(token)
+            .bind(lease_seconds as f64)
+            .bind(expected_status)
+            .execute(&pool)
+            .await;
+            match result {
+                Ok(done) if done.rows_affected() == 1 => {}
+                Ok(_) => {
+                    tracing::info!(
+                        upload_id = %upload_id,
+                        status = expected_status,
+                        "upload control lease was lost; cancelling data-plane operation"
+                    );
+                    state.cancel();
+                    break;
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        upload_id = %upload_id,
+                        error = %error,
+                        "upload control lease heartbeat failed"
+                    );
+                }
+            }
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle: create, fetch, stale recovery
+// ---------------------------------------------------------------------------
 
 /// Create a proxy upload session, reserve quota and prepare object storage.
 pub async fn create_upload(
@@ -737,135 +1073,152 @@ pub async fn create_upload(
     let now = Utc::now();
     let expires_at = now + Duration::days(settings.absolute_ttl_days);
     let idle_expires_at = (now + Duration::hours(settings.idle_ttl_hours)).min(expires_at);
+    let multipart = strategy == "multipart";
+    let control_token = multipart.then(Uuid::now_v7);
+    let control_lease_expires_at =
+        control_token.map(|_| now + Duration::seconds(settings.control_lease_seconds));
+    let initial_status = if multipart { "preparing" } else { "created" };
 
-    let multipart_upload_id = if strategy == "multipart" {
-        Some(storage.create_multipart_upload(&object_key).await?)
-    } else {
-        None
-    };
+    sqlx::query(
+        "INSERT INTO blob \
+         (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+          content_type, status, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)",
+    )
+    .bind(blob_id)
+    .bind(tenant_id)
+    .bind(storage.bucket())
+    .bind(&object_key)
+    .bind(input.size_bytes)
+    .bind(storage.checksum_algorithm().as_str())
+    .bind(content_type.as_deref())
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
 
-    let result: Result<UploadSession, UploadError> = async {
+    let session = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO upload_session \
+         (id, tenant_id, space_id, parent_id, name, content_type, size_bytes, mode, \
+          requested_mode, fallback_used, status, strategy, blob_id, bucket, object_key, \
+          multipart_upload_id, part_size_bytes, part_count, checksum_algorithm, \
+          expires_at, idle_expires_at, created_by, control_token, \
+          control_lease_expires_at, control_started_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
+                 $15, NULL, $16, $17, $18, $19, $20, $21, $22, $23, $24) \
+         RETURNING {SESSION_COLUMNS}"
+    )))
+    .bind(upload_id)
+    .bind(tenant_id)
+    .bind(input.space_id)
+    .bind(parent_id)
+    .bind(&name)
+    .bind(content_type.as_deref())
+    .bind(input.size_bytes)
+    .bind(&mode)
+    .bind(requested_mode.as_deref())
+    .bind(fallback_used)
+    .bind(initial_status)
+    .bind(strategy)
+    .bind(blob_id)
+    .bind(storage.bucket())
+    .bind(&object_key)
+    .bind(part_size_bytes)
+    .bind(part_count)
+    .bind(storage.checksum_algorithm().as_str())
+    .bind(expires_at)
+    .bind(idle_expires_at)
+    .bind(actor_id)
+    .bind(control_token)
+    .bind(control_lease_expires_at)
+    .bind(control_token.map(|_| now))
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if let Some(file) = &target_file {
         sqlx::query(
-            "INSERT INTO blob \
-             (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
-              content_type, status, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)",
-        )
-        .bind(blob_id)
-        .bind(tenant_id)
-        .bind(storage.bucket())
-        .bind(&object_key)
-        .bind(input.size_bytes)
-        .bind(storage.checksum_algorithm().as_str())
-        .bind(content_type.as_deref())
-        .bind(actor_id)
-        .execute(&mut *tx)
-        .await?;
-
-        let session = sqlx::query_as::<_, UploadSession>(
-            "INSERT INTO upload_session \
-             (id, tenant_id, space_id, parent_id, name, content_type, size_bytes, mode, \
-              requested_mode, fallback_used, status, strategy, blob_id, bucket, object_key, \
-              multipart_upload_id, part_size_bytes, part_count, checksum_algorithm, \
-              expires_at, idle_expires_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'created', $11, $12, $13, \
-                     $14, $15, $16, $17, $18, $19, $20, $21) \
-             RETURNING id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                       mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                       object_key, multipart_upload_id, part_size_bytes, part_count, \
-                       checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                       updated_at, completed_at, last_error",
+            "INSERT INTO upload_version_target (upload_id, tenant_id, node_id) \
+             VALUES ($1, $2, $3)",
         )
         .bind(upload_id)
         .bind(tenant_id)
-        .bind(input.space_id)
-        .bind(parent_id)
-        .bind(&name)
-        .bind(content_type.as_deref())
-        .bind(input.size_bytes)
-        .bind(&mode)
-        .bind(requested_mode.as_deref())
-        .bind(fallback_used)
-        .bind(strategy)
-        .bind(blob_id)
-        .bind(storage.bucket())
-        .bind(&object_key)
-        .bind(multipart_upload_id.as_deref())
-        .bind(part_size_bytes)
-        .bind(part_count)
-        .bind(storage.checksum_algorithm().as_str())
-        .bind(expires_at)
-        .bind(idle_expires_at)
-        .bind(actor_id)
-        .fetch_one(&mut *tx)
+        .bind(file.id)
+        .execute(&mut *tx)
         .await?;
-
-        if let Some(file) = &target_file {
-            sqlx::query(
-                "INSERT INTO upload_version_target (upload_id, tenant_id, node_id) \
-                 VALUES ($1, $2, $3)",
-            )
-            .bind(upload_id)
-            .bind(tenant_id)
-            .bind(file.id)
-            .execute(&mut *tx)
-            .await?;
-        }
-
-        reserve_quota(
-            &mut tx,
-            tenant_id,
-            input.space_id,
-            upload_id,
-            input.size_bytes,
-            settings.default_space_quota_bytes,
-        )
-        .await?;
-
-        audit::record(
-            &mut tx,
-            &AuditEntry::new("upload.created")
-                .tenant(tenant_id)
-                .actor(actor_id)
-                .target("upload_session", upload_id)
-                .metadata(json!({
-                    "spaceId": input.space_id,
-                    "parentId": parent_id,
-                    "targetFileId": target_file.as_ref().map(|file| file.id),
-                    "name": name,
-                    "sizeBytes": input.size_bytes,
-                    "mode": mode,
-                    "strategy": strategy,
-                    "partSizeBytes": part_size_bytes,
-                    "partCount": part_count,
-                })),
-        )
-        .await?;
-        Ok(session)
     }
-    .await;
 
-    let session = match result {
-        Ok(session) => session,
+    reserve_quota(
+        &mut tx,
+        tenant_id,
+        input.space_id,
+        upload_id,
+        input.size_bytes,
+        settings.default_space_quota_bytes,
+    )
+    .await?;
+
+    audit::record(
+        &mut tx,
+        &AuditEntry::new("upload.created")
+            .tenant(tenant_id)
+            .actor(actor_id)
+            .target("upload_session", upload_id)
+            .metadata(json!({
+                "spaceId": input.space_id,
+                "parentId": parent_id,
+                "targetFileId": target_file.as_ref().map(|file| file.id),
+                "name": name,
+                "sizeBytes": input.size_bytes,
+                "mode": mode,
+                "strategy": strategy,
+                "partSizeBytes": part_size_bytes,
+                "partCount": part_count,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+
+    if !multipart {
+        return Ok(session);
+    }
+    let token = control_token.expect("multipart control token");
+    let multipart_upload_id = match storage.create_multipart_upload(&object_key).await {
+        Ok(upload_id) => upload_id,
         Err(error) => {
-            if let Some(multipart_upload_id) = multipart_upload_id.as_deref() {
-                let _ = storage
-                    .abort_multipart_upload(&object_key, multipart_upload_id)
-                    .await;
+            let reason = format!("create multipart upload failed: {error}");
+            if let Ok(Some(failed)) =
+                fail_attempt_with_token(pool, actor_id, upload_id, token, &reason).await
+            {
+                cleanup_terminated_storage(storage, &failed).await;
             }
-            return Err(error);
+            return Err(UploadError::Storage(error));
         }
     };
-
-    if let Err(error) = tx.commit().await {
-        if let Some(multipart_upload_id) = multipart_upload_id.as_deref() {
+    let updated = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+        "UPDATE upload_session \
+         SET multipart_upload_id = $2, status = 'created', control_token = NULL, \
+             control_lease_expires_at = NULL, control_started_at = NULL, updated_at = now() \
+         WHERE id = $1 AND status = 'preparing' AND control_token = $3 \
+           AND control_lease_expires_at > now() \
+         RETURNING {SESSION_COLUMNS}"
+    )))
+    .bind(upload_id)
+    .bind(&multipart_upload_id)
+    .bind(token)
+    .fetch_optional(pool)
+    .await?;
+    match updated {
+        Some(session) => Ok(session),
+        None => {
+            // Abort/expire/lease-loss raced the external multipart creation.
             let _ = storage
-                .abort_multipart_upload(&object_key, multipart_upload_id)
+                .abort_multipart_upload(&object_key, &multipart_upload_id)
                 .await;
+            let _ = storage.delete_object(&object_key).await;
+            Err(UploadError::StateConflict(
+                "upload session changed while preparing multipart upload".to_owned(),
+            ))
         }
-        return Err(UploadError::Database(error));
     }
-    Ok(session)
 }
 
 /// Fetch one upload session owned by the actor, expiring stale sessions.
@@ -878,6 +1231,163 @@ pub async fn get_upload(
     let session = fetch_owned_in_tx(&mut conn, actor_id, upload_id).await?;
     drop(conn);
     expire_if_due(pool, session).await
+}
+
+/// Expire active upload sessions past their absolute or idle deadline, fail
+/// stale `preparing` sessions (aborting any orphan multipart upload), and
+/// recover expired leases on `uploading`/`committing` sessions. Used by the
+/// background worker; every transition is short and CAS-guarded.
+pub async fn expire_stale_uploads(
+    pool: &PgPool,
+    storage: &S3Storage,
+    limit: i64,
+) -> Result<usize, UploadError> {
+    let limit = limit.clamp(1, 1000);
+    let mut expired = 0usize;
+    let candidates: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM upload_session \
+         WHERE status IN ('preparing', 'created', 'uploading', 'verifying', 'committing') \
+           AND (expires_at <= now() OR idle_expires_at <= now()) \
+         ORDER BY expires_at ASC, id ASC \
+         LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    for upload_id in candidates {
+        let mut tx = pool.begin().await?;
+        let Some(mut session) = fetch_session_in_tx(&mut tx, upload_id).await? else {
+            tx.rollback().await?;
+            continue;
+        };
+        if session.is_active() && session.is_expired_at(Utc::now()) {
+            let actor_id = session.created_by;
+            transition_terminal(
+                &mut tx,
+                &mut session,
+                "expired",
+                "upload session expired",
+                actor_id,
+            )
+            .await?;
+            tx.commit().await?;
+            cleanup_terminated_storage(storage, &session).await;
+            cancel_active_upload(upload_id);
+            expired += 1;
+        } else {
+            tx.commit().await?;
+        }
+    }
+
+    // Stale multipart preparation whose lease expired (process crash between DB
+    // insert and S3 create/CAS update).
+    let stale_preparing: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM upload_session \
+         WHERE status = 'preparing' \
+           AND (control_lease_expires_at IS NULL OR control_lease_expires_at <= now()) \
+         ORDER BY id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    for upload_id in stale_preparing {
+        let mut tx = pool.begin().await?;
+        let Some(mut session) = fetch_session_in_tx(&mut tx, upload_id).await? else {
+            tx.rollback().await?;
+            continue;
+        };
+        if session.status == "preparing"
+            && !session
+                .control_lease_expires_at
+                .is_some_and(|expires_at| expires_at > Utc::now())
+        {
+            let actor_id = session.created_by;
+            transition_terminal(
+                &mut tx,
+                &mut session,
+                "failed",
+                "multipart upload preparation expired",
+                actor_id,
+            )
+            .await?;
+            tx.commit().await?;
+            cleanup_terminated_storage(storage, &session).await;
+            cancel_active_upload(upload_id);
+        } else {
+            tx.commit().await?;
+        }
+    }
+
+    // Stale upload control leases: recover to a retryable state while keeping
+    // quota reserved. The old writer's heartbeat/final CAS will lose.
+    let stale_uploading: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM upload_session \
+         WHERE status = 'uploading' AND control_token IS NOT NULL \
+           AND control_lease_expires_at <= now() \
+           AND expires_at > now() AND idle_expires_at > now() \
+         ORDER BY id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    for upload_id in stale_uploading {
+        let updated = sqlx::query(
+            "UPDATE upload_session \
+             SET status = 'created', control_token = NULL, \
+                 control_lease_expires_at = NULL, control_started_at = NULL, \
+                 last_error = 'upload control lease expired; retry allowed', updated_at = now() \
+             WHERE id = $1 AND status = 'uploading' \
+               AND control_token IS NOT NULL AND control_lease_expires_at <= now()",
+        )
+        .bind(upload_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if updated == 1 {
+            cancel_active_upload(upload_id);
+        }
+    }
+    let stale_committing: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM upload_session \
+         WHERE status = 'committing' AND control_token IS NOT NULL \
+           AND control_lease_expires_at <= now() \
+           AND expires_at > now() AND idle_expires_at > now() \
+         ORDER BY id LIMIT $1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    for upload_id in stale_committing {
+        let updated = sqlx::query(
+            "UPDATE upload_session \
+             SET status = 'verifying', control_token = NULL, \
+                 control_lease_expires_at = NULL, control_started_at = NULL, \
+                 last_error = 'upload commit lease expired; retry allowed', updated_at = now() \
+             WHERE id = $1 AND status = 'committing' \
+               AND control_token IS NOT NULL AND control_lease_expires_at <= now()",
+        )
+        .bind(upload_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if updated == 1 {
+            cancel_active_upload(upload_id);
+        }
+    }
+    Ok(expired)
+}
+
+async fn abort_orphan_multipart_best_effort(storage: &S3Storage, object_key: &str) {
+    match storage.abort_multipart_uploads_for_key(object_key).await {
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!(
+                object_key = %object_key,
+                error = %error,
+                "failed to list/abort orphan multipart uploads"
+            );
+        }
+    }
 }
 
 async fn mark_uploading(
@@ -899,10 +1409,13 @@ async fn mark_uploading(
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
     }
     if !allowed_statuses.contains(&session.status.as_str()) {
-        return Err(UploadError::Conflict(format!(
+        return Err(UploadError::StateConflict(format!(
             "upload session is {} and cannot accept data",
             session.status
         )));
@@ -914,17 +1427,13 @@ async fn mark_uploading(
     }
     let now = Utc::now();
     let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
-    session = sqlx::query_as::<_, UploadSession>(
+    session = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
         "UPDATE upload_session \
          SET status = CASE WHEN status = 'created' THEN 'uploading' ELSE status END, \
              idle_expires_at = $2, updated_at = now() \
          WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                   mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                   object_key, multipart_upload_id, part_size_bytes, part_count, \
-                   checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                   updated_at, completed_at, last_error",
-    )
+         RETURNING {SESSION_COLUMNS}"
+    )))
     .bind(upload_id)
     .bind(idle)
     .fetch_one(&mut *tx)
@@ -933,23 +1442,22 @@ async fn mark_uploading(
     Ok(session)
 }
 
-/// Stream the whole object for a single-PUT proxy upload. The session row is
-/// locked for the duration of the transfer so concurrent abort/complete
-/// requests serialize cleanly and cannot orphan an in-flight object.
-pub async fn upload_single_stream<B>(
+// ---------------------------------------------------------------------------
+// Data plane: streaming single upload
+// ---------------------------------------------------------------------------
+
+enum StreamClaim {
+    AlreadyReceived(UploadSession),
+    Writer { session: UploadSession, token: Uuid },
+}
+
+async fn claim_single_stream(
     pool: &PgPool,
-    storage: &S3Storage,
     actor_id: Uuid,
     upload_id: Uuid,
-    body: B,
     content_length: u64,
     settings: UploadSettings,
-) -> Result<UploadSession, UploadError>
-where
-    B: http_body::Body<Data = bytes::Bytes> + Send + Sync + 'static,
-    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
-    let settings = settings.sanitized();
+) -> Result<StreamClaim, UploadError> {
     let mut tx = pool.begin().await?;
     let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
     if session.is_active() && session.is_expired_at(Utc::now()) {
@@ -962,16 +1470,10 @@ where
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
-    }
-    if !matches!(
-        session.status.as_str(),
-        "created" | "uploading" | "verifying"
-    ) {
-        return Err(UploadError::Conflict(format!(
-            "upload session is {} and cannot accept data",
-            session.status
-        )));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
     }
     if session.strategy != "single" {
         return Err(UploadError::Validation(
@@ -990,49 +1492,236 @@ where
             "Content-Length must equal declared sizeBytes ({expected})"
         )));
     }
-
-    let idle = (Utc::now() + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
-    sqlx::query(
-        "UPDATE upload_session \
-         SET status = 'uploading', idle_expires_at = $2, updated_at = now() \
-         WHERE id = $1",
-    )
-    .bind(upload_id)
-    .bind(idle)
-    .execute(&mut *tx)
-    .await?;
-
-    storage
-        .put_object_stream(&session.object_key, body, Some(expected))
-        .await?;
-    let head = storage.head_object(&session.object_key).await?;
-    if head.content_length != expected {
-        let reason = format!(
-            "stored size {} does not match declared size {}",
-            head.content_length, expected
-        );
-        tx.rollback().await?;
-        let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
-        cleanup_terminated_storage(storage, &failed).await;
-        return Err(UploadError::Validation(reason));
+    match session.status.as_str() {
+        "verifying" => {
+            tx.commit().await?;
+            return Ok(StreamClaim::AlreadyReceived(session));
+        }
+        "created" => {}
+        "uploading" => {
+            if session.control_lease_active_at(Utc::now()) {
+                return Err(UploadError::InProgress(
+                    "another upload request is already in progress for this session".to_owned(),
+                ));
+            }
+        }
+        "preparing" | "committing" => {
+            return Err(UploadError::StateConflict(format!(
+                "upload session is {} and cannot accept data",
+                session.status
+            )));
+        }
+        other => {
+            return Err(UploadError::StateConflict(format!(
+                "upload session is {other} and cannot accept data"
+            )));
+        }
     }
-
-    let updated = sqlx::query_as::<_, UploadSession>(
+    let now = Utc::now();
+    let token = Uuid::now_v7();
+    let lease_expires = now + Duration::seconds(settings.control_lease_seconds);
+    let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
+    session = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
         "UPDATE upload_session \
-         SET status = 'verifying', idle_expires_at = $2, updated_at = now() \
+         SET status = 'uploading', control_token = $2, \
+             control_lease_expires_at = $3, control_started_at = $4, \
+             idle_expires_at = $5, last_error = NULL, updated_at = now() \
          WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                   mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                   object_key, multipart_upload_id, part_size_bytes, part_count, \
-                   checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                   updated_at, completed_at, last_error",
-    )
+         RETURNING {SESSION_COLUMNS}"
+    )))
     .bind(upload_id)
+    .bind(token)
+    .bind(lease_expires)
+    .bind(now)
     .bind(idle)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(updated)
+    Ok(StreamClaim::Writer { session, token })
+}
+
+async fn cleanup_if_session_terminal(
+    pool: &PgPool,
+    storage: &S3Storage,
+    upload_id: Uuid,
+    session: &UploadSession,
+) {
+    let status: Option<String> =
+        match sqlx::query_scalar("SELECT status FROM upload_session WHERE id = $1")
+            .bind(upload_id)
+            .fetch_optional(pool)
+            .await
+        {
+            Ok(status) => status,
+            Err(error) => {
+                tracing::warn!(
+                    upload_id = %upload_id,
+                    error = %error,
+                    "failed to check upload status after lost control token"
+                );
+                return;
+            }
+        };
+    if status.is_some_and(|value| matches!(value.as_str(), "failed" | "aborted" | "expired"))
+        && let Err(error) = cleanup_storage_objects(
+            storage,
+            &session.bucket,
+            &session.object_key,
+            session.multipart_upload_id.as_deref(),
+        )
+        .await
+    {
+        tracing::warn!(
+            upload_id = %upload_id,
+            error = %error,
+            "failed to clean up terminal upload after late writer completion"
+        );
+    }
+}
+
+async fn fail_attempt_and_cleanup(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    token: Uuid,
+    session: &UploadSession,
+    reason: &str,
+) {
+    match fail_attempt_with_token(pool, actor_id, upload_id, token, reason).await {
+        Ok(Some(failed)) => cleanup_terminated_storage(storage, &failed).await,
+        Ok(None) => cleanup_if_session_terminal(pool, storage, upload_id, session).await,
+        Err(error) => {
+            tracing::warn!(
+                upload_id = %upload_id,
+                error = %error,
+                "failed to record terminal upload failure"
+            );
+        }
+    }
+}
+
+/// Stream the whole object for a single-PUT proxy upload. The session row is
+/// claimed with a short CAS/lease transaction; the request body then streams
+/// to S3 with no database connection, transaction or row lock held.
+pub async fn upload_single_stream<B>(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    body: B,
+    content_length: u64,
+    settings: UploadSettings,
+) -> Result<UploadSession, UploadError>
+where
+    B: http_body::Body<Data = bytes::Bytes> + Send + Sync + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let settings = settings.sanitized();
+    let (session, token) =
+        match claim_single_stream(pool, actor_id, upload_id, content_length, settings).await? {
+            StreamClaim::AlreadyReceived(session) => return Ok(session),
+            StreamClaim::Writer { session, token } => (session, token),
+        };
+    let expected = u64::try_from(session.size_bytes)
+        .map_err(|_| UploadError::Validation("invalid upload size".to_owned()))?;
+
+    let (_cancel_guard, cancel_rx) = register_cancel(upload_id, token);
+    let state = Arc::new(StreamState::new());
+    let remaining = (session.expires_at - Utc::now())
+        .to_std()
+        .unwrap_or(StdDuration::ZERO);
+    let total_timeout = StdDuration::from_secs(settings.stream_timeout_seconds).min(remaining);
+    if total_timeout.is_zero() {
+        if let Some(expired) = expire_attempt_if_due(pool, upload_id).await? {
+            cleanup_terminated_storage(storage, &expired).await;
+        }
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
+    }
+    let idle_timeout = StdDuration::from_secs(settings.stream_idle_timeout_seconds);
+    let watchdog = spawn_stream_watchdog(cancel_rx, state.clone(), idle_timeout, total_timeout);
+    let heartbeat = spawn_heartbeat(
+        pool.clone(),
+        upload_id,
+        token,
+        "uploading",
+        settings.control_lease_seconds,
+        state.clone(),
+    );
+
+    let body = GuardedBody::new(body, state.clone());
+    let put_result = storage
+        .put_object_stream(&session.object_key, body, Some(expected))
+        .await;
+    heartbeat.abort();
+    watchdog.abort();
+
+    match put_result {
+        Ok(_) => {
+            if state.cancelled.load(Ordering::SeqCst) {
+                cleanup_if_session_terminal(pool, storage, upload_id, &session).await;
+                return Err(UploadError::StateConflict(
+                    "upload was cancelled before verification completed".to_owned(),
+                ));
+            }
+            let bytes_read = state.bytes_read.load(Ordering::SeqCst);
+            if bytes_read != expected {
+                let reason =
+                    format!("stored size {bytes_read} does not match declared size {expected}");
+                fail_attempt_and_cleanup(
+                    pool, storage, actor_id, upload_id, token, &session, &reason,
+                )
+                .await;
+                return Err(UploadError::Validation(reason));
+            }
+            let now = Utc::now();
+            let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
+            let updated = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+                "UPDATE upload_session \
+                 SET status = 'verifying', control_token = NULL, \
+                     control_lease_expires_at = NULL, control_started_at = NULL, \
+                     last_error = NULL, idle_expires_at = $3, updated_at = now() \
+                 WHERE id = $1 AND status = 'uploading' AND control_token = $2 \
+                 RETURNING {SESSION_COLUMNS}"
+            )))
+            .bind(upload_id)
+            .bind(token)
+            .bind(idle)
+            .fetch_optional(pool)
+            .await?;
+            match updated {
+                Some(session) => Ok(session),
+                None => {
+                    cleanup_if_session_terminal(pool, storage, upload_id, &session).await;
+                    Err(UploadError::StateConflict(
+                        "upload session changed before content verification completed".to_owned(),
+                    ))
+                }
+            }
+        }
+        Err(error) => {
+            if let Some(reason) = state.failure() {
+                if state.total_timed_out.load(Ordering::SeqCst)
+                    || state.idle_timed_out.load(Ordering::SeqCst)
+                {
+                    if let Some(expired) = expire_attempt_if_due(pool, upload_id).await? {
+                        cleanup_terminated_storage(storage, &expired).await;
+                        return Err(UploadError::StateConflict(
+                            "upload session expired".to_owned(),
+                        ));
+                    }
+                    reset_attempt(pool, upload_id, token, "created", &reason).await?;
+                    return Err(UploadError::RequestTimeout(reason));
+                }
+                return Err(UploadError::StateConflict(reason));
+            }
+            let reason = format!("upload transfer failed: {error}");
+            reset_attempt(pool, upload_id, token, "created", &reason).await?;
+            Err(UploadError::Storage(error))
+        }
+    }
 }
 
 /// Expected byte size of one logical part.
@@ -1072,6 +1761,7 @@ where
     B: http_body::Body<Data = bytes::Bytes> + Send + Sync + 'static,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    let settings = settings.sanitized();
     let session = mark_uploading(
         pool,
         actor_id,
@@ -1086,11 +1776,28 @@ where
             "Content-Length for part {part_number} must be {expected}"
         )));
     }
-    let multipart_upload_id = session
-        .multipart_upload_id
-        .as_deref()
-        .ok_or_else(|| UploadError::Conflict("multipart upload is not initialized".to_owned()))?;
-    let part = storage
+    let multipart_upload_id = session.multipart_upload_id.as_deref().ok_or_else(|| {
+        UploadError::StateConflict("multipart upload is not initialized".to_owned())
+    })?;
+    let state = Arc::new(StreamState::new());
+    let remaining = (session.expires_at - Utc::now())
+        .to_std()
+        .unwrap_or(StdDuration::ZERO);
+    let total_timeout = StdDuration::from_secs(settings.stream_timeout_seconds).min(remaining);
+    if total_timeout.is_zero() {
+        return Err(UploadError::RequestTimeout(
+            "upload session expired".to_owned(),
+        ));
+    }
+    let (_tx, cancel_rx) = watch::channel(false);
+    let watchdog = spawn_stream_watchdog(
+        cancel_rx,
+        state.clone(),
+        StdDuration::from_secs(settings.stream_idle_timeout_seconds),
+        total_timeout,
+    );
+    let body = GuardedBody::new(body, state.clone());
+    let part_result = storage
         .upload_part_stream(
             &session.object_key,
             multipart_upload_id,
@@ -1098,8 +1805,27 @@ where
             body,
             expected,
         )
-        .await?;
-    Ok(part)
+        .await;
+    watchdog.abort();
+    match part_result {
+        Ok(part) => {
+            if state.bytes_read.load(Ordering::SeqCst) != expected {
+                return Err(UploadError::Validation(format!(
+                    "part {part_number} body length does not match declared size {expected}"
+                )));
+            }
+            Ok(part)
+        }
+        Err(error) => {
+            if let Some(reason) = state.failure()
+                && (state.total_timed_out.load(Ordering::SeqCst)
+                    || state.idle_timed_out.load(Ordering::SeqCst))
+            {
+                return Err(UploadError::RequestTimeout(reason));
+            }
+            Err(UploadError::Storage(error))
+        }
+    }
 }
 
 /// Presign a single PutObject URL for a direct-mode session.
@@ -1125,10 +1851,18 @@ pub async fn presign_single_upload(
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
     }
-    if !session.is_active() {
-        return Err(UploadError::Conflict(format!(
+    if !matches!(session.status.as_str(), "created" | "uploading") {
+        if session.status == "verifying" {
+            return Err(UploadError::Conflict(
+                "upload content has already been received".to_owned(),
+            ));
+        }
+        return Err(UploadError::StateConflict(format!(
             "upload session is {} and cannot issue upload URLs",
             session.status
         )));
@@ -1141,11 +1875,6 @@ pub async fn presign_single_upload(
     if session.strategy != "single" {
         return Err(UploadError::Validation(
             "multipart uploads require per-part presigned URLs".to_owned(),
-        ));
-    }
-    if session.status == "verifying" {
-        return Err(UploadError::Conflict(
-            "upload content has already been received".to_owned(),
         ));
     }
 
@@ -1200,10 +1929,18 @@ pub async fn presign_upload_part(
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
     }
-    if !session.is_active() {
-        return Err(UploadError::Conflict(format!(
+    if !matches!(session.status.as_str(), "created" | "uploading") {
+        if session.status == "verifying" {
+            return Err(UploadError::Conflict(
+                "upload content has already been received".to_owned(),
+            ));
+        }
+        return Err(UploadError::StateConflict(format!(
             "upload session is {} and cannot issue upload URLs",
             session.status
         )));
@@ -1218,16 +1955,10 @@ pub async fn presign_upload_part(
             "single uploads require the content presign endpoint".to_owned(),
         ));
     }
-    if session.status == "verifying" {
-        return Err(UploadError::Conflict(
-            "upload content has already been received".to_owned(),
-        ));
-    }
     expected_part_size(&session, part_number)?;
-    let multipart_upload_id = session
-        .multipart_upload_id
-        .clone()
-        .ok_or_else(|| UploadError::Conflict("multipart upload is not initialized".to_owned()))?;
+    let multipart_upload_id = session.multipart_upload_id.clone().ok_or_else(|| {
+        UploadError::StateConflict("multipart upload is not initialized".to_owned())
+    })?;
 
     let now = Utc::now();
     let idle = (now + Duration::hours(settings.idle_ttl_hours)).min(session.expires_at);
@@ -1274,10 +2005,17 @@ pub async fn list_upload_parts(
             parts: Vec::new(),
         });
     }
-    let multipart_upload_id = session
-        .multipart_upload_id
-        .as_deref()
-        .ok_or_else(|| UploadError::Conflict("multipart upload is not initialized".to_owned()))?;
+    let Some(multipart_upload_id) = session.multipart_upload_id.as_deref() else {
+        if session.status == "preparing" {
+            return Ok(UploadParts {
+                session,
+                parts: Vec::new(),
+            });
+        }
+        return Err(UploadError::StateConflict(
+            "multipart upload is not initialized".to_owned(),
+        ));
+    };
     let mut parts = storage
         .list_parts(&session.object_key, multipart_upload_id)
         .await?;
@@ -1305,14 +2043,28 @@ fn checksum_for_complete(algorithm: &str, result: &CompleteResult) -> Option<(St
     Some((parsed.as_str().to_owned(), value))
 }
 
-/// Verify uploaded data and atomically commit file metadata, blob status and
-/// quota settlement. Calling complete again after commit is idempotent.
-pub async fn complete_upload(
+// ---------------------------------------------------------------------------
+// Final commit: claim -> data plane verification -> short finalize transaction
+// ---------------------------------------------------------------------------
+
+enum CommitClaim {
+    AlreadyCommitted {
+        session: UploadSession,
+        file: File,
+    },
+    Claimed {
+        session: UploadSession,
+        token: Uuid,
+        previous_status: String,
+    },
+}
+
+async fn claim_commit(
     pool: &PgPool,
-    storage: &S3Storage,
     actor_id: Uuid,
     upload_id: Uuid,
-) -> Result<CompletedUpload, UploadError> {
+    settings: UploadSettings,
+) -> Result<CommitClaim, UploadError> {
     let mut tx = pool.begin().await?;
     let mut session = fetch_owned_in_tx(&mut tx, actor_id, upload_id).await?;
     let target_file_id: Option<Uuid> =
@@ -1336,7 +2088,7 @@ pub async fn complete_upload(
             fetch_file_by_blob(&mut tx, session.tenant_id, session.blob_id, actor_id).await?
         };
         tx.commit().await?;
-        return Ok(CompletedUpload { session, file });
+        return Ok(CommitClaim::AlreadyCommitted { session, file });
     }
     if session.is_active() && session.is_expired_at(Utc::now()) {
         transition_terminal(
@@ -1348,104 +2100,108 @@ pub async fn complete_upload(
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
     }
     if !session.is_active() {
-        return Err(UploadError::Conflict(format!(
+        return Err(UploadError::StateConflict(format!(
             "upload session is {} and cannot be completed",
             session.status
         )));
     }
-    if session.mode == "proxy" && session.strategy == "single" && session.status != "verifying" {
-        return Err(UploadError::Conflict(
+    if session.mode == "proxy"
+        && session.strategy == "single"
+        && matches!(session.status.as_str(), "created" | "uploading")
+    {
+        return Err(UploadError::StateConflict(
             "upload content has not been received".to_owned(),
         ));
     }
-
-    let expected_size = u64::try_from(session.size_bytes)
-        .map_err(|_| UploadError::Validation("invalid upload size".to_owned()))?;
-    sqlx::query("UPDATE upload_session SET status = 'verifying', updated_at = now() WHERE id = $1")
-        .bind(upload_id)
-        .execute(&mut *tx)
-        .await?;
-    let completed_result: Option<CompleteResult> = if session.strategy == "multipart" {
-        let multipart_upload_id = session.multipart_upload_id.clone().ok_or_else(|| {
-            UploadError::Conflict("multipart upload is not initialized".to_owned())
-        })?;
-        let mut parts = storage
-            .list_parts(&session.object_key, &multipart_upload_id)
-            .await?;
-        parts.sort_by_key(|part| part.part_number);
-        let expected_numbers: Vec<i32> = (1..=session.part_count).collect();
-        let actual_numbers: Vec<i32> = parts.iter().map(|part| part.part_number).collect();
-        if actual_numbers != expected_numbers {
-            let missing: Vec<i32> = expected_numbers
-                .into_iter()
-                .filter(|number| !actual_numbers.contains(number))
-                .collect();
-            return Err(UploadError::Conflict(format!(
-                "upload is incomplete; missing parts: {missing:?}"
+    let previous_status = match session.status.as_str() {
+        "committing" => {
+            if session.control_lease_active_at(Utc::now()) {
+                return Err(UploadError::InProgress(
+                    "upload completion is already in progress for this session".to_owned(),
+                ));
+            }
+            "verifying".to_owned()
+        }
+        "created" | "uploading" | "verifying" => session.status.clone(),
+        "preparing" => {
+            return Err(UploadError::StateConflict(
+                "multipart upload is not initialized".to_owned(),
+            ));
+        }
+        other => {
+            return Err(UploadError::StateConflict(format!(
+                "upload session is {other} and cannot be completed"
             )));
         }
-        for part in &parts {
-            let expected = expected_part_size(&session, part.part_number)?;
-            if let Some(size) = part.size
-                && size != expected
-            {
-                let reason = format!(
-                    "part {} size {} does not match expected {}",
-                    part.part_number, size, expected
-                );
-                tx.rollback().await?;
-                let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
-                cleanup_terminated_storage(storage, &failed).await;
-                return Err(UploadError::Validation(reason));
-            }
-        }
-        let result = storage
-            .complete_multipart_upload(
-                &session.object_key,
-                &multipart_upload_id,
-                &parts,
-                None,
-                Some(expected_size),
-            )
-            .await?;
-        Some(result)
-    } else {
-        None
     };
-
-    let head = match storage.head_object(&session.object_key).await {
-        Ok(head) => head,
-        Err(StorageError::NotFound(_)) => {
-            let reason = "uploaded object is missing from storage".to_owned();
-            tx.rollback().await?;
-            let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
-            cleanup_terminated_storage(storage, &failed).await;
-            return Err(UploadError::Conflict(reason));
-        }
-        Err(error) => return Err(UploadError::Storage(error)),
-    };
-    if head.content_length != expected_size {
-        let reason = format!(
-            "stored size {} does not match declared size {}",
-            head.content_length, expected_size
-        );
-        tx.rollback().await?;
-        let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
-        cleanup_terminated_storage(storage, &failed).await;
-        return Err(UploadError::Validation(reason));
+    if session.strategy == "multipart" && session.multipart_upload_id.is_none() {
+        return Err(UploadError::StateConflict(
+            "multipart upload is not initialized".to_owned(),
+        ));
     }
-    let checksum = checksum_for(&session.checksum_algorithm, &head).or_else(|| {
-        completed_result
-            .as_ref()
-            .and_then(|result| checksum_for_complete(&session.checksum_algorithm, result))
-    });
-    let (checksum_algorithm, checksum_value) = match checksum {
-        Some((algorithm, value)) => (algorithm, Some(value)),
-        None => (session.checksum_algorithm.clone(), None),
-    };
+    let now = Utc::now();
+    let token = Uuid::now_v7();
+    let lease_expires = now + Duration::seconds(settings.control_lease_seconds);
+    session = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
+        "UPDATE upload_session \
+         SET status = 'committing', control_token = $2, \
+             control_lease_expires_at = $3, control_started_at = $4, updated_at = now() \
+         WHERE id = $1 \
+         RETURNING {SESSION_COLUMNS}"
+    )))
+    .bind(upload_id)
+    .bind(token)
+    .bind(lease_expires)
+    .bind(now)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(CommitClaim::Claimed {
+        session,
+        token,
+        previous_status,
+    })
+}
+
+#[derive(FromRow)]
+struct FileRequestFinalizeRow {
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: Option<DateTime<Utc>>,
+    max_files: i32,
+    max_total_bytes: i64,
+    uploaded_files: i32,
+    uploaded_bytes: i64,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finalize_commit_in_tx(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    token: Uuid,
+    session: &UploadSession,
+    checksum_algorithm: &str,
+    checksum_value: Option<&str>,
+) -> Result<(UploadSession, File), UploadError> {
+    let locked = fetch_session_in_tx(conn, upload_id)
+        .await?
+        .ok_or(UploadError::NotFound)?;
+    if locked.status != "committing" || !locked.owns_control_token(token) {
+        return Err(UploadError::InProgress(
+            "upload session changed while committing".to_owned(),
+        ));
+    }
+    let target_file_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT node_id FROM upload_version_target WHERE upload_id = $1")
+            .bind(upload_id)
+            .fetch_optional(&mut *conn)
+            .await?;
 
     sqlx::query(
         "UPDATE blob \
@@ -1455,14 +2211,14 @@ pub async fn complete_upload(
     )
     .bind(session.blob_id)
     .bind(session.size_bytes)
-    .bind(&checksum_algorithm)
-    .bind(checksum_value.as_deref())
-    .execute(&mut *tx)
+    .bind(checksum_algorithm)
+    .bind(checksum_value)
+    .execute(&mut *conn)
     .await?;
 
-    let commit_result: Result<File, UploadError> = if let Some(target_file_id) = target_file_id {
+    let file = if let Some(target_file_id) = target_file_id {
         version::commit_upload_version(
-            &mut tx,
+            conn,
             actor_id,
             target_file_id,
             session.tenant_id,
@@ -1470,15 +2226,15 @@ pub async fn complete_upload(
             session.blob_id,
             session.size_bytes,
             session.content_type.as_deref(),
-            &checksum_algorithm,
-            checksum_value.as_deref(),
+            checksum_algorithm,
+            checksum_value,
         )
         .await
         .map(|(file, _)| file)
-        .map_err(UploadError::from)
+        .map_err(UploadError::from)?
     } else {
         metadata::create_file_in_transaction(
-            &mut tx,
+            conn,
             actor_id,
             session.space_id,
             session.parent_id,
@@ -1488,34 +2244,89 @@ pub async fn complete_upload(
             Some(session.blob_id),
         )
         .await
-        .map_err(UploadError::Metadata)
-    };
-    let file = match commit_result {
-        Ok(file) => file,
-        Err(error) => {
-            tx.rollback().await?;
-            let reason = format!("metadata commit failed: {error}");
-            let failed = mark_failed(pool, actor_id, upload_id, &reason).await?;
-            cleanup_terminated_storage(storage, &failed).await;
-            return Err(error);
-        }
+        .map_err(UploadError::Metadata)?
     };
 
-    let committed = sqlx::query_as::<_, UploadSession>(
+    // Public file-request submissions reserve capacity through their linked
+    // active upload session; commit the file metadata and request counters in
+    // the same transaction so retries/crashes cannot drift either side.
+    let file_request_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT request_id FROM file_request_upload WHERE upload_id = $1")
+            .bind(upload_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if let Some(request_id) = file_request_id {
+        let request_state = sqlx::query_as::<_, FileRequestFinalizeRow>(
+            "SELECT revoked_at, expires_at, max_files, max_total_bytes, \
+                    uploaded_files, uploaded_bytes \
+             FROM file_request WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+        )
+        .bind(request_id)
+        .bind(session.tenant_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(request_state) = request_state else {
+            return Err(UploadError::Conflict(
+                "file request is no longer available".to_owned(),
+            ));
+        };
+        if request_state.revoked_at.is_some()
+            || request_state
+                .expires_at
+                .is_some_and(|value| value <= Utc::now())
+        {
+            return Err(UploadError::Conflict(
+                "file request is no longer available".to_owned(),
+            ));
+        }
+        if request_state.uploaded_files >= request_state.max_files
+            || request_state
+                .uploaded_bytes
+                .saturating_add(session.size_bytes)
+                > request_state.max_total_bytes
+        {
+            return Err(UploadError::Conflict(
+                "file request limits have been reached".to_owned(),
+            ));
+        }
+        sqlx::query(
+            "UPDATE file_request \
+             SET uploaded_files = uploaded_files + 1, uploaded_bytes = uploaded_bytes + $2, \
+                 last_used_at = now(), updated_at = now() \
+             WHERE id = $1",
+        )
+        .bind(request_id)
+        .bind(session.size_bytes)
+        .execute(&mut *conn)
+        .await?;
+        audit::record(
+            &mut *conn,
+            &AuditEntry::new("file_request.uploaded")
+                .tenant(session.tenant_id)
+                .target("file", file.id)
+                .metadata(json!({
+                    "requestId": request_id,
+                    "uploadId": upload_id,
+                    "fileName": file.name,
+                    "sizeBytes": file.size_bytes,
+                })),
+        )
+        .await?;
+    }
+
+    let committed = sqlx::query_as::<_, UploadSession>(sqlx::AssertSqlSafe(format!(
         "UPDATE upload_session \
-         SET status = 'committed', completed_at = now(), updated_at = now(), last_error = NULL \
+         SET status = 'committed', completed_at = now(), updated_at = now(), last_error = NULL, \
+             control_token = NULL, control_lease_expires_at = NULL, \
+             control_started_at = NULL \
          WHERE id = $1 \
-         RETURNING id, tenant_id, space_id, parent_id, name, content_type, size_bytes, \
-                   mode, requested_mode, fallback_used, status, strategy, blob_id, bucket, \
-                   object_key, multipart_upload_id, part_size_bytes, part_count, \
-                   checksum_algorithm, expires_at, idle_expires_at, created_by, created_at, \
-                   updated_at, completed_at, last_error",
-    )
+         RETURNING {SESSION_COLUMNS}"
+    )))
     .bind(upload_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
     settle_quota(
-        &mut tx,
+        conn,
         committed.tenant_id,
         committed.space_id,
         committed.id,
@@ -1523,7 +2334,7 @@ pub async fn complete_upload(
     )
     .await?;
     audit::record(
-        &mut tx,
+        conn,
         &AuditEntry::new("upload.committed")
             .tenant(committed.tenant_id)
             .actor(actor_id)
@@ -1537,18 +2348,235 @@ pub async fn complete_upload(
     )
     .await?;
     preview::enqueue_for_upload(
-        &mut tx,
+        conn,
         committed.tenant_id,
         committed.blob_id,
         committed.content_type.as_deref(),
         &committed.name,
     )
     .await?;
-    tx.commit().await?;
-    Ok(CompletedUpload {
-        session: committed,
-        file,
-    })
+    Ok((committed, file))
+}
+
+/// Verify uploaded data and atomically commit file metadata, blob status and
+/// quota settlement. Calling complete again after commit is idempotent.
+pub async fn complete_upload(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+) -> Result<CompletedUpload, UploadError> {
+    complete_upload_with_settings(
+        pool,
+        storage,
+        actor_id,
+        upload_id,
+        UploadSettings::default(),
+    )
+    .await
+}
+
+/// `complete_upload` with explicit control-lease/timeout settings.
+pub async fn complete_upload_with_settings(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    upload_id: Uuid,
+    settings: UploadSettings,
+) -> Result<CompletedUpload, UploadError> {
+    let settings = settings.sanitized();
+    let (session, token, previous_status) =
+        match claim_commit(pool, actor_id, upload_id, settings).await? {
+            CommitClaim::AlreadyCommitted { session, file } => {
+                return Ok(CompletedUpload { session, file });
+            }
+            CommitClaim::Claimed {
+                session,
+                token,
+                previous_status,
+            } => (session, token, previous_status),
+        };
+    let expected_size = u64::try_from(session.size_bytes)
+        .map_err(|_| UploadError::Validation("invalid upload size".to_owned()))?;
+    let state = Arc::new(StreamState::new());
+    let heartbeat = spawn_heartbeat(
+        pool.clone(),
+        upload_id,
+        token,
+        "committing",
+        settings.control_lease_seconds,
+        state.clone(),
+    );
+
+    let data_result: Result<(ObjectMetadata, Option<CompleteResult>), UploadError> = async {
+        let mut completed_result: Option<CompleteResult> = None;
+        if session.strategy == "multipart" {
+            let multipart_upload_id = session.multipart_upload_id.clone().ok_or_else(|| {
+                UploadError::StateConflict("multipart upload is not initialized".to_owned())
+            })?;
+            match storage
+                .list_parts(&session.object_key, &multipart_upload_id)
+                .await
+            {
+                Ok(mut parts) => {
+                    parts.sort_by_key(|part| part.part_number);
+                    let expected_numbers: Vec<i32> = (1..=session.part_count).collect();
+                    let actual_numbers: Vec<i32> =
+                        parts.iter().map(|part| part.part_number).collect();
+                    if actual_numbers != expected_numbers {
+                        let missing: Vec<i32> = expected_numbers
+                            .into_iter()
+                            .filter(|number| !actual_numbers.contains(number))
+                            .collect();
+                        let reason = format!("upload is incomplete; missing parts: {missing:?}");
+                        reset_attempt(pool, upload_id, token, &previous_status, &reason).await?;
+                        return Err(UploadError::Conflict(reason));
+                    }
+                    for part in &parts {
+                        let expected = expected_part_size(&session, part.part_number)?;
+                        if let Some(size) = part.size
+                            && size != expected
+                        {
+                            return Err(UploadError::Validation(format!(
+                                "part {} size {} does not match expected {}",
+                                part.part_number, size, expected
+                            )));
+                        }
+                    }
+                    match storage
+                        .complete_multipart_upload(
+                            &session.object_key,
+                            &multipart_upload_id,
+                            &parts,
+                            None,
+                            Some(expected_size),
+                        )
+                        .await
+                    {
+                        Ok(result) => completed_result = Some(result),
+                        Err(StorageError::NoSuchUpload(_)) => {
+                            // The multipart upload may already have been
+                            // completed before a crash; HEAD below decides.
+                            completed_result = None;
+                        }
+                        Err(error) => {
+                            let reason = format!("complete multipart upload failed: {error}");
+                            reset_attempt(pool, upload_id, token, &previous_status, &reason)
+                                .await?;
+                            return Err(UploadError::Storage(error));
+                        }
+                    }
+                }
+                Err(StorageError::NoSuchUpload(_)) => {
+                    // Treat as possibly already completed and verify via HEAD.
+                }
+                Err(error) => {
+                    let reason = format!("list parts failed: {error}");
+                    reset_attempt(pool, upload_id, token, &previous_status, &reason).await?;
+                    return Err(UploadError::Storage(error));
+                }
+            }
+        }
+        if state.cancelled.load(Ordering::SeqCst) {
+            return Err(UploadError::StateConflict(
+                "upload completion was cancelled after losing its lease".to_owned(),
+            ));
+        }
+        let head = match storage.head_object(&session.object_key).await {
+            Ok(head) => head,
+            Err(StorageError::NotFound(_)) => {
+                return Err(UploadError::Conflict(
+                    "uploaded object is missing from storage".to_owned(),
+                ));
+            }
+            Err(error) => {
+                let reason = format!("verify uploaded object failed: {error}");
+                reset_attempt(pool, upload_id, token, &previous_status, &reason).await?;
+                return Err(UploadError::Storage(error));
+            }
+        };
+        if head.content_length != expected_size {
+            return Err(UploadError::Validation(format!(
+                "stored size {} does not match declared size {}",
+                head.content_length, expected_size
+            )));
+        }
+        Ok((head, completed_result))
+    }
+    .await;
+    heartbeat.abort();
+
+    let (head, completed_result) = match data_result {
+        Ok(result) => {
+            if state.cancelled.load(Ordering::SeqCst) {
+                return Err(UploadError::StateConflict(
+                    "upload completion was cancelled after losing its lease".to_owned(),
+                ));
+            }
+            result
+        }
+        Err(UploadError::Conflict(message)) if message.contains("missing from storage") => {
+            fail_attempt_and_cleanup(
+                pool, storage, actor_id, upload_id, token, &session, &message,
+            )
+            .await;
+            return Err(UploadError::Conflict(message));
+        }
+        Err(UploadError::Validation(message)) => {
+            fail_attempt_and_cleanup(
+                pool, storage, actor_id, upload_id, token, &session, &message,
+            )
+            .await;
+            return Err(UploadError::Validation(message));
+        }
+        Err(error) => {
+            if state.cancelled.load(Ordering::SeqCst)
+                && !matches!(error, UploadError::Conflict(_) | UploadError::Validation(_))
+            {
+                return Err(UploadError::StateConflict(
+                    "upload completion was cancelled after losing its lease".to_owned(),
+                ));
+            }
+            return Err(error);
+        }
+    };
+    let checksum = checksum_for(&session.checksum_algorithm, &head).or_else(|| {
+        completed_result
+            .as_ref()
+            .and_then(|result| checksum_for_complete(&session.checksum_algorithm, result))
+    });
+    let (checksum_algorithm, checksum_value) = match checksum {
+        Some((algorithm, value)) => (algorithm, Some(value)),
+        None => (session.checksum_algorithm.clone(), None),
+    };
+
+    let mut tx = pool.begin().await?;
+    let finalize_result = finalize_commit_in_tx(
+        &mut tx,
+        actor_id,
+        upload_id,
+        token,
+        &session,
+        &checksum_algorithm,
+        checksum_value.as_deref(),
+    )
+    .await;
+    match finalize_result {
+        Ok((committed, file)) => {
+            tx.commit().await?;
+            Ok(CompletedUpload {
+                session: committed,
+                file,
+            })
+        }
+        Err(error) => {
+            tx.rollback().await?;
+            let reason = format!("metadata commit failed: {error}");
+            fail_attempt_and_cleanup(pool, storage, actor_id, upload_id, token, &session, &reason)
+                .await;
+            Err(error)
+        }
+    }
 }
 
 /// Abort an upload and release its reserved quota. Idempotent for aborted
@@ -1574,10 +2602,18 @@ pub async fn abort_upload(
         )
         .await?;
         tx.commit().await?;
-        return Err(UploadError::Conflict("upload session expired".to_owned()));
+        cancel_active_upload(upload_id);
+        return Err(UploadError::StateConflict(
+            "upload session expired".to_owned(),
+        ));
+    }
+    if session.status == "committing" {
+        return Err(UploadError::StateConflict(
+            "upload completion is in progress and cannot be aborted".to_owned(),
+        ));
     }
     if !session.is_active() {
-        return Err(UploadError::Conflict(format!(
+        return Err(UploadError::StateConflict(format!(
             "upload session is {} and cannot be aborted",
             session.status
         )));
@@ -1591,6 +2627,7 @@ pub async fn abort_upload(
     )
     .await?;
     tx.commit().await?;
+    cancel_active_upload(upload_id);
     Ok(session)
 }
 
@@ -1623,6 +2660,9 @@ pub async fn cleanup_storage_objects(
 /// Best-effort immediate storage cleanup after a terminal transition. The
 /// queued `upload.cleanup` task remains the durable retry path.
 pub async fn cleanup_terminated_storage(storage: &S3Storage, session: &UploadSession) {
+    if session.strategy == "multipart" && session.multipart_upload_id.is_none() {
+        abort_orphan_multipart_best_effort(storage, &session.object_key).await;
+    }
     if let Err(error) = cleanup_storage_objects(
         storage,
         &session.bucket,
@@ -1700,6 +2740,7 @@ mod tests {
             absolute_ttl_days: -1,
             presign_ttl_minutes: 0,
             direct_upload_enabled: false,
+            ..UploadSettings::default()
         };
         settings = settings.sanitized();
         assert_eq!(settings.single_threshold_bytes, MIN_PART_BYTES);
@@ -1710,6 +2751,10 @@ mod tests {
         assert_eq!(settings.idle_ttl_hours, IDLE_TTL_HOURS);
         assert_eq!(settings.absolute_ttl_days, ABSOLUTE_TTL_DAYS);
         assert_eq!(settings.presign_ttl_minutes, 1);
+        assert_eq!(settings.control_lease_seconds, 60);
+        assert_eq!(settings.stream_idle_timeout_seconds, 30);
+        assert_eq!(settings.stream_timeout_seconds, 3600);
+        assert_eq!(settings.max_concurrent_streams, 32);
     }
 
     #[test]
@@ -1776,6 +2821,9 @@ mod tests {
             updated_at: Utc::now(),
             completed_at: None,
             last_error: None,
+            control_token: None,
+            control_lease_expires_at: None,
+            control_started_at: None,
         };
         assert_eq!(
             expected_part_size(&session, 1).expect("part 1"),

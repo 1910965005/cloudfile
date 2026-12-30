@@ -113,9 +113,9 @@ pub async fn get_ops_summary(
         .collect();
     let (active_upload_sessions, stale_upload_sessions): (i64, i64) = sqlx::query_as(
         "SELECT \
-             count(*) FILTER (WHERE status IN ('created', 'uploading', 'verifying'))::bigint, \
+             count(*) FILTER (WHERE status IN ('preparing', 'created', 'uploading', 'verifying', 'committing'))::bigint, \
              count(*) FILTER ( \
-                 WHERE status IN ('created', 'uploading', 'verifying') \
+                 WHERE status IN ('preparing', 'created', 'uploading', 'verifying', 'committing') \
                    AND (expires_at <= now() OR idle_expires_at <= now()) \
              )::bigint \
          FROM upload_session",

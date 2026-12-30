@@ -880,3 +880,345 @@ async fn folder_purge_detaches_upload_sessions_and_batch_purges(pool: PgPool) {
     assert_eq!(detail["releasedBytes"], 6);
     assert_eq!(quota(&pool, space_id).await, (0, 0));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn failed_copy_job_uses_fresh_counters_to_release_quota_and_staging(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket");
+    sqlx::query(
+        "INSERT INTO space_quota (space_id, tenant_id, quota_bytes) VALUES ($1, $2, 100000)",
+    )
+    .bind(space_id)
+    .bind(admin.tenant_id)
+    .execute(&pool)
+    .await
+    .expect("quota row");
+
+    let source = metadata::create_folder(&pool, alice, space_id, None, "Source")
+        .await
+        .expect("source folder");
+    upload_file(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(source.id),
+        "a-good.txt",
+        b"hello",
+    )
+    .await;
+    let bad_blob = Uuid::now_v7();
+    let bad_key = format!("blobs/{bad_blob}");
+    sqlx::query(
+        "INSERT INTO blob \
+         (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+          content_type, status, created_by) \
+         VALUES ($1, $2, $3, $4, 5, 'CRC64NVME', 'text/plain', 'committed', $5)",
+    )
+    .bind(bad_blob)
+    .bind(admin.tenant_id)
+    .bind(storage.bucket())
+    .bind(&bad_key)
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("bad blob");
+    metadata::create_file(
+        &pool,
+        alice,
+        space_id,
+        Some(source.id),
+        "z-bad.txt",
+        Some("text/plain"),
+        5,
+        Some(bad_blob),
+    )
+    .await
+    .expect("bad file node");
+    assert_eq!(quota(&pool, space_id).await, (5, 0));
+
+    let job = copy_job::create_copy_job(
+        &pool,
+        alice,
+        source.id,
+        copy_job::CreateCopyJobInput {
+            target_space_id: Some(space_id),
+            target_parent_id: None,
+            name: Some("Failed Copy".to_owned()),
+            conflict_policy: Some("fail".to_owned()),
+        },
+        100,
+        100000,
+    )
+    .await
+    .expect("copy job created");
+    assert_eq!(job.total_bytes, 10);
+    assert_eq!(quota(&pool, space_id).await, (5, 10));
+
+    copy_job::execute_copy_job(&pool, &storage, job.id)
+        .await
+        .expect("failed copy job is recorded");
+
+    let (status, copied_files, copied_bytes, reserved_bytes, staging_node_id): (
+        String,
+        i64,
+        i64,
+        i64,
+        Option<Uuid>,
+    ) = sqlx::query_as(
+        "SELECT status, copied_files, copied_bytes, quota_reserved_bytes, staging_node_id \
+         FROM copy_job WHERE id = $1",
+    )
+    .bind(job.id)
+    .fetch_one(&pool)
+    .await
+    .expect("job row");
+    assert_eq!(status, "failed");
+    assert_eq!(copied_files, 0);
+    assert_eq!(copied_bytes, 0);
+    assert_eq!(reserved_bytes, 0);
+    assert!(staging_node_id.is_none());
+    // The stale snapshot bug left used_bytes inflated by the already-copied
+    // first file; the fresh cleanup restores the pre-job baseline exactly.
+    assert_eq!(quota(&pool, space_id).await, (5, 0));
+    let staging_nodes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM node WHERE kind = 'folder' AND staging_job_id = $1",
+    )
+    .bind(job.id)
+    .fetch_one(&pool)
+    .await
+    .expect("staging folders");
+    assert_eq!(staging_nodes, 0);
+    let release_sum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta_bytes), 0)::bigint FROM quota_ledger \
+         WHERE tenant_id = $1 AND space_id = $2 AND upload_session_id IS NULL \
+           AND kind = 'release'",
+    )
+    .bind(admin.tenant_id)
+    .bind(space_id)
+    .fetch_one(&pool)
+    .await
+    .expect("release sum");
+    assert_eq!(release_sum, -10);
+    let release_rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM quota_ledger \
+         WHERE tenant_id = $1 AND space_id = $2 AND upload_session_id IS NULL \
+           AND kind = 'release'",
+    )
+    .bind(admin.tenant_id)
+    .bind(space_id)
+    .fetch_one(&pool)
+    .await
+    .expect("release rows");
+    assert_eq!(release_rows, 2);
+
+    let source_key: String = sqlx::query_scalar("SELECT object_key FROM blob WHERE id = $1")
+        .bind(bad_blob)
+        .fetch_one(&pool)
+        .await
+        .expect("bad key");
+    assert_eq!(source_key, bad_key);
+    let good_key: String = sqlx::query_scalar(
+        "SELECT b.object_key FROM blob b JOIN node n ON n.blob_id = b.id \
+         WHERE n.kind = 'file' AND n.parent_id = $1 AND n.name = 'a-good.txt'",
+    )
+    .bind(source.id)
+    .fetch_one(&pool)
+    .await
+    .expect("good key");
+    storage.delete_object(&good_key).await.expect("cleanup");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn cancelled_copy_job_cleans_partial_progress_with_fresh_counters(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket");
+    sqlx::query(
+        "INSERT INTO space_quota (space_id, tenant_id, quota_bytes) VALUES ($1, $2, 100000)",
+    )
+    .bind(space_id)
+    .bind(admin.tenant_id)
+    .execute(&pool)
+    .await
+    .expect("quota row");
+    let source = metadata::create_folder(&pool, alice, space_id, None, "Source")
+        .await
+        .expect("source folder");
+    upload_file(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(source.id),
+        "a.txt",
+        b"hello",
+    )
+    .await;
+    upload_file(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(source.id),
+        "b.txt",
+        b"world",
+    )
+    .await;
+    assert_eq!(quota(&pool, space_id).await, (10, 0));
+
+    let job = copy_job::create_copy_job(
+        &pool,
+        alice,
+        source.id,
+        copy_job::CreateCopyJobInput {
+            target_space_id: Some(space_id),
+            target_parent_id: None,
+            name: Some("Cancelled Partial".to_owned()),
+            conflict_policy: Some("fail".to_owned()),
+        },
+        100,
+        100000,
+    )
+    .await
+    .expect("copy job");
+    assert_eq!(quota(&pool, space_id).await, (10, 10));
+
+    let staging_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO node (id, tenant_id, space_id, parent_id, kind, name, created_by) \
+         VALUES ($1, $2, $3, NULL, 'folder', '.__partial_cancel', $4)",
+    )
+    .bind(staging_id)
+    .bind(admin.tenant_id)
+    .bind(space_id)
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("staging folder");
+    let copied_blob = Uuid::now_v7();
+    let copied_key = format!("blobs/{copied_blob}");
+    storage
+        .put_object(&copied_key, bytes::Bytes::from_static(b"hello"))
+        .await
+        .expect("copied object");
+    sqlx::query(
+        "INSERT INTO blob \
+         (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+          content_type, status, created_by) \
+         VALUES ($1, $2, $3, $4, 5, 'CRC64NVME', 'text/plain', 'committed', $5)",
+    )
+    .bind(copied_blob)
+    .bind(admin.tenant_id)
+    .bind(storage.bucket())
+    .bind(&copied_key)
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("copied blob");
+    metadata::create_file(
+        &pool,
+        alice,
+        space_id,
+        Some(staging_id),
+        "a.txt",
+        Some("text/plain"),
+        5,
+        Some(copied_blob),
+    )
+    .await
+    .expect("copied node");
+
+    // Simulate a cancelled job after one file was settled and counters moved.
+    sqlx::query(
+        "UPDATE space_quota \
+         SET used_bytes = used_bytes + 5, reserved_bytes = reserved_bytes - 5, updated_at = now() \
+         WHERE space_id = $1",
+    )
+    .bind(space_id)
+    .execute(&pool)
+    .await
+    .expect("settle partial");
+    sqlx::query(
+        "UPDATE copy_job \
+         SET status = 'cancelled', staging_node_id = $2, copied_files = 1, \
+             copied_bytes = 5, quota_reserved_bytes = 5, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(job.id)
+    .bind(staging_id)
+    .execute(&pool)
+    .await
+    .expect("partial cancelled row");
+    assert_eq!(quota(&pool, space_id).await, (15, 5));
+
+    copy_job::execute_copy_job(&pool, &storage, job.id)
+        .await
+        .expect("cancelled cleanup");
+    let (status, copied_files, copied_bytes, reserved, staging_node_id, finished_at): (
+        String,
+        i64,
+        i64,
+        i64,
+        Option<Uuid>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    ) = sqlx::query_as(
+        "SELECT status, copied_files, copied_bytes, quota_reserved_bytes, staging_node_id, \
+                finished_at FROM copy_job WHERE id = $1",
+    )
+    .bind(job.id)
+    .fetch_one(&pool)
+    .await
+    .expect("job row");
+    assert_eq!(status, "cancelled");
+    assert_eq!(copied_files, 0);
+    assert_eq!(copied_bytes, 0);
+    assert_eq!(reserved, 0);
+    assert!(staging_node_id.is_none());
+    assert!(finished_at.is_some());
+    assert_eq!(quota(&pool, space_id).await, (10, 0));
+    let staging_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM node WHERE id = $1)")
+            .bind(staging_id)
+            .fetch_one(&pool)
+            .await
+            .expect("staging exists");
+    assert!(!staging_exists);
+    assert!(matches!(
+        storage.head_object(&copied_key).await,
+        Err(StorageError::NotFound(_))
+    ));
+
+    let source_keys: Vec<String> = sqlx::query_scalar(
+        "SELECT b.object_key FROM blob b JOIN node n ON n.blob_id = b.id \
+         WHERE n.parent_id = $1 AND n.kind = 'file'",
+    )
+    .bind(source.id)
+    .fetch_all(&pool)
+    .await
+    .expect("source keys");
+    for key in source_keys {
+        let _ = storage.delete_object(&key).await;
+    }
+}

@@ -841,3 +841,373 @@ async fn search_activity_and_webhook_delivery(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn file_request_rejects_invalid_allowed_content_types(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-fr-types").await;
+    let folder = metadata::create_folder(&pool, alice, space_id, None, "Inbox")
+        .await
+        .expect("folder");
+    let storage = storage_from_env();
+    let app = router(AppState::with_dependencies(pool.clone(), storage));
+
+    for invalid in [
+        json!([]),
+        json!(["text"]),
+        json!([""]),
+        json!(["image/*/*"]),
+    ] {
+        let response = send(
+            &app,
+            api_request(
+                Method::POST,
+                &format!("/api/v1/spaces/{space_id}/file-requests"),
+                &alice_token,
+                Some(json!({
+                    "folderId": folder.id,
+                    "title": "Invalid types",
+                    "allowedContentTypes": invalid
+                })),
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM file_request")
+        .fetch_one(&pool)
+        .await
+        .expect("file request count");
+    assert_eq!(count, 0);
+
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            &format!("/api/v1/spaces/{space_id}/file-requests"),
+            &alice_token,
+            Some(json!({
+                "folderId": folder.id,
+                "title": "Valid types",
+                "allowedContentTypes": ["text/*", "*/*"]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(
+        json_body(response).await["request"]["allowedContentTypes"],
+        json!(["text/*", "*"])
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn file_request_concurrent_uploads_reserve_capacity_and_commit_atomically(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let space_id = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-fr-concurrent").await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket");
+    sqlx::query(
+        "INSERT INTO space_quota (space_id, tenant_id, quota_bytes) VALUES ($1, $2, 100000)",
+    )
+    .bind(space_id)
+    .bind(admin.tenant_id)
+    .execute(&pool)
+    .await
+    .expect("quota row");
+    let folder = metadata::create_folder(&pool, alice, space_id, None, "Inbox")
+        .await
+        .expect("folder");
+    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            &format!("/api/v1/spaces/{space_id}/file-requests"),
+            &alice_token,
+            Some(json!({
+                "folderId": folder.id,
+                "title": "Concurrent",
+                "maxFiles": 2,
+                "maxTotalBytes": 10,
+                "maxFileBytes": 10,
+                "allowedContentTypes": ["text/plain"]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let token = created["token"].as_str().expect("token").to_owned();
+    let request_id: Uuid = created["request"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+
+    let public_upload_request = |name: &str, size: i64| {
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/public/file-requests/{token}/uploads"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": name,
+                    "contentType": "text/plain",
+                    "sizeBytes": size
+                })
+                .to_string(),
+            ))
+            .expect("request")
+    };
+    let (first, second) = tokio::join!(
+        send(&app, public_upload_request("one.txt", 5)),
+        send(&app, public_upload_request("two.txt", 5)),
+    );
+    assert_eq!(first.status(), StatusCode::CREATED);
+    assert_eq!(second.status(), StatusCode::CREATED);
+    let first_id = json_body(first).await["uploadId"]
+        .as_str()
+        .expect("first id")
+        .to_owned();
+    let second_id = json_body(second).await["uploadId"]
+        .as_str()
+        .expect("second id")
+        .to_owned();
+
+    let content_request = |upload_id: &str, body: &'static str| {
+        Request::builder()
+            .method(Method::PUT)
+            .uri(format!(
+                "/api/v1/public/file-requests/{token}/uploads/{upload_id}/content"
+            ))
+            .header(header::CONTENT_LENGTH, body.len().to_string())
+            .body(Body::from(body))
+            .expect("request")
+    };
+    let (first_done, second_done) = tokio::join!(
+        send(&app, content_request(&first_id, "hello")),
+        send(&app, content_request(&second_id, "world")),
+    );
+    assert_eq!(first_done.status(), StatusCode::OK);
+    assert_eq!(second_done.status(), StatusCode::OK);
+    let (uploaded_files, uploaded_bytes): (i32, i64) =
+        sqlx::query_as("SELECT uploaded_files, uploaded_bytes FROM file_request WHERE id = $1")
+            .bind(request_id)
+            .fetch_one(&pool)
+            .await
+            .expect("request counters");
+    assert_eq!((uploaded_files, uploaded_bytes), (2, 10));
+    let files: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM node WHERE kind = 'file' AND parent_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(folder.id)
+    .fetch_one(&pool)
+    .await
+    .expect("file count");
+    assert_eq!(files, 2);
+
+    // A reserved-then-failed submission must release its capacity reservation.
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            &format!("/api/v1/spaces/{space_id}/file-requests"),
+            &alice_token,
+            Some(json!({
+                "folderId": folder.id,
+                "title": "Failure release",
+                "maxFiles": 1,
+                "maxTotalBytes": 10,
+                "maxFileBytes": 10,
+                "allowedContentTypes": ["text/plain"]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let fail_token = created["token"].as_str().expect("token").to_owned();
+    let fail_id: Uuid = created["request"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+    let response = send(
+        &app,
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/public/file-requests/{fail_token}/uploads"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "name": "dup.txt", "contentType": "text/plain", "sizeBytes": 5 })
+                    .to_string(),
+            ))
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let failed_upload = json_body(response).await["uploadId"]
+        .as_str()
+        .expect("upload id")
+        .to_owned();
+    metadata::create_file(
+        &pool,
+        alice,
+        space_id,
+        Some(folder.id),
+        "dup.txt",
+        Some("text/plain"),
+        0,
+        None,
+    )
+    .await
+    .expect("existing name");
+    let response = send(
+        &app,
+        Request::builder()
+            .method(Method::PUT)
+            .uri(format!(
+                "/api/v1/public/file-requests/{fail_token}/uploads/{failed_upload}/content"
+            ))
+            .header(header::CONTENT_LENGTH, "5")
+            .body(Body::from("dup!!"))
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let (uploaded_files, uploaded_bytes): (i32, i64) =
+        sqlx::query_as("SELECT uploaded_files, uploaded_bytes FROM file_request WHERE id = $1")
+            .bind(fail_id)
+            .fetch_one(&pool)
+            .await
+            .expect("failed request counters");
+    assert_eq!((uploaded_files, uploaded_bytes), (0, 0));
+    let failed_status: String =
+        sqlx::query_scalar("SELECT status FROM upload_session WHERE id = $1")
+            .bind(Uuid::parse_str(&failed_upload).expect("uuid"))
+            .fetch_one(&pool)
+            .await
+            .expect("failed session status");
+    assert_eq!(failed_status, "failed");
+
+    let response = send(
+        &app,
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/public/file-requests/{fail_token}/uploads"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "name": "fresh.txt", "contentType": "text/plain", "sizeBytes": 5 })
+                    .to_string(),
+            ))
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let fresh_upload = json_body(response).await["uploadId"]
+        .as_str()
+        .expect("upload id")
+        .to_owned();
+    let response = send(
+        &app,
+        Request::builder()
+            .method(Method::PUT)
+            .uri(format!(
+                "/api/v1/public/file-requests/{fail_token}/uploads/{fresh_upload}/content"
+            ))
+            .header(header::CONTENT_LENGTH, "5")
+            .body(Body::from("fresh"))
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let completed = json_body(response).await;
+    assert_eq!(completed["uploadedFiles"], 1);
+    assert_eq!(completed["uploadedBytes"], 5);
+
+    // Concurrent public upload creation cannot exceed maxFiles via a check-then-act race.
+    let response = send(
+        &app,
+        api_request(
+            Method::POST,
+            &format!("/api/v1/spaces/{space_id}/file-requests"),
+            &alice_token,
+            Some(json!({
+                "folderId": folder.id,
+                "title": "Concurrent limit",
+                "maxFiles": 1,
+                "maxTotalBytes": 10,
+                "maxFileBytes": 10,
+                "allowedContentTypes": ["text/plain"]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created = json_body(response).await;
+    let limit_token = created["token"].as_str().expect("token").to_owned();
+    let limit_id: Uuid = created["request"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+    let limit_request = |name: &str| {
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!(
+                "/api/v1/public/file-requests/{limit_token}/uploads"
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "name": name, "contentType": "text/plain", "sizeBytes": 5 }).to_string(),
+            ))
+            .expect("request")
+    };
+    let (left, right) = tokio::join!(
+        send(&app, limit_request("left.txt")),
+        send(&app, limit_request("right.txt")),
+    );
+    let mut statuses = vec![left.status(), right.status()];
+    statuses.sort_by_key(|status| status.as_u16());
+    assert_eq!(statuses, vec![StatusCode::CREATED, StatusCode::CONFLICT]);
+    let active_links: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM file_request_upload fru          JOIN upload_session s ON s.id = fru.upload_id          WHERE fru.request_id = $1            AND s.status IN ('preparing', 'created', 'uploading', 'verifying', 'committing')",
+    )
+    .bind(limit_id)
+    .fetch_one(&pool)
+    .await
+    .expect("active reservation count");
+    assert_eq!(active_links, 1);
+
+    let keys: Vec<String> =
+        sqlx::query_scalar("SELECT object_key FROM blob WHERE tenant_id = $1 AND object_key <> ''")
+            .bind(admin.tenant_id)
+            .fetch_all(&pool)
+            .await
+            .expect("blob keys");
+    for key in keys {
+        let _ = storage.delete_object(&key).await;
+    }
+}

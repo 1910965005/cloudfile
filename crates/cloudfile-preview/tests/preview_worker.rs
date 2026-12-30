@@ -538,3 +538,207 @@ async fn preview_pack_seals_ranges_reads_and_garbage_collects(pool: PgPool) {
         let _ = storage.delete_object(&key).await;
     }
 }
+
+#[sqlx::test(migrations = "../cloudfile/migrations")]
+async fn preview_pack_recovers_expired_claims_and_releases_failed_claims(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "root.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice").await;
+    let storage = storage_from_env();
+    storage.ensure_bucket().await.expect("bucket exists");
+
+    let blob_id = Uuid::now_v7();
+    let source_key = format!("blobs/{blob_id}");
+    sqlx::query(
+        "INSERT INTO blob \
+         (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+          content_type, status, created_by) \
+         VALUES ($1, $2, $3, $4, 12, 'CRC64NVME', 'image/webp', 'committed', $5)",
+    )
+    .bind(blob_id)
+    .bind(admin.tenant_id)
+    .bind(storage.bucket())
+    .bind(&source_key)
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("blob row");
+    let asset_id = Uuid::now_v7();
+    let single_key = format!("previews/{asset_id}/sm.webp");
+    storage
+        .put_object(&single_key, bytes::Bytes::from_static(b"ready-bytes"))
+        .await
+        .expect("preview object");
+    sqlx::query(
+        "INSERT INTO preview_asset \
+         (id, tenant_id, source_blob_id, variant, spec_version, generator_version, \
+          status, content_type, width, height, byte_length, storage_bucket, storage_key, \
+          generated_at) \
+         VALUES ($1, $2, $3, 'sm', 1, 1, 'ready', 'image/webp', 1, 1, 11, $4, $5, now())",
+    )
+    .bind(asset_id)
+    .bind(admin.tenant_id)
+    .bind(blob_id)
+    .bind(storage.bucket())
+    .bind(&single_key)
+    .execute(&pool)
+    .await
+    .expect("asset row");
+
+    // Simulate a crashed pack worker: an open pack row and asset claim whose
+    // lease expired, plus an uploaded but uncommitted pack object.
+    let stale_pack_id = Uuid::now_v7();
+    let stale_key = format!("previews/packs/{}/{stale_pack_id}.pack", admin.tenant_id);
+    storage
+        .put_object(&stale_key, bytes::Bytes::from_static(b"partial-pack"))
+        .await
+        .expect("orphan pack object");
+    let stale_token = Uuid::now_v7();
+    sqlx::query(
+        "UPDATE preview_asset SET pack_claim_token = $2, \
+             pack_claim_lease_expires_at = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(asset_id)
+    .bind(stale_token)
+    .execute(&pool)
+    .await
+    .expect("expired asset claim");
+    sqlx::query(
+        "INSERT INTO preview_pack \
+         (id, tenant_id, bucket, object_key, status, size_bytes, claim_token, \
+          claim_lease_expires_at) \
+         VALUES ($1, $2, $3, $4, 'open', 12, $5, now() - interval '1 minute')",
+    )
+    .bind(stale_pack_id)
+    .bind(admin.tenant_id)
+    .bind(storage.bucket())
+    .bind(&stale_key)
+    .bind(stale_token)
+    .execute(&pool)
+    .await
+    .expect("stale open pack");
+
+    let settings = preview::PreviewPackSettings {
+        min_assets: 1,
+        max_assets: 8,
+        max_bytes: 1024 * 1024,
+    };
+    let summary = preview::seal_ready_previews(&pool, &storage, admin.tenant_id, &settings)
+        .await
+        .expect("expired claim recovered and pack sealed");
+    assert_eq!(summary.packs_sealed, 1);
+    assert_eq!(summary.assets_packed, 1);
+    let stale_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM preview_pack WHERE id = $1")
+        .bind(stale_pack_id)
+        .fetch_one(&pool)
+        .await
+        .expect("stale pack count");
+    assert_eq!(stale_rows, 0);
+    assert!(matches!(
+        storage.head_object(&stale_key).await,
+        Err(StorageError::NotFound(_))
+    ));
+    let (pack_id, pack_key): (Uuid, String) = sqlx::query_as(
+        "SELECT id, object_key FROM preview_pack \
+         WHERE tenant_id = $1 AND status = 'sealed' LIMIT 1",
+    )
+    .bind(admin.tenant_id)
+    .fetch_one(&pool)
+    .await
+    .expect("sealed pack");
+    let (packed_to, storage_key, claim_token, claim_lease_cleared): (
+        Option<Uuid>,
+        Option<String>,
+        Option<Uuid>,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT pack_id, storage_key, pack_claim_token, \
+                pack_claim_lease_expires_at IS NULL \
+         FROM preview_asset WHERE id = $1",
+    )
+    .bind(asset_id)
+    .fetch_one(&pool)
+    .await
+    .expect("asset state");
+    assert_eq!(packed_to, Some(pack_id));
+    assert!(storage_key.is_none());
+    assert!(claim_token.is_none());
+    assert!(claim_lease_cleared);
+    assert!(matches!(
+        storage.head_object(&single_key).await,
+        Err(StorageError::NotFound(_))
+    ));
+    let packed = storage
+        .get_object_range(&pack_key, 0, 10)
+        .await
+        .expect("pack range");
+    assert_eq!(&packed[..], b"ready-bytes");
+    storage
+        .delete_object(&pack_key)
+        .await
+        .expect("cleanup pack");
+
+    // A data-plane failure releases the claim and creates no open pack row.
+    let missing_blob = Uuid::now_v7();
+    let missing_source_key = format!("blobs/{missing_blob}");
+    sqlx::query(
+        "INSERT INTO blob \
+         (id, tenant_id, bucket, object_key, size_bytes, checksum_algorithm, \
+          content_type, status, created_by) \
+         VALUES ($1, $2, $3, $4, 3, 'CRC64NVME', 'image/webp', 'committed', $5)",
+    )
+    .bind(missing_blob)
+    .bind(admin.tenant_id)
+    .bind(storage.bucket())
+    .bind(&missing_source_key)
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("missing blob");
+    let missing_asset = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO preview_asset \
+         (id, tenant_id, source_blob_id, variant, spec_version, generator_version, \
+          status, content_type, width, height, byte_length, storage_bucket, storage_key, \
+          generated_at) \
+         VALUES ($1, $2, $3, 'sm', 1, 1, 'ready', 'image/webp', 1, 1, 3, $4, $5, now())",
+    )
+    .bind(missing_asset)
+    .bind(admin.tenant_id)
+    .bind(missing_blob)
+    .bind(storage.bucket())
+    .bind(format!("previews/missing/{missing_asset}.webp"))
+    .execute(&pool)
+    .await
+    .expect("missing asset");
+    let error = preview::seal_ready_previews(&pool, &storage, admin.tenant_id, &settings)
+        .await
+        .expect_err("missing object fails pack build");
+    assert!(error.to_string().contains("storage") || error.to_string().contains("not found"));
+    let (claim_token, claim_lease_cleared): (Option<Uuid>, bool) = sqlx::query_as(
+        "SELECT pack_claim_token, pack_claim_lease_expires_at IS NULL \
+         FROM preview_asset WHERE id = $1",
+    )
+    .bind(missing_asset)
+    .fetch_one(&pool)
+    .await
+    .expect("missing asset claim");
+    assert!(claim_token.is_none());
+    assert!(claim_lease_cleared);
+    let open_packs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM preview_pack WHERE tenant_id = $1 AND status = 'open'",
+    )
+    .bind(admin.tenant_id)
+    .fetch_one(&pool)
+    .await
+    .expect("open pack count");
+    assert_eq!(open_packs, 0);
+}

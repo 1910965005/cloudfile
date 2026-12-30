@@ -2,6 +2,7 @@ use std::{fmt, sync::Arc};
 
 use cloudfile_storage::S3Storage;
 use sqlx::PgPool;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use crate::{
@@ -24,6 +25,7 @@ pub struct AppState {
     storage: Option<S3Storage>,
     oidc: Option<SharedOidcService>,
     upload: UploadSettings,
+    upload_streams: Arc<Semaphore>,
     download: DownloadSettings,
     sync_hub: Option<SyncHub>,
     preview_cache: PreviewCache,
@@ -41,6 +43,10 @@ impl fmt::Debug for AppState {
             .field("storage", &self.storage.is_some())
             .field("oidc", &self.oidc.is_some())
             .field("upload", &self.upload)
+            .field(
+                "upload_streams_available",
+                &self.upload_streams.available_permits(),
+            )
             .field("download", &self.download)
             .field("sync_hub", &self.sync_hub)
             .field("preview_cache_max_bytes", &self.preview_cache.max_bytes())
@@ -60,6 +66,7 @@ impl AppState {
         let rate_limiter = RateLimiter::from_config(&config.rate_limit, metrics.clone());
         let sync_hub = db.as_ref().map(|db| SyncHub::start(db.clone()));
         let upload = config.upload;
+        let upload_streams = Arc::new(Semaphore::new(upload.sanitized().max_concurrent_streams));
         let download = config.download;
         let preview_cache = PreviewCache::new(config.preview.cache_max_bytes);
         let webhook_allow_private_networks = config.webhook.allow_private_networks;
@@ -70,6 +77,7 @@ impl AppState {
             storage,
             oidc: None,
             upload,
+            upload_streams,
             download,
             sync_hub,
             preview_cache,
@@ -129,11 +137,18 @@ impl AppState {
     /// Override upload policy values (used by integration tests).
     pub fn with_upload_settings(mut self, upload: UploadSettings) -> Self {
         self.upload = upload;
+        self.upload_streams = Arc::new(Semaphore::new(upload.sanitized().max_concurrent_streams));
         self
     }
 
     pub fn upload_settings(&self) -> UploadSettings {
         self.upload
+    }
+
+    /// Acquire one process-local long-lived upload stream slot. The database
+    /// state machine remains the source of truth for per-session concurrency.
+    pub fn try_acquire_upload_stream(&self) -> Option<OwnedSemaphorePermit> {
+        self.upload_streams.clone().try_acquire_owned().ok()
     }
 
     /// Override download policy values (used by integration tests).

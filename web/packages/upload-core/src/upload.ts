@@ -413,7 +413,13 @@ function expectedPartSize(session: UploadSessionDto, partNumber: number): number
 }
 
 function isActiveStatus(status: string): boolean {
-  return status === "created" || status === "uploading" || status === "verifying";
+  return (
+    status === "preparing" ||
+    status === "created" ||
+    status === "uploading" ||
+    status === "verifying" ||
+    status === "committing"
+  );
 }
 
 function storedSessionFromCreate(
@@ -612,7 +618,10 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
     let completedParts = 0;
 
     if (activeSession.strategy === "single") {
-      if (activeSession.status !== "verifying") {
+      if (
+        activeSession.status !== "verifying" &&
+        activeSession.status !== "committing"
+      ) {
         let loaded = 0;
         const setLoaded = (value: number) => {
           loaded = value;
@@ -666,7 +675,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
         }
         setLoaded(file.size);
       }
-    } else {
+    } else if (activeSession.status !== "committing") {
       const partLoaded = new Map<number, number>();
       const uploadedParts = new Set<number>();
       let loadedTotal = 0;

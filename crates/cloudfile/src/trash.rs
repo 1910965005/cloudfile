@@ -520,7 +520,10 @@ async fn detach_upload_sessions_for_folders(
     .await?;
     let mut released_reserved = 0_i64;
     for (session_id, status, bucket, object_key, multipart_upload_id, size_bytes) in &sessions {
-        let active = matches!(status.as_str(), "created" | "uploading" | "verifying");
+        let active = matches!(
+            status.as_str(),
+            "preparing" | "created" | "uploading" | "verifying" | "committing"
+        );
         if !active {
             continue;
         }
@@ -539,7 +542,9 @@ async fn detach_upload_sessions_for_folders(
         .await?;
         sqlx::query(
             "UPDATE upload_session \
-             SET status = 'aborted', last_error = 'parent folder purged', updated_at = now() \
+             SET status = 'aborted', last_error = 'parent folder purged', \
+                 control_token = NULL, control_lease_expires_at = NULL, \
+                 control_started_at = NULL, updated_at = now() \
              WHERE id = $1",
         )
         .bind(session_id)

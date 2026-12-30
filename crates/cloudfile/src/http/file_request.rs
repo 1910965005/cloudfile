@@ -318,7 +318,7 @@ pub async fn create_public_file_request_upload(
         &request.name,
         request.content_type.as_deref(),
         request.size_bytes,
-        state.config().upload,
+        state.upload_settings(),
     )
     .await?;
     Ok((
@@ -358,6 +358,7 @@ pub async fn upload_public_file_request_content(
         .storage()
         .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
     let content_length = crate::http::upload::declared_content_length(&headers)?;
+    let _stream_permit = crate::http::upload::acquire_upload_stream(&state)?;
     let result = file_request::complete_public_upload(
         db,
         storage,
@@ -365,7 +366,7 @@ pub async fn upload_public_file_request_content(
         upload_id,
         crate::http::upload::streaming_body(body),
         content_length,
-        state.config().upload,
+        state.upload_settings(),
     )
     .await?;
     Ok(Json(PublicFileRequestUploadResultDto {

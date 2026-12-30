@@ -252,6 +252,42 @@ pub const ENV_SPECS: &[EnvSpec] = &[
         "PostgreSQL connection URL"
     ),
     define_env!(
+        "CLOUDFILE_DB_MAX_CONNECTIONS",
+        Database,
+        Int,
+        Some("20"),
+        Some(1),
+        Some(200),
+        R_DB,
+        Server,
+        false,
+        "Maximum PostgreSQL pool connections per process"
+    ),
+    define_env!(
+        "CLOUDFILE_DB_ACQUIRE_TIMEOUT_SECONDS",
+        Database,
+        Int,
+        Some("5"),
+        Some(1),
+        Some(300),
+        R_DB,
+        Server,
+        false,
+        "PostgreSQL pool connection acquire timeout in seconds"
+    ),
+    define_env!(
+        "CLOUDFILE_DB_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS",
+        Database,
+        Int,
+        Some("30"),
+        Some(1),
+        Some(3600),
+        R_DB,
+        Server,
+        false,
+        "PostgreSQL idle-in-transaction session timeout in seconds"
+    ),
+    define_env!(
         "DATABASE_URL",
         Database,
         DatabaseUrl,
@@ -761,6 +797,54 @@ pub const ENV_SPECS: &[EnvSpec] = &[
         Server,
         false,
         "Allow direct-to-storage uploads when requested"
+    ),
+    define_env!(
+        "CLOUDFILE_UPLOAD_CONTROL_LEASE_SECONDS",
+        Upload,
+        Int,
+        Some("60"),
+        Some(5),
+        Some(600),
+        R_STORAGE,
+        Server,
+        false,
+        "Upload control-plane lease lifetime in seconds"
+    ),
+    define_env!(
+        "CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS",
+        Upload,
+        Int,
+        Some("30"),
+        Some(1),
+        Some(3600),
+        R_STORAGE,
+        Server,
+        false,
+        "Idle timeout while waiting for the next upload request body frame"
+    ),
+    define_env!(
+        "CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS",
+        Upload,
+        Int,
+        Some("3600"),
+        Some(1),
+        Some(86400),
+        R_STORAGE,
+        Server,
+        false,
+        "Maximum total duration of a streamed proxy upload request"
+    ),
+    define_env!(
+        "CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS",
+        Upload,
+        Int,
+        Some("32"),
+        Some(1),
+        Some(1024),
+        R_STORAGE,
+        Server,
+        false,
+        "Maximum concurrent streamed proxy upload requests per process"
     ),
     define_env!(
         "CLOUDFILE_DOWNLOAD_PRESIGN_TTL_MINUTES",
