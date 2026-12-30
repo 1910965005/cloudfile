@@ -10,3 +10,6 @@ cloudfile-sdk = { path = "../cloudfile-sdk" }
 cloudfile-store = { path = "../cloudfile-store" }
 cloudfile-sync = { path = "../cloudfile-sync" }
 cloudfile-transfer = { path = "../cloudfile-transfer" }
+http = "1.6.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
