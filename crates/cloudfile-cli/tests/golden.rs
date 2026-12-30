@@ -341,7 +341,8 @@ async fn golden_exit_codes_and_shell_non_tty() {
     .unwrap();
     let config = config_path.to_string_lossy().to_string();
 
-    let cases: &[(&str, Vec<&str>, &[(&str, &str)])] = &[
+    type GoldenCase<'a> = (&'a str, Vec<&'a str>, &'a [(&'a str, &'a str)]);
+    let cases: &[GoldenCase] = &[
         ("help", vec!["--help"], &[]),
         ("version", vec!["--version"], &[]),
         ("unknown-command", vec!["not-a-command"], &[]),
