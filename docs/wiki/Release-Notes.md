@@ -1,8 +1,8 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，包含迁移 `0028_upload_control_plane.sql`；发布验证待回填；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，包含迁移 `0028_upload_control_plane.sql`；Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
-> **v0.10.1 发布验证待回填**：P0-1 上传/外部 I/O 事务边界修复已合并且全量 CI 通过；本发布准备 PR 合并后创建 `v0.10.1` tag，Release workflow、镜像、GitHub Release 与 Compose 冒烟结果随后回填。P0-1 验收见 [P0-1 验收](../p0-1-acceptance.md)。
+> **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
 
 ## 0.22 v0.10.1 发布：上传控制面/数据面分离与安全/一致性修复
 
@@ -12,7 +12,7 @@
 - **外部 I/O 边界与防护**：预览 pack 封口改为短事务 claim/finalize + claim lease 过期恢复，GC 不删除活跃 claim；请求体 idle/总时长超时（`CLOUDFILE_UPLOAD_STREAM_IDLE_TIMEOUT_SECONDS`/`CLOUDFILE_UPLOAD_STREAM_TIMEOUT_SECONDS`）与独立上传流并发上限（`CLOUDFILE_UPLOAD_MAX_CONCURRENT_STREAMS`，超限 `503 server_busy` + `Retry-After`）；数据库池大小/获取超时配置化并设置 `idle_in_transaction_session_timeout`；copy 回退分支改为有界流式 GET/PUT。
 - **同批关联修复**：P0-2 `copy_job` 失败/取消清理重新锁定任务行并使用最新 `copied_bytes`/`quota_reserved_bytes` 精确释放配额与 staging/对象；P0-5 公开文件请求按请求行锁预留 `maxFiles`/`maxTotalBytes`，最终文件元数据/配额/请求计数/审计同事务提交，失败/abort/expire 释放预留且重复完成幂等；P0-6 `allowedContentTypes` 显式空数组/非法 pattern 返回 `400`，不静默放宽。
 - **API/客户端兼容**：上传外部路径/方法与成功语义保持；API 错误码新增 `upload_in_progress`/`upload_state_conflict`/`request_timeout`；CLI `cloudfile-transfer` 与 Web `upload-core` 识别 `preparing`/`committing`，提交中跳过重复传输并重试 complete；不新增 Web 运行时依赖、不改页面/样式/文案/交互与 13 张视觉基线。
-- **验证**：PR #75（merge `e86b0b4`，CI run `52802239644`）与回填 PR #76（merge `544f1c2`，CI run `52804402240`）全量 CI 通过（Rust fmt/clippy/全量测试/RustFS、OpenAPI/Web/Vitest/build/13 张视觉基线、边缘、供应链、Compose/overlay/备份恢复）；新增慢上传/并发/abort/lease/崩溃窗口/copy/preview/文件请求/DB 防护测试。详细验收见 [P0-1 验收](../p0-1-acceptance.md)。
+- **验证与发布**：PR #75（merge `e86b0b4`，CI run `52802239644`）、回填 PR #76（merge `544f1c2`，CI run `52804402240`）与 release PR #77（merge `227a6f0`，CI run `52855122086`）全量 CI 通过（Rust fmt/clippy/全量测试/RustFS、OpenAPI/Web/Vitest/build/13 张视觉基线、边缘、供应链、Compose/overlay/备份恢复）；新增慢上传/并发/abort/lease/崩溃窗口/copy/preview/文件请求/DB 防护测试。`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699`（attempt 1）成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web:v0.10.1` 正式镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.10.1` 并验证 `/healthz` version 0.10.1、`/readyz` ok、CLI 0.10.1、迁移版本 28 与 `db check` clean。详细验收见 [P0-1 验收](../p0-1-acceptance.md)。
 - **升级与回滚**：从 `v0.10.0` 升级需应用增量迁移 `0028`（轻量 DDL/索引/约束、无数据回填）；升级前停止旧栈并备份 PostgreSQL/对象存储/TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟；回滚使用升级前备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。
 - **已知不包含**：P0-3/P0-4 权限/scope 修复、attempt 独立对象 key 方案 B、多 API 实例联合压测/共享取消、新功能/新 Web UI/内容或 OCR 全文检索、M21–M23 解冻；标签/收藏/评论不进入公共 `sync_change`。
 

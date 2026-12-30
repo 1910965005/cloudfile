@@ -2,11 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 已完成并通过全量 CI；PR #75 已合并（merge commit `e86b0b4`）；`v0.10.1` 发布准备完成，Release 验证待回填 |
+| 状态 | 已完成发布验收（`v0.10.1` tag `227a6f0`；Release workflow run `52857119699` 成功；本地容器已切换验收） |
 | 基线 | `main` `b7db17e`（v0.10.0 release backfill 之后） |
 | 分支/PR | `fix/p0-1-upload-control-data-plane` / PR #75 |
 | 范围 | P0-1 上传控制面/数据面分离；同批 P0-2 copy 配额清理、P0-5 文件请求并发/原子提交、P0-6 `allowedContentTypes` 校验；预览 pack 封口短事务化；请求体超时/流并发限制；DB pool/事务防护；copy 回退流式化 |
-| 迁移 | 新增 `0028_upload_control_plane.sql`；`0001`–`0027` 不可变；随 `v0.10.1` 发布准备写入 `scripts/released-migrations.sha256` |
+| 版本 | `v0.10.1` |
+| 迁移 | 新增 `0028_upload_control_plane.sql`；`0001`–`0027` 不可变；摘要已随 `v0.10.1` 写入 `scripts/released-migrations.sha256` |
 
 ## 1. 实现要点
 
@@ -43,13 +44,14 @@
 ## 3. 验收清单
 
 - [x] GitHub Actions 全量 CI（Rust fmt/clippy/测试/RustFS、OpenAPI+Web、边缘、供应链、Compose/overlay/备份恢复）全绿（CI run `52802239644`）
-- [x] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 摘要已随 `v0.10.1` 发布准备写入 `scripts/released-migrations.sha256`
+- [x] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 摘要已随 `v0.10.1` 写入 `scripts/released-migrations.sha256`
 - [x] 配置文档/`.env.example` 生成漂移检查通过
-- [x] PR #75 全量绿灯后合并保留 merge commit `e86b0b4`；`v0.10.1` release PR 合并后创建正式 tag（Release 验证待回填）
+- [x] PR #75 回填与 release PR #77（merge `227a6f0`，CI run `52855122086` 全绿）合并保留 merge commit；创建并推送 `v0.10.1` tag（指向 `227a6f0`）；Release workflow run `52857119699` 成功
 
 ## 4. 合并与验证记录
 
 - 2026-12-30：提交 `44bf30c` 初版、`cf19625`/`f179d63`/`d10fd2a`/`ad4a344` 修复 S3 错误识别、类型与 clippy/测试编译问题。
 - 2026-12-30：PR #75 全量 CI run `52802239644` 全绿（Kernel、Rust workspace + integration 含 fmt/clippy/全量数据库测试/RustFS、OpenAPI contract + Web 含 Vitest/类型检查/构建/13 张 Playwright 视觉基线、Edge limits、Supply chain、Current-source Compose + overlays/外部 DB/S3/Redis/备份恢复演练）。
 - 2026-12-30：PR #75 以 merge commit `e86b0b4` 合并到 `main`；分支 `fix/p0-1-upload-control-data-plane` 保留；回填 PR #76 以 merge `544f1c2` 合并。
-- 2026-12-31：按正式发布流程准备 `v0.10.1`（版本统一 `0.10.1`、OpenAPI/配置 schema/生产 `.env.example`、`0028` 写入已发布迁移 manifest、发布说明与部署/迁移文档同步）；Release workflow/资产/镜像/Compose 冒烟与本地容器结果待 tag 后回填。
+- 2026-12-31：release PR #77（merge `227a6f0`，CI run `52855122086`）完成 `v0.10.1` 版本统一（crates/Cargo.lock/Web/OpenAPI/配置 schema/生产 `.env.example`）、`0028` 写入已发布迁移 manifest 与文档同步；创建 `v0.10.1` tag。
+- 2026-12-31：`v0.10.1` Release workflow run `52857119699`（attempt 1）成功：CLI Linux x86_64 / Windows x86_64 / Android arm64-v8a 归档 + `SHA256SUMS`、GHCR `cloudfile`/`cloudfile-web:v0.10.1` 镜像、GitHub Release 4 assets、单实例 HTTP + HTTPS/Caddy Compose 冒烟全部通过；本地忽略的 `compose.images.yaml` 已切换 `v0.10.1` 并重建 `api`/`dav`/`worker`/`worker-copy`/`worker-scan`/`preview-worker`/`web-image`，`/healthz` 返回 `version: 0.10.1`、`/readyz` database/storage ok、CLI `0.10.1`、迁移版本 `28`、`cloudfile db check` 19 项不变量全部通过。

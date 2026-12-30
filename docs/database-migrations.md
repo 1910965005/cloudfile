@@ -49,7 +49,7 @@ F3 全部为增量、可在线/短停机执行的 append-only 迁移，不修改
 - 扩展 `upload_session.status` 为 `preparing`/`created`/`uploading`/`verifying`/`committing`/`committed`/`failed`/`aborted`/`expired`；multipart `preparing`/失败终态允许 `multipart_upload_id` 为空，其余仍要求非空；既有行数据保持兼容。
 - `upload_session` 增加 `control_token`、`control_lease_expires_at`、`control_started_at` 与一致性约束/过期索引；旧行控制字段为 NULL。
 - `preview_asset` 增加 `pack_claim_token`/`pack_claim_lease_expires_at`，`preview_pack` 增加 `claim_token`/`claim_lease_expires_at` 与一致性约束/索引，用于预览 pack 封口短事务 claim/finalize。
-- 迁移只做轻量 DDL/索引/约束；无需数据回填。升级前仍按 F0 流程备份数据库与对象存储；回滚使用备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。`0028` 摘要已在 `v0.10.1` 发布准备写入 `scripts/released-migrations.sha256`。
+- 迁移只做轻量 DDL/索引/约束；无需数据回填。升级前仍按 F0 流程备份数据库与对象存储；回滚使用备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。`0028` 摘要已随 `v0.10.1` 发布写入 `scripts/released-migrations.sha256`。
 
 ## 2. 已发布迁移校验
 
