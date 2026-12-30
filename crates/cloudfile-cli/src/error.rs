@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use cloudfile_client::sdk::error::{ErrorKind, KernelError};
+
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_GENERAL: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
@@ -79,56 +81,31 @@ impl CliError {
         Self::new(EXIT_VERIFY, message)
     }
 
-    /// Build an error from a non-success HTTP response, parsing `{error:{code,message}}`.
+    /// Build an error from a non-success HTTP response using the kernel parser.
     pub fn from_http(status: http::StatusCode, body: &[u8]) -> Self {
-        let mut code: Option<String> = None;
-        let mut message: Option<String> = None;
-        if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body)
-            && let Some(error) = value.get("error")
-        {
-            code = error
-                .get("code")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            message = error
-                .get("message")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-        }
-        let message = message.unwrap_or_else(|| {
-            let text = String::from_utf8_lossy(body);
-            let text = text.trim();
-            if text.is_empty() {
-                format!("HTTP {}", status.as_u16())
-            } else {
-                format!(
-                    "HTTP {}: {}",
-                    status.as_u16(),
-                    text.chars().take(300).collect::<String>()
-                )
-            }
-        });
-        let exit_code = match status.as_u16() {
-            401 | 403 => EXIT_AUTH,
-            404 => EXIT_NOT_FOUND,
-            409 | 410 | 412 | 413 | 416 => EXIT_CONFLICT,
-            408 | 429 => EXIT_SERVER,
-            500..=599 => EXIT_SERVER,
-            _ => EXIT_GENERAL,
+        KernelError::from_http(status, body).into()
+    }
+}
+
+impl From<KernelError> for CliError {
+    fn from(error: KernelError) -> Self {
+        let exit_code = match error.kind {
+            ErrorKind::General => EXIT_GENERAL,
+            ErrorKind::Usage => EXIT_USAGE,
+            ErrorKind::Authentication => EXIT_AUTH,
+            ErrorKind::NotFound => EXIT_NOT_FOUND,
+            ErrorKind::Conflict => EXIT_CONFLICT,
+            ErrorKind::Network => EXIT_NETWORK,
+            ErrorKind::LocalIo => EXIT_LOCAL_IO,
+            ErrorKind::Server => EXIT_SERVER,
+            ErrorKind::Validation => EXIT_VERIFY,
         };
-        let mut full = format!("{message} (http {})", status.as_u16());
-        if let Some(code_value) = code.as_deref()
-            && !code_value.is_empty()
-        {
-            full = format!("{message} (http {}, code {code_value})", status.as_u16());
+        Self {
+            message: error.message,
+            exit_code,
+            code: error.code,
+            hint: error.hint,
         }
-        let mut error = Self::new(exit_code, full);
-        if let Some(code_value) = code
-            && !code_value.is_empty()
-        {
-            error.code = Some(code_value);
-        }
-        error
     }
 }
 

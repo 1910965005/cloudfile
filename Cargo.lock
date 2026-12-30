@@ -771,6 +771,7 @@ dependencies = [
  "chrono",
  "clap",
  "cloudfile",
+ "cloudfile-client",
  "cloudfile-storage",
  "crc64fast-nvme",
  "http",
@@ -846,6 +847,19 @@ dependencies = [
 [[package]]
 name = "cloudfile-sdk"
 version = "0.9.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
 
 [[package]]
 name = "cloudfile-store"
