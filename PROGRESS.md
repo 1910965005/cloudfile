@@ -1,12 +1,12 @@
 # PROGRESS
 
-> 当前阶段：`v0.10.0` 方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分、Web 平台适配边界）：K0–K7 共 13 个 PR 已实施/收口，发布验证待回填
-> 版本状态：`v0.10.0` 方向 1 基础批次收口（发布验证待回填）；历史 `v0.9.0` 已发布
+> 当前阶段：`v0.10.0` 方向 1 基础批次已完成并发布（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分、Web 平台适配边界）
+> 版本状态：`v0.10.0` 已发布（Release run `52671017757`）；历史 `v0.9.0` 为上一版本
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；中间批次不单独打 tag，最终只发 `v0.10.0`。
 
-## v0.10.0 方向 1 基础批次（K0–K7 已实施，发布验证待回填）
+## v0.10.0 方向 1 基础批次（已完成并发布）
 
 **目标**：交付共享 Rust 内核 `cloudfile-sdk`/`cloudfile-transfer`/`cloudfile-store`/`cloudfile-sync` + 薄聚合 `cloudfile-client`；CLI 完成内核/外壳拆分并把全部业务域编排下沉（同步状态切换为干净 `version: 2` JSON 格式，旧 v1 不兼容）；Web 建立 `PlatformProvider` 边界且 13 张视觉基线零变化。后续 Windows/Android 直接链接内核。
 
@@ -28,7 +28,7 @@
 | 10 | K5 CLI 外壳收口与黄金测试 | `feat/v0.10-k5-cli-shell` | [x] 实现完成 | 路径/域服务入口下沉 `cloudfile-client`、CLI 薄适配；golden fixtures/输出/退出码/配置/shell/sync v2/watch；兼容对照记录 | PR #69 / merge `4f12a1b` / CI run `52666383074` 全绿 |
 | 11 | K6a Web platform 契约与 provider | `feat/v0.10-k6a-web-platform-contract` | [x] 实现完成 | `web/src/platform/` types/browser/fake/index（runtime+React hooks）、provider 单测、扩展点清单 | PR #70 / merge `c9a333d` / CI run `52667064747` 全绿 |
 | 12 | K6b Web 接入改造与回归 | `feat/v0.10-k6b-web-platform-integration` | [x] 实现完成 | client/http/auth/env/PWA/media/files 最小收口；浏览器等价测试；未收口清单；13 张视觉基线无差异 | PR #71 / merge `e468556` / CI run `52667070045` 全绿 |
-| 13 | K7 文档、验收与 `v0.10.0` | `docs/v0.10-k7-acceptance` | [x] 实现完成（待合并/发布回填） | 版本统一 `0.10.0`、全套文档/Wiki/Release Notes、`docs/v0.10-acceptance.md`、全量 CI；合并后 tag `v0.10.0` + Release 验证 + 本地容器 + 证据回填 | PR #待填 / tag 待填 |
+| 13 | K7 文档、验收与 `v0.10.0` | `docs/v0.10-k7-acceptance` | [x] 完成 | 版本统一 `0.10.0`、全套文档/Wiki/Release Notes、`docs/v0.10-acceptance.md`、全量 CI；tag `v0.10.0` + Release 验证 + 本地容器 + 证据回填 | PR #72 / merge `9351047` / CI run `52669031180` 全绿；tag `v0.10.0`；Release run `52671017757` 成功 |
 
 ### 分步执行指导（每个 PR 的完成清单）
 
@@ -56,7 +56,7 @@
 - [ ] K4a/K4b：store v2/v1 测试、sync pull/push/410/冲突/watch/SSE 测试
 - [x] K5：PR #69 / merge `4f12a1b` / CI run `52666383074` 全绿（全量 CLI 测试、golden/兼容性对照、自动发现、`--json` stdout 纯化）
 - [x] K6a/K6b：PR #70 / merge `c9a333d` / CI `52667064747` 全绿；PR #71 / merge `e468556` / CI `52667070045` 全绿；platform 单测、Vitest/类型检查/构建、13 张视觉基线无差异、未收口清单
-- [ ] K7：全量 CI 待合并；`v0.10.0` tag/Release run、GitHub Release assets、Compose 冒烟、本地容器版本与手工检查待发布回填
+- [x] K7：PR #72 / merge `9351047` / CI run `52669031180` 全绿；`v0.10.0` tag 指向 `9351047`；Release run `52671017757`（attempt 1）成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web` 镜像、GitHub Release 4 assets 与 HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.10.0` 并验证 healthz/readyz/CLI 0.10.0/`sync pull --reset`
 
 ---
 
