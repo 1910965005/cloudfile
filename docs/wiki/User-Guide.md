@@ -5,7 +5,7 @@
 
 本手册面向使用 cloudfile Web 端（以及公开分享页面）的普通用户。
 
-> 当前生产支持版本为 `v0.10.0`，包含共享 Rust 内核与 CLI 拆分、同步状态 v2、Web PlatformProvider，以及此前的公开链接/API Token/个人资料/配额、F3 标签/收藏/评论/搜索、F4 设计系统、F2 统一 node 模型、TOTP/MFA、Redis 共享限流与 Nginx 边缘限速；不包含组织/多组织或 Passkey。详见 [当前状态](../STATUS.md) 与 [v0.10.0 验收](../v0.10-acceptance.md)。
+> 当前生产支持版本为 `v0.10.1`，包含 P0-1 上传控制面/数据面分离与安全/一致性修复、历史 `v0.10.0` 的共享 Rust 内核与 CLI 拆分、同步状态 v2、Web PlatformProvider，以及此前的公开链接/API Token/个人资料/配额、F3 标签/收藏/评论/搜索、F4 设计系统、F2 统一 node 模型、TOTP/MFA、Redis 共享限流与 Nginx 边缘限速；不包含组织/多组织或 Passkey。详见 [当前状态](../STATUS.md)、[P0-1 验收](../p0-1-acceptance.md) 与 [v0.10.0 验收](../v0.10-acceptance.md)。
 
 > 相关指南：[共享操作指南](Sharing-Guide.md)（内部/公开共享与下载链接）、[WebDAV 连接指南](WebDAV-Guide.md)（挂载为网络驱动器）、[项目详细规划](../project-planning.md)。标注“规划中”的功能以实际部署版本为准。
 

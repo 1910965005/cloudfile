@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 适用范围 | 当前 2 vCPU / 2 GiB 开发主机（已配置 2 GiB Swap） |
-| 生产基线 | `v0.10.0` 方向 1 基础批次（K0–K7 完成，发布验证见 [v0.10 验收](v0.10-acceptance.md)）；历史 `v0.9.0`；M21-M23 冻结，见 [STATUS.md](STATUS.md) |
+| 生产基线 | `v0.10.1` P0-1 上传/外部 I/O 事务边界修复（发布验证见 [P0-1 验收](p0-1-acceptance.md)）；历史 `v0.10.0`、`v0.9.0`；M21-M23 冻结，见 [STATUS.md](STATUS.md) |
 | 状态 | 当前有效 |
 
 ## 1. 核心原则
@@ -138,7 +138,7 @@ Markdown 相对链接可用轻量脚本检查；不要运行需要安装依赖�
 - 本地环境文件使用 `.env`（已在 `.gitignore` 中忽略），不要提交密码、Token 或密钥。
 - GitHub 认证保存在本机 `gh` 凭据中，不写入仓库文件。
 - 开发默认账号/密码仅适用于本地，生产必须替换并启用 HTTPS。
-- 当前版本为 `v0.10.0` 方向 1 基础批次（已发布，见 [v0.10 验收](v0.10-acceptance.md)）；历史版本与当前状态见 [STATUS.md](STATUS.md)；升级破坏性迁移需按 [数据库迁移规范](database-migrations.md) 停机备份；本地拉取开发镜像测试时按需配置 TOTP 密钥（`CLOUDFILE_TOTP_ENCRYPTION_KEY`），未配置时保持 `CLOUDFILE_TOTP_ENABLED=false`。统一配置 schema/严格校验/差异矩阵见 [配置参考](configuration.md) 与 [F1 验收](f1-acceptance.md)；数据安全网脚本与文档见 [F0 验收](f0-acceptance.md)、[备份恢复](backup-restore.md)、[迁移规范](database-migrations.md)、[数据不变量](data-invariants.md) 与 [供应链门禁](supply-chain.md)。
+- 当前版本为 `v0.10.1` P0-1 修复（发布验证见 [P0-1 验收](p0-1-acceptance.md)）；历史版本与当前状态见 [STATUS.md](STATUS.md)；升级破坏性迁移需按 [数据库迁移规范](database-migrations.md) 停机备份；本地拉取开发镜像测试时按需配置 TOTP 密钥（`CLOUDFILE_TOTP_ENCRYPTION_KEY`），未配置时保持 `CLOUDFILE_TOTP_ENABLED=false`。统一配置 schema/严格校验/差异矩阵见 [配置参考](configuration.md) 与 [F1 验收](f1-acceptance.md)；数据安全网脚本与文档见 [F0 验收](f0-acceptance.md)、[备份恢复](backup-restore.md)、[迁移规范](database-migrations.md)、[数据不变量](data-invariants.md) 与 [供应链门禁](supply-chain.md)。
 - 环境变量变更流程：编辑 `crates/cloudfile/src/config/schema.rs` → 由 CI 生成/检查 `docs/configuration.md`、`.env.example`、`deploy/compose/.env.example`；不要手改生成文件。
 
 ## 8. v0.10 客户端内核测试与 CI（规划）
@@ -148,4 +148,4 @@ Markdown 相对链接可用轻量脚本检查；不要运行需要安装依赖�
 - **本地**：只编辑源码/文档、运行 `git diff --check`、仅格式化用途的 `rustfmt`（不编译）；禁止本地 `cargo build/check/test/clippy`、`pnpm install/test/typecheck/build`、`docker build`/`docker compose build`。依赖方向检查以 CI 中调用 `cargo tree`/`cargo metadata` 的脚本结果为准，不在本地运行编译相关命令。
 - **CI `kernel` job（Linux-only，K1 引入）**：与现有 `backend`/`contract-and-web` 并行，安装固定 Rust 工具链，运行内核 crate fmt/clippy/单元与契约测试和 `bash scripts/check-kernel-boundaries.sh`（基于 `cargo tree`/`cargo metadata` 检查内核 normal dependencies 不含服务端 crate、`clap`/`reedline`/`nu-ansi-term`、`axum`/`sqlx`/`rusqlite` 与反向依赖）；不新增 Windows/Android runner、不改变现有 OS 矩阵与命令。
 - **既有门禁保持**：`backend` 继续执行全量 workspace fmt/clippy/测试（含 CLI 回归与真实 API 集成）、迁移校验/升级测试；`contract-and-web` 继续执行 OpenAPI/TS schema 与配置文档漂移检查、Web Vitest/类型检查/构建、13 张 Playwright 视觉回归、Compose 模板校验；供应链/边缘/当前源码 Compose/备份恢复门禁保持。新增测试尽量复用现有服务容器，控制 CI 时长。
-- **本地验证新镜像**：按既有 `Build Dev Images` 流程在 Actions 构建并拉取 `sha-<short>` 镜像；正式版仍只在最终 `v0.10.0` tag 由 Release workflow 构建。K7 发布验收完成后按既有方式更新本地忽略的 `compose.images.yaml` 并重启容器供手工验证。
+- **本地验证新镜像**：按既有 `Build Dev Images` 流程在 Actions 构建并拉取 `sha-<short>` 镜像；正式版仍只在正式 `v0.10.1` tag 由 Release workflow 构建；发布验收完成后按既有方式更新本地忽略的 `compose.images.yaml` 并重启容器供手工验证。

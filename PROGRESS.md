@@ -1,14 +1,14 @@
 # PROGRESS
 
-> 当前阶段：`v0.10.0` 方向 1 基础批次已完成并发布（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分、Web 平台适配边界）
-> 版本状态：`v0.10.0` 已发布（Release run `52671017757`）；历史 `v0.9.0` 为上一版本
+> 当前阶段：`v0.10.1` 补丁发布准备（P0-1 上传/外部 I/O 事务边界修复与 P0-2/P0-5/P0-6 同批修复；Release 验证待回填）
+> 版本状态：`v0.10.1` 发布准备完成（Release workflow 待 tag 后回填）；历史 `v0.10.0` 已发布（Release run `52671017757`）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
-> 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；中间批次不单独打 tag，最终只发 `v0.10.0`。
+> 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `v0.10.1` tag。
 
-## P0-1 上传/外部 I/O 事务边界修复（已合并且全量 CI 通过，未发布）
+## v0.10.1 P0-1 上传/外部 I/O 事务边界修复（发布准备，Release 验证待回填）
 
-> 分支：`fix/p0-1-upload-control-data-plane`；基线 `main` `b7db17e`；待发布迁移 `0028_upload_control_plane.sql`（未写入已发布 manifest）；验收记录：[docs/p0-1-acceptance.md](docs/p0-1-acceptance.md)。
+> 分支：`fix/p0-1-upload-control-data-plane`；基线 `main` `b7db17e`；发布迁移 `0028_upload_control_plane.sql`（已随 `v0.10.1` 发布准备写入已发布 manifest）；验收记录：[docs/p0-1-acceptance.md](docs/p0-1-acceptance.md)。
 
 - [x] 新增 `0028` 迁移（上传状态/控制 token/lease、预览 pack claim 字段）与状态机/CAS helpers
 - [x] `create_upload`/`upload_single_stream`/`complete_upload`/`upload_part_stream`/`abort_upload`/Worker 恢复去除事务内/行锁内 S3 I/O，加入 heartbeat/取消/超时/并发防护
@@ -16,7 +16,8 @@
 - [x] P0-2 copy cleanup 重新锁行使用最新计数 + copy 回退流式化；P0-5 文件请求预留/原子提交；P0-6 allowedContentTypes 严格校验
 - [x] DB pool 配置化与 `idle_in_transaction_session_timeout` 防护；配置 schema/docs/env 示例同步
 - [x] CLI/Web 上传状态兼容；新增慢上传/并发/abort/lease/崩溃窗口/copy/preview/文件请求/DB 防护测试
-- [x] PR #75 全量 CI run `52802239644` 全绿 → merge commit `e86b0b4` 合并保留分支；未打 tag（仅正式发布才打 tag）
+- [x] PR #75 全量 CI run `52802239644` 全绿 → merge commit `e86b0b4` 合并保留分支；PR #76 回填 merge `544f1c2`（CI run `52804402240`）
+- [ ] `v0.10.1` release PR 全量 CI 绿 → merge → tag `v0.10.1` → Release workflow/资产/镜像/Compose 冒烟/本地容器与文档回填
 
 ## v0.10.0 方向 1 基础批次（已完成并发布）
 

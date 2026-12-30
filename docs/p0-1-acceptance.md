@@ -2,11 +2,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 已完成并通过全量 CI；PR #75 已合并（merge commit `e86b0b4`），尚未随正式版本发布 |
+| 状态 | 已完成并通过全量 CI；PR #75 已合并（merge commit `e86b0b4`）；`v0.10.1` 发布准备完成，Release 验证待回填 |
 | 基线 | `main` `b7db17e`（v0.10.0 release backfill 之后） |
 | 分支/PR | `fix/p0-1-upload-control-data-plane` / PR #75 |
 | 范围 | P0-1 上传控制面/数据面分离；同批 P0-2 copy 配额清理、P0-5 文件请求并发/原子提交、P0-6 `allowedContentTypes` 校验；预览 pack 封口短事务化；请求体超时/流并发限制；DB pool/事务防护；copy 回退流式化 |
-| 迁移 | 新增 `0028_upload_control_plane.sql`；`0001`–`0027` 不可变；`0028` 发布前不写入 `scripts/released-migrations.sha256` |
+| 迁移 | 新增 `0028_upload_control_plane.sql`；`0001`–`0027` 不可变；随 `v0.10.1` 发布准备写入 `scripts/released-migrations.sha256` |
 
 ## 1. 实现要点
 
@@ -43,12 +43,13 @@
 ## 3. 验收清单
 
 - [x] GitHub Actions 全量 CI（Rust fmt/clippy/测试/RustFS、OpenAPI+Web、边缘、供应链、Compose/overlay/备份恢复）全绿（CI run `52802239644`）
-- [x] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 未写入已发布 manifest
+- [x] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 摘要已随 `v0.10.1` 发布准备写入 `scripts/released-migrations.sha256`
 - [x] 配置文档/`.env.example` 生成漂移检查通过
-- [x] PR #75 全量绿灯后合并保留 merge commit `e86b0b4`；未创建 tag（发布另行确认）
+- [x] PR #75 全量绿灯后合并保留 merge commit `e86b0b4`；`v0.10.1` release PR 合并后创建正式 tag（Release 验证待回填）
 
 ## 4. 合并与验证记录
 
 - 2026-12-30：提交 `44bf30c` 初版、`cf19625`/`f179d63`/`d10fd2a`/`ad4a344` 修复 S3 错误识别、类型与 clippy/测试编译问题。
 - 2026-12-30：PR #75 全量 CI run `52802239644` 全绿（Kernel、Rust workspace + integration 含 fmt/clippy/全量数据库测试/RustFS、OpenAPI contract + Web 含 Vitest/类型检查/构建/13 张 Playwright 视觉基线、Edge limits、Supply chain、Current-source Compose + overlays/外部 DB/S3/Redis/备份恢复演练）。
-- 2026-12-30：PR #75 以 merge commit `e86b0b4` 合并到 `main`；分支 `fix/p0-1-upload-control-data-plane` 保留；未创建 tag，`0028` 仍为未发布迁移（发布时再写入 `scripts/released-migrations.sha256`）。
+- 2026-12-30：PR #75 以 merge commit `e86b0b4` 合并到 `main`；分支 `fix/p0-1-upload-control-data-plane` 保留；回填 PR #76 以 merge `544f1c2` 合并。
+- 2026-12-31：按正式发布流程准备 `v0.10.1`（版本统一 `0.10.1`、OpenAPI/配置 schema/生产 `.env.example`、`0028` 写入已发布迁移 manifest、发布说明与部署/迁移文档同步）；Release workflow/资产/镜像/Compose 冒烟与本地容器结果待 tag 后回填。

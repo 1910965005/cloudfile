@@ -5,7 +5,7 @@
 
 详细发布产物、GHCR 镜像、Compose 模板、HTTPS/Caddy 与备份说明见 [生产部署与发布指南](../deployment.md)。本页给出最简操作路径。
 
-> 当前生产支持版本是 `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；详见 [v0.10.0 验收](../v0.10-acceptance.md)）；历史 `v0.6.0` 为停机/协调升级的破坏性 schema/API 版本，其 `0018`–`0020` 迁移与回滚说明保留在历史边界中。生产 Compose 支持 TOTP、Nginx 边缘限速（默认关闭）、Redis/外部 DB/外部 S3 overlay、严格配置校验与 F0 备份恢复/完整性检查流程。M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
+> 当前生产支持版本是 `v0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，迁移 `0028`；详见 [P0-1 验收](../p0-1-acceptance.md)；发布验证待回填）；历史 `v0.10.0` 为方向 1 基础批次（见 [v0.10.0 验收](../v0.10-acceptance.md)），`v0.6.0` 为停机/协调升级的破坏性 schema/API 版本，其 `0018`–`0020` 迁移与回滚说明保留在历史边界中。生产 Compose 支持 TOTP、Nginx 边缘限速（默认关闭）、Redis/外部 DB/外部 S3 overlay、严格配置校验与 F0 备份恢复/完整性检查流程。M21-M23 继续冻结且不在发布声明中；M17 可观测性已取消。状态见 [当前状态](../STATUS.md)。
 
 ## 1. 部署形态
 
@@ -24,7 +24,7 @@
 - `ghcr.io/1910965005/cloudfile:<tag>`（api/worker/dav/preview-worker；内含 `cloudfile-cli`）
 - `ghcr.io/1910965005/cloudfile-web:<tag>`
 
-当前 `v0.10.0` 的 `cloudfile`、`cloudfile-web` package 已公开并支持匿名拉取；`latest` 同样可用（`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13` / `v0.5.9` / `v0.5.2` / `v0.5.1` / `v0.4.0` 为历史版本）。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
+当前 `v0.10.1` 的 `cloudfile`、`cloudfile-web` package 支持匿名拉取；`latest` 同样可用（`v0.10.0`、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13` / `v0.5.9` / `v0.5.2` / `v0.5.1` / `v0.4.0` 为历史版本）。若 fork 到其他命名空间首次推送，需自行在 GitHub Packages 设置为 Public，或先 `docker login ghcr.io`。
 
 ```bash
 cd deploy/compose
@@ -65,7 +65,7 @@ CLOUDFILE_COOKIE_SECURE=true
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.10.0`；对应 GHCR 镜像 tag |
+| `CLOUDFILE_VERSION` | 发布 tag，例如 `v0.10.1`；对应 GHCR 镜像 tag |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER/PASSWORD/DB`、`RUSTFS_ACCESS_KEY/SECRET_KEY` | 数据库/对象存储凭据，`init-prod-env.sh` 自动生成强随机值 |
 | `CLOUDFILE_WEB_BASE_URL` | 站点 URL；HTTP 默认 `http://localhost`，HTTPS 为 `https://<domain>` |
