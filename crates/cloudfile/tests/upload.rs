@@ -1945,7 +1945,6 @@ async fn upload_stream_timeouts_and_concurrency_limit_release_resources(pool: Pg
     )
     .await;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(json_body(response).await["error"]["code"], "server_busy");
     assert!(
         response
             .headers()
@@ -1953,6 +1952,7 @@ async fn upload_stream_timeouts_and_concurrency_limit_release_resources(pool: Pg
             .and_then(|value| value.to_str().ok())
             .is_some()
     );
+    assert_eq!(json_body(response).await["error"]["code"], "server_busy");
     tx.send(bytes::Bytes::from_static(b"cd"))
         .await
         .expect("rest");
