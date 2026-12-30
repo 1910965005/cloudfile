@@ -897,8 +897,18 @@ dependencies = [
 name = "cloudfile-transfer"
 version = "0.9.0"
 dependencies = [
+ "base64 0.22.1",
+ "bytes",
  "cloudfile-sdk",
  "cloudfile-store",
+ "crc64fast-nvme",
+ "http",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]
