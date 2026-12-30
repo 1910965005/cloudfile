@@ -798,6 +798,9 @@ dependencies = [
  "cloudfile-store",
  "cloudfile-sync",
  "cloudfile-transfer",
+ "http",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -859,6 +862,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
