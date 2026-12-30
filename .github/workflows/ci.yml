@@ -105,6 +105,29 @@ jobs:
       - name: RustFS compatibility suite
         run: cargo test -p cloudfile-storage --test rustfs -- --ignored --nocapture
 
+  kernel:
+    name: Kernel crates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cloudfile-rust
+          save-if: false
+      - name: Check kernel dependency boundaries
+        run: bash scripts/check-kernel-boundaries.sh
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Kernel clippy
+        run: cargo clippy -p cloudfile-sdk -p cloudfile-transfer -p cloudfile-store -p cloudfile-sync -p cloudfile-client --all-targets -- -D warnings
+      - name: Kernel tests
+        run: cargo test -p cloudfile-sdk -p cloudfile-transfer -p cloudfile-store -p cloudfile-sync -p cloudfile-client --all-targets
+
   contract-and-web:
     name: OpenAPI contract + Web
     runs-on: ubuntu-latest

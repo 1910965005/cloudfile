@@ -1,3 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/cloudfile", "crates/cloudfile-cli", "crates/cloudfile-storage", "crates/cloudfile-preview", "crates/cloudfile-dav"]
+members = [
+    "crates/cloudfile",
+    "crates/cloudfile-cli",
+    "crates/cloudfile-storage",
+    "crates/cloudfile-preview",
+    "crates/cloudfile-dav",
+    "crates/cloudfile-sdk",
+    "crates/cloudfile-transfer",
+    "crates/cloudfile-store",
+    "crates/cloudfile-sync",
+    "crates/cloudfile-client",
+]

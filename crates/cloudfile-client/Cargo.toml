@@ -1,0 +1,12 @@
+[package]
+name = "cloudfile-client"
+version = "0.9.0"
+edition = "2024"
+publish = false
+description = "Facade and high-level domain services for the shared cloudfile client kernel"
+
+[dependencies]
+cloudfile-sdk = { path = "../cloudfile-sdk" }
+cloudfile-store = { path = "../cloudfile-store" }
+cloudfile-sync = { path = "../cloudfile-sync" }
+cloudfile-transfer = { path = "../cloudfile-transfer" }

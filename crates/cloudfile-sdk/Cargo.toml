@@ -1,0 +1,6 @@
+[package]
+name = "cloudfile-sdk"
+version = "0.9.0"
+edition = "2024"
+publish = false
+description = "Shared Rust SDK for the public cloudfile REST API"

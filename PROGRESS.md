@@ -16,8 +16,8 @@
 
 | # | 批次 / PR | 分支（建议） | 状态 | 核心交付 | 合并记录 / CI / 验证证据 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | K0 规划与基线修正 | `docs/v0.10-k0-planning` | [x] 规划完成 | v0.10 规划文档、KD1–KD14 决策、架构/CLI/同步/Web/开发环境/索引/状态/进度基线修正 | PR #60 / CI run `52649129575` 全绿（merge commit 待回填） |
-| 2 | K1 内核骨架与依赖边界 | `feat/v0.10-k1-kernel-scaffold` | [ ] | 5 个内核 crate 骨架、`scripts/check-kernel-boundaries.sh`、Linux-only `kernel` CI job、crate 级文档 | PR #待填 |
+| 1 | K0 规划与基线修正 | `docs/v0.10-k0-planning` | [x] 规划完成 | v0.10 规划文档、KD1–KD14 决策、架构/CLI/同步/Web/开发环境/索引/状态/进度基线修正 | PR #60 / merge `de5903e` / CI run `52649129575` 全绿 |
+| 2 | K1 内核骨架与依赖边界 | `feat/v0.10-k1-kernel-scaffold` | [x] 实现完成（待合并记录回填） | 5 个内核 crate 骨架、`scripts/check-kernel-boundaries.sh`、Linux-only `kernel` CI job、crate 级文档 | PR 待填 / CI 待填 |
 | 3 | K2a sdk 基础层 | `feat/v0.10-k2a-sdk-core` | [ ] | transport/错误/retry/cancel/TLS trait、配置/profile 模型、CredentialStore/AuthResolver trait；CLI 兼容包装接入 | PR #待填 |
 | 4 | K2b sdk 认证与 SSE | `feat/v0.10-k2b-sdk-auth-sse` | [ ] | 设备流 login/logout、CLI 文件 CredentialStore 接线、Token 过期/TokenSource 占位、SSE 客户端（解析/重连/取消） | PR #待填 |
 | 5 | K2c sdk DTO 与契约测试 | `feat/v0.10-k2c-sdk-dto-contract` | [ ] | 核心域手写强类型 DTO、外围通用 JSON 服务封装基础、Rust↔OpenAPI 契约测试、生成器评估记录 | PR #待填 |
@@ -49,7 +49,7 @@
 
 ### 验证记录（合并时回填）
 
-- [x] K0：PR #60 / merge commit 待回填 / CI run `52649129575` 全绿（Rust、OpenAPI+Web、边缘、供应链、Compose 全通过）；`git diff --check` 与修改文档相对链接检查（0 missing）通过
+- [x] K0：PR #60 / merge commit `de5903e` / CI run `52649129575` 全绿（Rust、OpenAPI+Web、边缘、供应链、Compose 全通过）；`git diff --check` 与修改文档相对链接检查（0 missing）通过
 - [ ] K1：PR # / merge commit / CI run（kernel job、依赖边界脚本）
 - [ ] K2a/K2b/K2c：sdk 单测/契约测试、CLI mock/login 测试、生成器评估记录
 - [ ] K3a/K3b：transfer 单测、CLI 传输/真实 API 集成测试
