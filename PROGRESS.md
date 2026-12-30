@@ -1,6 +1,66 @@
 # PROGRESS
 
-> 当前阶段：第二阶段 `v0.9.0` 已完成并发布（公开链接管理、API Token 编辑/删除、个人资料/头像/状态、个人配额统计）
+> 当前阶段：`v0.10.0` 方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分、Web 平台适配边界）：K0 规划/基线文档完成，K1–K7 待实施
+> 最新正式版本：`v0.9.0` 已发布（历史阶段；公开链接管理、API Token 编辑/删除、个人资料/头像/状态、个人配额统计）
+> v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
+> v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
+> 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；中间批次不单独打 tag，最终只发 `v0.10.0`。
+
+## v0.10.0 方向 1 基础批次（进行中：K0 完成，K1–K7 待实施）
+
+**目标**：交付共享 Rust 内核 `cloudfile-sdk`/`cloudfile-transfer`/`cloudfile-store`/`cloudfile-sync` + 薄聚合 `cloudfile-client`；CLI 完成内核/外壳拆分并把全部业务域编排下沉（同步状态切换为干净 `version: 2` JSON 格式，旧 v1 不兼容）；Web 建立 `PlatformProvider` 边界且 13 张视觉基线零变化。后续 Windows/Android 直接链接内核。
+
+**基线约束**：以 `v0.9.0`（`main` `31539c3`）为起点；迁移 `0001`–`0027` 保持 append-only 不可变；默认零服务端 API/迁移变更，有明确收益的契约修正须在 PR 单列并同步全部消费者；SQLite 与内容缓存本批次只定义 trait/DDL/文档（不引入 `sqlx`/`rusqlite`/不实现）；不新增内容/OCR 全文检索、标签/收藏/评论不进公共 `sync_change`、M21–M23 冻结、不碰本地忽略文件。
+
+### 13 个 PR 进度表
+
+| # | 批次 / PR | 分支（建议） | 状态 | 核心交付 | 合并记录 / CI / 验证证据 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | K0 规划与基线修正 | `docs/v0.10-k0-planning` | [x] 规划完成 | v0.10 规划文档、KD1–KD14 决策、架构/CLI/同步/Web/开发环境/索引/状态/进度基线修正 | PR #60 / CI run `52649129575` 全绿（merge commit 待回填） |
+| 2 | K1 内核骨架与依赖边界 | `feat/v0.10-k1-kernel-scaffold` | [ ] | 5 个内核 crate 骨架、`scripts/check-kernel-boundaries.sh`、Linux-only `kernel` CI job、crate 级文档 | PR #待填 |
+| 3 | K2a sdk 基础层 | `feat/v0.10-k2a-sdk-core` | [ ] | transport/错误/retry/cancel/TLS trait、配置/profile 模型、CredentialStore/AuthResolver trait；CLI 兼容包装接入 | PR #待填 |
+| 4 | K2b sdk 认证与 SSE | `feat/v0.10-k2b-sdk-auth-sse` | [ ] | 设备流 login/logout、CLI 文件 CredentialStore 接线、Token 过期/TokenSource 占位、SSE 客户端（解析/重连/取消） | PR #待填 |
+| 5 | K2c sdk DTO 与契约测试 | `feat/v0.10-k2c-sdk-dto-contract` | [ ] | 核心域手写强类型 DTO、外围通用 JSON 服务封装基础、Rust↔OpenAPI 契约测试、生成器评估记录 | PR #待填 |
+| 6 | K3a transfer 内核 | `feat/v0.10-k3a-transfer-kernel` | [ ] | 上传单次/分片/直传回退/并发/续传/CRC、下载 Range/版本/原子落盘、进度/取消/FileWriter 测试 | PR #待填 |
+| 7 | K3b CLI 切换 sdk+transfer | `feat/v0.10-k3b-cli-sdk-transfer` | [ ] | CLI 网络/登录/传输切换内核，删除重复传输逻辑；现有 CLI/真实 API 测试全绿 | PR #待填 |
+| 8 | K4a store 与 v2 状态后端 | `feat/v0.10-k4a-store-state` | [ ] | `StateStore` trait、JSON v2 模型/原子写/v1 报错、LocalFs/Clock、ContentCache trait、SQLite DDL 文档（无实现/无驱动） | PR #待填 |
+| 9 | K4b sync 内核与 CLI 切换 | `feat/v0.10-k4b-sync-kernel` | [ ] | 同步引擎 pull/push/status/watch/raw/410/冲突、SSE+轮询兜底、CLI v2 状态与 `sync pull --reset`、删除旧 sync 逻辑、预留接口 | PR #待填 |
+| 10 | K5 CLI 外壳收口与黄金测试 | `feat/v0.10-k5-cli-shell` | [ ] | 全域网关/领域服务下沉 `cloudfile-client`、CLI 仅外壳；golden fixtures/输出/退出码/配置/shell/sync v2/watch；旧/新对照记录 | PR #待填 |
+| 11 | K6a Web platform 契约与 provider | `feat/v0.10-k6a-web-platform-contract` | [ ] | `web/src/platform/` types/browser/fake/index（runtime+React hooks）、provider 单测、扩展点清单 | PR #待填 |
+| 12 | K6b Web 接入改造与回归 | `feat/v0.10-k6b-web-platform-integration` | [ ] | client/http/auth/env/PWA/media/files 最小收口；浏览器等价测试；未收口清单；13 张视觉基线无差异 | PR #待填 |
+| 13 | K7 文档、验收与 `v0.10.0` | `docs/v0.10-k7-acceptance` | [ ] | 版本统一 `0.10.0`、全套文档/Wiki/Release Notes、`docs/v0.10-acceptance.md`、全量 CI；合并后 tag `v0.10.0` + Release 验证 + 本地容器 + 证据回填 | PR #待填 / tag 待填 |
+
+### 分步执行指导（每个 PR 的完成清单）
+
+> 通用步骤：`git fetch origin main` → 从当前 `origin/main`（上一 PR merge commit）建独立分支/worktree → 仅做本 PR 范围 → 本地只做静态检查/`rustfmt`/`git diff --check` → push 建 PR → 等全量 CI 绿灯（包括文档漂移/视觉回归/供应链/Compose）→ 合并保留 merge commit → 下一步再基于新 `main` 建分支。每步在 PR 描述与下表回填：范围、兼容性/破坏性影响、验证运行与结果、回滚方式。
+
+- [ ] **K1**：新增 `crates/cloudfile-sdk`、`cloudfile-transfer`、`cloudfile-store`、`cloudfile-sync`、`cloudfile-client` 成员（edition 2024、version 0.9.0、publish=false、可空模块/边界文档）；实现 `scripts/check-kernel-boundaries.sh`（基于 cargo tree/metadata 禁止服务端 crate、CLI UI 依赖、`axum`/`sqlx`/`rusqlite`、反向依赖）；CI 新增 Linux-only `kernel` job 跑内核 fmt/clippy/测试+边界脚本；不改 CLI 行为。
+- [ ] **K2a**：sdk transport（hyper/hyper-rustls + `TlsRootsProvider` 默认 native roots 行为）、`KernelError`/`ApiError`、`RetryPolicy`、`CancellationToken`、verbose 回调、通用 JSON 方法；配置/profile 模型与 `CredentialStore`/`AuthResolver` trait；CLI 旧模块以薄包装委托内核，现有测试通过；新增 sdk 单测。
+- [ ] **K2b**：设备授权 login/logout 进 sdk，CLI 文件 CredentialStore（路径/0600/原子写）与 Token 优先级行为保持；`TokenSource` 仅占位不假刷新；SSE 客户端解析 `change`/`access_changed`、心跳、重连退避+抖动、取消与错误分类；`login_mock`/`cli_mock` 全绿。
+- [ ] **K2c**：核心域强类型 serde DTO + 服务方法；外围服务通用 JSON 封装基础；Rust DTO ↔ `openapi/openapi.json` 契约测试（path/必要字段/枚举存在，未知字段忽略）；若发现明确收益契约缺口按 KD12 单列同步消费者，否则记录后续项；OpenAPI 生成器评估写入 `decisions.md`。
+- [ ] **K3a**：`cloudfile-transfer` 实现上传单次/分片/直传回退/并发/续传/CRC64NVME 与下载代理/预签名/Range/版本/原子落盘；`ProgressSink`/`FileWriter`/取消/重试；mock transport/本地文件测试覆盖失败/回退/续传/原子替换。
+- [ ] **K3b**：CLI `upload`/`download`/`download-version` 等切换到内核 transfer；删除 `transfer.rs` 重复逻辑（保留薄适配）；`cli_mock`/`login_mock`/`cli_api` 传输/版本/续传/直传场景全绿；记录任何有意输出差异（应无）。
+- [ ] **K4a**：`cloudfile-store` 定义 `StateStore` trait、v2 状态模型、`JsonStateStore`（同路径 `.cloudfile-sync.json`、原子写、缺失/空文件、未知字段忽略、v1 报错提示 `sync pull --reset`）、`LocalFs`/`Clock`、`ContentCache` trait、SQLite DDL 文档常量；**不引入 sqlx/rusqlite、不实现 SQLite/缓存**；store 单测覆盖 v2/v1/损坏/原子写。
+- [ ] **K4b**：`cloudfile-sync` 实现 pull/push/status/watch/raw snapshot/changes/410/冲突/dry-run/delete；SSE 唤醒（debounce 250ms）+ 轮询兜底/降级告警一次/`--once` 不建 SSE/取消；CLI sync 切到内核 + v2 状态，新增可选 `sync pull --reset`，删除旧 `sync.rs` 逻辑；保留选择性同步/离线队列/SyncEvent 预留接口；测试覆盖 v1 拒绝、410、冲突、SSE/降级/取消、watch JSON `cycles/stopped/lastSummary`。
+- [ ] **K5**：所有域服务（auth/account/config profile 模型/spaces/nodes/path/传输/版本/trash/share/file-requests/search/activity/directory/members/quota/system/admin/webhook/sync/doctor 自检）下沉 `cloudfile-client`/sdk；删除 CLI 旧业务模块，仅留 args/output/color/shell/退出码/配置路径/展示；新增 golden fixtures（help/默认/`--detail`/`--json`/退出码/配置优先级/shell/sync v2/watch，动态字段归一化）与旧/新兼容性对照记录（明确列出 v1→v2 状态等破坏性项）；验证 `cloudfile cli` 自动发现；全量 CLI 测试通过。
+- [ ] **K6a**：新增 `web/src/platform/`：types（transport/auth/capabilities/files/media/environment）、browser provider、fake provider、`configurePlatform/getPlatform` + React context/hooks；最小 capabilities（`localFileAccess`/`offline`/`nativeSave`/`nativeDragDrop`/`streamingMedia`/`backgroundSync`/`notifications`/`serviceWorker`/`runtime`）；提供 fake 可替换/provider 单测；不新增运行时/Tauri 依赖，不改页面/视觉。
+- [ ] **K6b**：`api/client.ts`/`api/http.ts` fetch transport、`api/auth.ts` 会话/登录/登出/OIDC/设备授权、origin/base URL、PWA/SW 注册开关、媒体/API URL、外部打开/下载、capability 查询接入 platform；浏览器行为逐项等价测试；输出 platform 外剩余浏览器调用/未收口清单（upload-core XHR/fetch、文件选择/拖拽、Canvas、clipboard、localStorage、matchMedia 等登记后续）与 Tauri 扩展点清单；Vitest/类型检查/构建通过且 **13 张 Playwright 视觉基线零差异**。
+- [ ] **K7**：统一版本 `0.10.0`（workspace crate/Web/OpenAPI/配置 schema/文档示例）；更新 architecture/decisions/cli/sync/web/dev-env/PROJECT/STATUS/INDEX/roadmap/project-planning/Wiki/Release Notes；创建 `docs/v0.10-acceptance.md` 记录 K0–K7 验收矩阵/兼容性对照/测试证据/未收口清单；全量 CI 绿灯；合并后打 `v0.10.0` tag，验证 Release workflow（三平台 CLI + `SHA256SUMS` + 两镜像 + GitHub Release + HTTP/HTTPS Compose 冒烟），更新本地忽略的 `compose.images.yaml` 并重启容器验证，随后按既有流程做发布证据回填（可用 docs-only PR，不改变代码/版本）。
+
+### 验证记录（合并时回填）
+
+- [x] K0：PR #60 / merge commit 待回填 / CI run `52649129575` 全绿（Rust、OpenAPI+Web、边缘、供应链、Compose 全通过）；`git diff --check` 与修改文档相对链接检查（0 missing）通过
+- [ ] K1：PR # / merge commit / CI run（kernel job、依赖边界脚本）
+- [ ] K2a/K2b/K2c：sdk 单测/契约测试、CLI mock/login 测试、生成器评估记录
+- [ ] K3a/K3b：transfer 单测、CLI 传输/真实 API 集成测试
+- [ ] K4a/K4b：store v2/v1 测试、sync pull/push/410/冲突/watch/SSE 测试
+- [ ] K5：全部 CLI 测试、golden/兼容性对照、`cloudfile cli` 自动发现
+- [ ] K6a/K6b：platform 单测、Vitest/类型检查/构建、13 张视觉基线无差异、未收口清单
+- [ ] K7：全量 CI、`v0.10.0` tag/Release run、GitHub Release assets、Compose 冒烟、本地容器版本与手工检查
+
+---
+
+> 历史阶段：第二阶段 `v0.9.0` 已完成并发布（公开链接管理、API Token 编辑/删除、个人资料/头像/状态、个人配额统计）
 > 基线版本：`v0.8.1` 已发布
 > 详细规范：[docs/v0.9.0-profile-links-storage.md](docs/v0.9.0-profile-links-storage.md)
 

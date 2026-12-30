@@ -1,12 +1,12 @@
-# cloudfile 决策记录（v0.8）
+# cloudfile 决策记录（v0.10 规划）
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 随架构 v0.8 生效 |
-| 日期 | 2026-12-25 |
-| 对应架构 | [架构设计 v0.8](architecture.md) |
-| 规划与标准 | [项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md) |
-| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7、W1-W8、v0.7 S1-S6 及 v0.8 共享/版本/WebDAV/异步清理/路线决策（SH/RV/GW/AJ/R）的结论、理由与取舍；具体接口与表结构以实现/专项设计文档为准 |
+| 文档状态 | 当前有效；v0.10 方向 1 规划决策（KD1–KD14）已确认，实施按规划推进 |
+| 日期 | 2026-12-30（v0.10 K0 规划基线；历史 v0.8 决策保留） |
+| 对应架构 | [架构设计](architecture.md)（v0.9.1 实现基线 + v0.10 客户端内核规划） |
+| 规划与标准 | [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md) |
+| 说明 | 记录 D1-D10、O1-O8、T1-T8、P1-P7、W1-W8、v0.7 S1-S6、v0.8 SH/RV/GW/AJ/R、v0.9 C1-C7 及 v0.10 KD1-KD14 的结论、理由与取舍；具体接口与表结构以实现/专项设计文档为准 |
 
 ## 决策总览
 
@@ -85,8 +85,22 @@
 | R1 | E2E 暂缓 | 按用户决定 Playwright/E2E 暂不纳入当前路线，后续另行恢复排期 |
 | R2 | 7.1-7.6 优先 | 先完善：7.1 公开分享增强、7.2 内部共享完善、7.3 文件请求/投递链接、7.4 后端搜索、7.5 WebDAV+CLI、7.6 活动/Webhook 通知；与 1-6 已确认能力合并排期 |
 | R3 | 设计标准 | 新增 `docs/design-standards.md` 作为架构/API/DB/任务/安全/前端/测试/文档统一标准与评审清单 |
+| KD1 | v0.10 基线 | 以 `v0.9.0`（`main` `31539c3`）为规划起点；13 张视觉基线；迁移 `0001`–`0027` 保持不可变 append-only |
+| KD2 | 共享内核 crate | `cloudfile-sdk`/`transfer`/`store`/`sync` 四个独立 crate + 薄聚合 `cloudfile-client`；依赖方向由 CI 强制；内核禁止依赖服务端/CLI UI/SQLite 驱动 |
+| KD3 | 域服务下沉 | 所有业务域服务进入内核（含 share/file-requests/admin/webhook）；CLI 只保留参数/输出/shell/退出码/配置路径实现 |
+| KD4 | 强类型 DTO | 核心域手写强类型 serde DTO；外围域服务内部通用 JSON 封装；契约测试校验 OpenAPI；生成器只评估不引入 |
+| KD5 | CLI 同步状态 v2 | 放弃 `.cloudfile-sync.json` v1 兼容；使用新的干净 `version: 2` 格式；旧状态报错并提示 `sync pull --reset`，不自动迁移 |
+| KD6 | SQLite 与内容缓存预留 | 本批次只定义 trait、DDL 与文档；不引入 `sqlx`/`rusqlite`、不实现 SQLite/内容缓存；CLI 不使用 SQLite |
+| KD7 | 取消与异步 trait | 允许 `tokio-util` `CancellationToken`；不引入 `async-trait`；SQLite/缓存辅助依赖暂不引入；新增依赖须 `cargo deny` |
+| KD8 | 重试与 SSE 退避 | CLI 普通 REST 默认保持现状（幂等重试、POST 不重试）；SSE 独立指数退避+抖动，失败降级不改变 REST 失败语义 |
+| KD9 | 同步 `watch` SSE | 不新增 watch 参数；SSE 唤醒 + 固定轮询兜底；404/断开降级纯轮询并 stderr 告警一次；`--once` 不建 SSE；输出 `cycles/stopped/lastSummary` 保持 |
+| KD10 | CLI 兼容边界 | 允许有明确收益的破坏性调整（含命令/输出）；无收益不改；K5 建 golden 新基线并记录旧/新对照与破坏性清单 |
+| KD11 | Web 平台边界 | 全局 runtime provider + React hook；browser provider 行为等价、fake 可注入；最小 capabilities；13 张视觉基线零变化；不收口 upload-core/拖放等登记后续 |
+| KD12 | 服务端/API/迁移规则 | 默认零服务端变更；有明确收益可改/可破坏但必须单列说明、同步全部消费者；已发布迁移不可改，新变更新增迁移并保持升级 |
+| KD13 | 边界分层 | sdk=API/认证/DTO/错误/SSE/配置/路径；transfer=传输；store=状态 trait+JSON v2+预留；sync=同步引擎/watch；client=聚合与高层服务域 |
+| KD14 | 13 PR 与发布 | K0–K7 共 13 个独立分支/PR/merge commit；每 PR 全量 CI 绿灯后合并；中间不打 tag，仅最终 `v0.10.0` 发布 |
 
-> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8；v0.7 同步协议决策见 S1-S6。
+> v0.3 的完整决策说明与缩略图存储分析见下文 O1-O8 和“预览缩略图架构”；v0.4 技术选型见文末 T1-T8；v0.5 规划重基线决策见 P1-P7；v0.6 Web 界面与主题决策见 W1-W8；v0.7 同步协议决策见 S1-S6；v0.10 客户端内核/CLI/Web 规划决策见下文 KD1-KD14 与 [v0.10 规划](v0.10-kernel-cli-web-plan.md)。
 
 ---
 
@@ -969,6 +983,25 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 - **C7 安全与审计边界**：分享密码/访问会话/令牌不落明文日志；能力 Token 的无效/过期/撤销/次数耗尽统一 404；公开响应禁止索引/缓存；新增公开/授权接口必须带限流、权限、审计与回归测试；敏感管理动作仍要求浏览器会话且写 `audit_log`。
 
 ---
+
+## v0.10 方向 1 基础批次决策（KD1-KD14，2026-12-30 确认）
+
+规划详情、公共 API/边界、状态格式与 13 个 PR 拆分见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)。本节记录关键取舍：
+
+- **KD1 基线**：以 `v0.9.0` + 文档回填（`main` `31539c3`）为起点；当前 Web 视觉回归为 13 张；迁移 `0001`–`0027` 保持不可变。
+- **KD2 内核划分**：`cloudfile-sdk`、`cloudfile-transfer`、`cloudfile-store`、`cloudfile-sync` 为四个独立 crate，`cloudfile-client` 只做 re-export 与高层服务。依赖方向：`client → sync/transfer/sdk/store`、`sync → sdk/transfer/store`、`transfer → sdk/store`；内核 normal dependencies 禁止服务端 crate、CLI UI 依赖与 `axum`/`sqlx`/`rusqlite`。这样 CLI/未来桌面/移动共享唯一业务逻辑来源，同时保持边界可被 CI 检查。
+- **KD3 域服务边界**：所有域业务编排进入内核服务——除 auth/spaces/nodes/上传下载/版本/回收站/搜索/活动/同步外，share（内部授权/公开链接/公开访问辅助）、file-requests、directory/members、quota/system、admin 与 webhook 均由内核服务调用公开 REST API 提供；CLI 不保留第二套网络/业务逻辑。CLI 保留 clap 参数/help、输出/颜色、交互 shell、退出码/错误渲染、配置路径/0600 存储、doctor 展示层。
+- **KD4 DTO 与契约**：核心域（认证/设备流、spaces、nodes、上传会话、版本、sync、配额、搜索、活动）手写强类型 serde 模型；外围域（admin、公开分享、file-requests、webhook、directory/members）由服务层内部通用 JSON 封装；未知字段忽略保持前向兼容。契约测试校验核心 DTO 对应 OpenAPI path/必要字段/枚举。OpenAPI 生成器（如 progenitor）只做评估写入决策，不引入；发现服务端契约缺口按 KD12 处理。
+- **KD5 同步状态 v2（破坏性）**：CLI 放弃旧 `.cloudfile-sync.json` `version: 1` 兼容，改为新的干净 `version: 2` 格式（同一路径）；移除 `nodeType` 别名、`localFiles` 绑定 `nodeId`、严格校验版本；旧 v1 文件不自动迁移，报错并提示 `sync pull --reset`（新增可选 flag）或删除后重新同步。理由：旧格式绑定大量兼容代码且不适合后续客户端状态模型；继续保留会拖慢内核状态抽象。原子写/缺失文件行为/未知字段忽略保持健壮性。
+- **KD6 SQLite 与内容缓存只预留**：本批次 `cloudfile-store` 只定义 `StateStore`/`ContentCache`/`LocalFs`/`Clock` trait、数据类型、SQLite 目标 DDL 文档与自检接口；**不引入 `sqlx`/`rusqlite`、不实现 SQLite 迁移/CRUD、不实现内容缓存读写/LRU**；CLI 默认只使用 JSON v2 状态后端。后续 Windows/Android 批次按功能/依赖评估再实现，避免本批次膨胀与平台交叉编译风险。
+- **KD7 新依赖**：允许引入 `tokio-util` 的 `CancellationToken`；SQLite 驱动与缓存依赖本批次不引入；尽量使用原生 async trait 或手写返回 future 的 trait，不引入 `async-trait`；所有新增依赖必须通过 `cargo deny`，并在 PR 列明体积/许可证影响。保持现有 `hyper` + `hyper-rustls` + native roots HTTP/1 行为。
+- **KD8 重试/退避**：内核提供可配置 `RetryPolicy`；CLI 普通 REST 默认保持现状（现有幂等重试/退避，POST 不自动重试），不改变普通命令失败语义/退出码；SSE 重连使用独立指数退避（1s→30s + 抖动）。
+- **KD9 `sync watch` SSE**：不新增 watch CLI 参数；启动建立 SSE `/api/v1/sync/events`（认证），收到 `change`/`access_changed` 触发 debounce pull（内部固定 250ms）并保留固定周期轮询兜底；SSE 404/断开/网络失败自动降级纯轮询并在 stderr 告警一次，不让命令失败；`--once` 不建立 SSE；成功 pull 计入现有 `cycles`；输出 JSON `cycles/stopped/lastSummary` 与日志写 stderr 保持；Ctrl-C 取消优雅退出。
+- **KD10 CLI 兼容边界**：允许有明确收益的破坏性调整（包括命令/输出），不为了改而改；无明确收益时默认保留现有命令语法/help/默认/`--detail`/`--json`/退出码/配置/profile/Token 优先级/0600/自动发现/shell/传输语义。每项破坏性变更在 PR 与兼容性对照记录中列出理由、旧/新差异；K5 建立新 golden 基线，动态字段归一化比较。
+- **KD11 Web `PlatformProvider`**：`web/src/platform/` 提供 `PlatformProvider`（transport/auth/capabilities/files/media/environment）；全局 runtime `configurePlatform()`/`getPlatform()` + React `PlatformProvider`/`usePlatform()`/`useCapabilities()`；App 安装 browser provider，测试注入 fake 并在 `afterEach` 恢复。最小 capabilities：`localFileAccess`、`offline`、`nativeSave`、`nativeDragDrop`、`streamingMedia`、`backgroundSync`、`notifications`、`serviceWorker`、`runtime: "web"|"tauri"`；浏览器全 Web 能力、不隐藏入口。本批次收口 `api/client.ts`/`api/http.ts` transport、`auth.ts` 会话/登录/登出/OIDC/设备授权、origin/base URL、PWA/SW 注册开关、媒体/API URL、外部打开/下载、capability 查询；`upload-core` XHR/fetch、文件选择/拖拽/`webkitGetAsEntry`、Canvas/头像裁剪、`URL.createObjectURL`、剪贴板、拖拽、localStorage 偏好、主题 `matchMedia`、零散 window/navigator 登记后续。transport 支持 `RequestInit`（含 `AbortSignal`）；流式上传/progress、Range 本地媒体端点、IPC transport 仅记录扩展点清单，不塞空方法；不新增 Web 运行时依赖/Tauri 依赖，不改 `schema.d.ts`/`openapi.json`（KD12 除外），13 张视觉基线不更新。
+- **KD12 服务端/API/迁移**：默认零服务端 API/迁移变更；只有在有明确收益时才改，可破坏但必须在对应 PR 单列并同步所有消费者/文档/测试/OpenAPI/TS schema；不为改而改。已发布迁移 `0001`–`0027` 不可修改；新 schema 变更新增迁移、更新 `scripts/released-migrations.sha256` 并保持从 `v0.9.0` 升级可执行。继续不新增内容/OCR 全文检索、标签/收藏/评论不进 `sync_change`、M21–M23 冻结。
+- **KD13 模块分层**：`cloudfile-sdk` 管 API/认证/错误/重试/取消/配置模型/SSE/核心 DTO/路径服务；`cloudfile-transfer` 管传输；`cloudfile-store` 管状态 trait + JSON v2 + 预留 DDL/缓存 trait/LocalFs/Clock/自检；`cloudfile-sync` 管同步状态机/watch/事件/预留选择性同步与离线队列接口；`cloudfile-client` 管聚合与所有域高层服务。
+- **KD14 13 PR 与发布**：K0 规划、K1 骨架、K2a/K2b/K2c sdk、K3a/K3b transfer+CLI、K4a/K4b store/sync+CLI、K5 CLI 收口+golden、K6a/K6b Web platform、K7 文档/验收/`v0.10.0`；每 PR 独立分支/PR/merge commit，全量 CI 绿灯后合并，中间不打 tag。K7 合并后按既有流程打 `v0.10.0` tag、验证 Release workflow、更新本地容器镜像与文档证据回填。
 
 ---
 

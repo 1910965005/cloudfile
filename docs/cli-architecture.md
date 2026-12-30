@@ -446,3 +446,15 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - **上传语法统一（不保留旧写法）**：`upload <local...> --to <space>:<dir>` 或 `upload <local...> --space <space> --dest <dir>`；定位参数不再包含 space；先校验本地路径再解析远端；shell 内 `upload` 自动将相对 `--to` 解析到当前 space/cwd，未指定目标时上传到当前目录；结果默认 `uploaded <name>`，`--detail` 输出文件 ID/大小/mode/strategy/resumed 表格。
 - **下载语义**：`download <target> [output-dir]`，默认输出目录 `./`；文件按文件名落盘；文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级；空文件夹创建目标目录并输出明确提示；`--detail` 输出明细表格，`--json` 增加 `folderName/output/empty` 字段。
 - **错误/帮助**：上传错误提示正确语法与本地路径检查提示；后续可将 login 404 提示指向 API URL/服务端版本（当前 CLI 仍保留通用 404 hint，后续持续优化）。
+
+## 17. v0.10 内核化、v2 同步状态与 SSE watch（规划）
+
+> 状态：K0 规划已确认，K1–K5 分步实施；详细规范见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD1–KD14。未合并前本节为规划，不代表已实现。
+
+- **内核库 + 外壳**：所有业务域编排（auth/account/config profile 模型/spaces/nodes/路径/上传下载/版本/回收站/share/file-requests/search/activity/directory/members/quota/system/admin/webhook/同步）迁入 `cloudfile-sdk`/`cloudfile-transfer`/`cloudfile-store`/`cloudfile-sync`/`cloudfile-client`；CLI 只保留 `args.rs`（clap）、`output.rs`/`color.rs`、`shell.rs`、退出码/错误渲染映射、配置路径与 0600/原子写文件实现、doctor 展示与 CLI 专属拼装。CLI 不再保留第二套 API/传输/同步/状态逻辑。
+- **Crate 依赖**：`cloudfile-cli` 只依赖 `cloudfile-client`（聚合四个内核 crate）。内核禁止依赖服务端 crate、`clap`/`reedline`/`nu-ansi-term`、`axum`/`sqlx`/`rusqlite`；CI 边界脚本强制。
+- **同步状态 v2（破坏性）**：文件仍为 `.cloudfile-sync.json`（或 `--state`），格式升级为 `version: 2` 新结构：顶层 `version`/`spaces`，空间含 `spaceId`/`remoteRootId`/`remoteRootPath`/`generation`/`cursor`/`lastSyncAt`/`nodes`/`localFiles`；`nodes` 按 `nodeId` 存 `kind`/`name`/`parentId`/`sizeBytes`/`contentType`/`blobId`/`versionNo`/`updatedAt`；`localFiles` 按相对路径存 `nodeId`/`sizeBytes`/`modifiedSecs`/`modifiedNanos`。移除旧 `nodeType` 别名；不读取 v1。检测到 v1 或未知版本时报错并提示 `sync pull --reset` 重新初始化（新增可选 flag），不自动迁移；写入仍临时文件 + 原子 rename，缺失/空文件视为空状态，未知字段忽略，损坏 JSON 不覆盖原文件。
+- **SSE `watch`**：不新增 watch 参数；启动建立 `GET /api/v1/sync/events` SSE，收到 `change`/`access_changed` 触发 debounce pull（内部固定 250ms），保留固定周期轮询兜底；`--once` 不建立 SSE；SSE 404/断开/网络失败自动降级纯轮询并在 stderr 告警一次，不使命令失败；重连指数退避 1s→30s + 抖动；Ctrl-C/取消优雅退出；输出 JSON 仍为 `cycles/stopped/lastSummary`，`cycles` 按成功 pull 周期计数，日志写 stderr。
+- **CLI 兼容与破坏性边界**：无明确收益时保留命令/help/默认/`--detail`/`--json`/退出码/配置/profile/Token 优先级/0600/自动发现/shell/传输语义；允许有明确收益的破坏性调整，必须在对应 PR 和兼容性对照记录中列出；同步状态 v1→v2 是本批次已确认的破坏性变更。K5 新增 golden fixtures 固化 help/输出/退出码/配置优先级/shell/sync v2/watch 新基线（UUID/时间戳/临时路径归一化），旧 CLI 对照记录随 PR 提交。
+- **SQLite/内容缓存**：本批次只定义 trait/DDL/文档，不引入驱动、不实现 SQLite/内容缓存；CLI 使用 JSON v2 状态后端。
+- **测试**：保留并运行 `cli_mock.rs`/`login_mock.rs`/`cli_api.rs`，新增内核级真实 API 集成测试、golden 输出/退出码/配置/shell/同步 v2/watch 测试；所有编译测试在 GitHub Actions（本地仅编辑/`rustfmt`/静态检查）。
