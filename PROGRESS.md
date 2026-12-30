@@ -18,8 +18,8 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | K0 规划与基线修正 | `docs/v0.10-k0-planning` | [x] 规划完成 | v0.10 规划文档、KD1–KD14 决策、架构/CLI/同步/Web/开发环境/索引/状态/进度基线修正 | PR #60 / merge `de5903e` / CI run `52649129575` 全绿 |
 | 2 | K1 内核骨架与依赖边界 | `feat/v0.10-k1-kernel-scaffold` | [x] 实现完成 | 5 个内核 crate 骨架、`scripts/check-kernel-boundaries.sh`、Linux-only `kernel` CI job、crate 级文档 | PR #61 / merge `b50c785` / CI run `52650986154` 全绿 |
-| 3 | K2a sdk 基础层 | `feat/v0.10-k2a-sdk-core` | [x] 实现完成（待合并记录回填） | transport/错误/retry/cancel/TLS trait、配置/profile 模型、CredentialStore/AuthResolver trait；CLI 兼容包装接入 | PR 待填 / CI 待填 |
-| 4 | K2b sdk 认证与 SSE | `feat/v0.10-k2b-sdk-auth-sse` | [ ] | 设备流 login/logout、CLI 文件 CredentialStore 接线、Token 过期/TokenSource 占位、SSE 客户端（解析/重连/取消） | PR #待填 |
+| 3 | K2a sdk 基础层 | `feat/v0.10-k2a-sdk-core` | [x] 实现完成 | transport/错误/retry/cancel/TLS trait、配置/profile 模型、CredentialStore/AuthResolver trait；CLI 兼容包装接入 | PR #62 / merge `b6177da` / CI run `52654103555` 全绿 |
+| 4 | K2b sdk 认证与 SSE | `feat/v0.10-k2b-sdk-auth-sse` | [x] 实现完成（待合并记录回填） | 设备流 login/logout、CLI 文件 CredentialStore 接线、Token 过期/TokenSource 占位、SSE 客户端（解析/重连/取消） | PR 待填 / CI 待填 |
 | 5 | K2c sdk DTO 与契约测试 | `feat/v0.10-k2c-sdk-dto-contract` | [ ] | 核心域手写强类型 DTO、外围通用 JSON 服务封装基础、Rust↔OpenAPI 契约测试、生成器评估记录 | PR #待填 |
 | 6 | K3a transfer 内核 | `feat/v0.10-k3a-transfer-kernel` | [ ] | 上传单次/分片/直传回退/并发/续传/CRC、下载 Range/版本/原子落盘、进度/取消/FileWriter 测试 | PR #待填 |
 | 7 | K3b CLI 切换 sdk+transfer | `feat/v0.10-k3b-cli-sdk-transfer` | [ ] | CLI 网络/登录/传输切换内核，删除重复传输逻辑；现有 CLI/真实 API 测试全绿 | PR #待填 |

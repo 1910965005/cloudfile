@@ -153,6 +153,14 @@ pub struct DownloadOutcome {
     pub resumed_from: u64,
 }
 
+/// Streaming response for long-lived endpoints such as SSE; the caller owns
+/// frame/body consumption and cancellation.
+pub struct StreamResponse {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: hyper::body::Incoming,
+}
+
 #[derive(Clone)]
 pub struct ApiClient {
     base_url: String,
@@ -250,6 +258,10 @@ impl ApiClient {
 
     pub fn retry_policy(&self) -> RetryPolicy {
         self.retry_policy
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     /// POST JSON without an Authorization header and without automatic
@@ -477,6 +489,40 @@ impl ApiClient {
             .request(Method::HEAD, path, &[], None, true, true)
             .await?;
         response.into_json()
+    }
+
+    /// Open a streaming response (no automatic retry) for SSE or other
+    /// long-lived endpoints. Errors use the same classified kernel error shape.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open_stream(
+        &self,
+        method: Method,
+        path_or_url: &str,
+        headers: &[(String, String)],
+        body: Option<Bytes>,
+        authorized: bool,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<StreamResponse, KernelError> {
+        let url = self.url(path_or_url);
+        let request = self.build_request(&method, &url, headers, body, authorized)?;
+        let response = cancel_or(cancel, async {
+            let response = tokio::time::timeout(self.timeout, self.client.request(request))
+                .await
+                .map_err(|_| KernelError::network(format!("request timed out: {method} {url}")))?
+                .map_err(|error| {
+                    KernelError::network(format!("request failed: {method} {url}: {error}"))
+                })?;
+            Ok(response)
+        })
+        .await?;
+        let status = response.status();
+        let response_headers = response.headers().clone();
+        self.emit_debug(&format!("{method} {url} -> {}", status.as_u16()));
+        Ok(StreamResponse {
+            status,
+            headers: response_headers,
+            body: response.into_body(),
+        })
     }
 
     /// Send a presigned direct-upload PUT (no API Authorization header).
