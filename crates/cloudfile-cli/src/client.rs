@@ -58,6 +58,10 @@ impl ApiClient {
         self.inner.base_url()
     }
 
+    pub fn sdk(&self) -> &cloudfile_client::sdk::transport::ApiClient {
+        &self.inner
+    }
+
     pub fn url(&self, path_or_url: &str) -> String {
         self.inner.url(path_or_url)
     }
@@ -134,10 +138,21 @@ impl ApiClient {
         expected_size: Option<u64>,
         progress_label: &str,
     ) -> CliResult<DownloadOutcome> {
-        self.inner
-            .download_to_path(path_or_url, output, resume, expected_size, progress_label)
-            .await
-            .map_err(CliError::from)
+        let request = cloudfile_client::transfer::DownloadRequest {
+            path_or_url,
+            output,
+            resume,
+            expected_size,
+            label: progress_label,
+        };
+        cloudfile_client::transfer::download_file(
+            &self.inner,
+            &request,
+            &cloudfile_client::transfer::NoopProgress,
+            None,
+        )
+        .await
+        .map_err(CliError::from)
     }
 }
 

@@ -3,9 +3,9 @@
 //! This is the single network execution layer for the shared client kernel.
 //! It keeps the existing CLI behavior: hyper HTTP/1 + rustls native roots,
 //! bearer authentication, bounded retries for idempotent requests, JSON error
-//! parsing, presigned direct-upload PUTs and streaming Range downloads.
+//! parsing and presigned direct-upload PUTs.
 
-use std::{collections::BTreeMap, fmt, future::Future, path::Path, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, fmt, future::Future, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use http::{HeaderMap, Method, Request, StatusCode, header};
@@ -16,7 +16,6 @@ use hyper_util::{
     rt::TokioExecutor,
 };
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::KernelError;
@@ -549,160 +548,6 @@ impl ApiClient {
             ));
         }
         Ok(())
-    }
-
-    /// Download a file (or historical version) to `output`, optionally resuming
-    /// a partial file with Range. Retries interrupted streams by reopening from
-    /// the bytes already written on disk. K3a moves this into `cloudfile-transfer`.
-    pub async fn download_to_path(
-        &self,
-        path_or_url: &str,
-        output: &Path,
-        resume: bool,
-        expected_size: Option<u64>,
-        progress_label: &str,
-    ) -> Result<DownloadOutcome, KernelError> {
-        if let Some(parent) = output.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        let url = self.url(path_or_url);
-        let mut existing = if resume && output.exists() {
-            tokio::fs::metadata(output).await?.len()
-        } else {
-            0
-        };
-        let resumed_from = existing;
-        let attempts = (self.retry_policy.max_retries as usize).saturating_add(1);
-        let mut last_error: Option<KernelError> = None;
-
-        for attempt in 0..attempts {
-            let mut request_headers = Vec::new();
-            if existing > 0 {
-                request_headers.push(("Range".to_owned(), format!("bytes={existing}-")));
-            }
-            let mut builder = Request::builder()
-                .method(Method::GET)
-                .uri(&url)
-                .header(header::AUTHORIZATION, format!("Bearer {}", self.token));
-            for (name, value) in &request_headers {
-                builder = builder.header(name.as_str(), value.as_str());
-            }
-            let request = builder.body(Full::new(Bytes::new())).map_err(|error| {
-                KernelError::general(format!("failed to build download request: {error}"))
-            })?;
-            let response =
-                match tokio::time::timeout(self.timeout, self.client.request(request)).await {
-                    Ok(Ok(response)) => response,
-                    Ok(Err(error)) => {
-                        let err = KernelError::network(format!("download request failed: {error}"));
-                        if attempt + 1 < attempts {
-                            tokio::time::sleep(self.retry_policy.delay(attempt, &HeaderMap::new()))
-                                .await;
-                            last_error = Some(err);
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                    Err(_) => {
-                        let err = KernelError::network("download request timed out");
-                        if attempt + 1 < attempts {
-                            tokio::time::sleep(self.retry_policy.delay(attempt, &HeaderMap::new()))
-                                .await;
-                            last_error = Some(err);
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                };
-            let status = response.status();
-            let headers = response.headers().clone();
-            if status == StatusCode::RANGE_NOT_SATISFIABLE {
-                return Err(KernelError::conflict(
-                    "range not satisfiable: local file may already be complete",
-                ));
-            }
-            if !status.is_success() {
-                let body = tokio::time::timeout(self.timeout, response.into_body().collect())
-                    .await
-                    .map_err(|_| KernelError::network("error response timed out"))?
-                    .map_err(|error| {
-                        KernelError::network(format!("failed to read error response: {error}"))
-                    })?
-                    .to_bytes();
-                let err = KernelError::from_http_with_headers(status, &body, &headers);
-                let retryable_status =
-                    matches!(status.as_u16(), 408 | 425 | 429 | 500 | 502 | 503 | 504);
-                if retryable_status && attempt + 1 < attempts {
-                    tokio::time::sleep(self.retry_policy.delay(attempt, &headers)).await;
-                    last_error = Some(err);
-                    continue;
-                }
-                return Err(err);
-            }
-            let append = status == StatusCode::PARTIAL_CONTENT && existing > 0;
-            let mut file = if append {
-                tokio::fs::OpenOptions::new()
-                    .append(true)
-                    .open(output)
-                    .await?
-            } else {
-                tokio::fs::File::create(output).await?
-            };
-            let mut written = if append { existing } else { 0 };
-            let mut body = response.into_body();
-            let mut stream_error: Option<KernelError> = None;
-            loop {
-                match tokio::time::timeout(self.timeout, body.frame()).await {
-                    Ok(Some(Ok(frame))) => {
-                        if let Some(data) = frame.data_ref() {
-                            file.write_all(data).await?;
-                            written += data.len() as u64;
-                        }
-                    }
-                    Ok(Some(Err(error))) => {
-                        stream_error = Some(KernelError::network(format!(
-                            "download stream failed: {error}"
-                        )));
-                        break;
-                    }
-                    Ok(None) => break,
-                    Err(_) => {
-                        stream_error = Some(KernelError::network("download stream timed out"));
-                        break;
-                    }
-                }
-            }
-            let _ = file.flush().await;
-            if let Some(error) = stream_error {
-                existing = written;
-                if attempt + 1 < attempts {
-                    last_error = Some(error);
-                    tokio::time::sleep(self.retry_policy.delay(attempt, &HeaderMap::new())).await;
-                    continue;
-                }
-                return Err(error);
-            }
-            if let Some(expected) = expected_size
-                && written != expected
-            {
-                return Err(KernelError::validation(format!(
-                    "downloaded size mismatch for {progress_label}: expected {expected} bytes, got {written}"
-                )));
-            }
-            self.emit_debug(&format!(
-                "GET {url} -> {} ({} bytes written, resumed from {existing})",
-                status.as_u16(),
-                written
-            ));
-            return Ok(DownloadOutcome {
-                written_bytes: written.saturating_sub(resumed_from),
-                total_bytes: written,
-                resumed_from,
-            });
-        }
-        Err(last_error.unwrap_or_else(|| KernelError::network("download failed after retries")))
     }
 }
 
