@@ -1301,7 +1301,7 @@ pub const ENV_SPECS: &[EnvSpec] = &[
         "CLOUDFILE_VERSION",
         Compose,
         String,
-        Some("v0.9.0"),
+        Some("v0.10.0"),
         None,
         None,
         R_NONE,

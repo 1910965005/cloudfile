@@ -449,7 +449,7 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 
 ## 17. v0.10 内核化、v2 同步状态与 SSE watch（规划）
 
-> 状态：K0 规划已确认，K1–K5 分步实施；详细规范见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD1–KD14。未合并前本节为规划，不代表已实现。
+> 状态：K0–K5 已实施并通过全量 CI；详细规范见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，验收见 [v0.10.0 验收](v0.10-acceptance.md)，决策见 [decisions.md](decisions.md) KD1–KD14。
 
 - **内核库 + 外壳**：所有业务域编排（auth/account/config profile 模型/spaces/nodes/路径/上传下载/版本/回收站/share/file-requests/search/activity/directory/members/quota/system/admin/webhook/同步）迁入 `cloudfile-sdk`/`cloudfile-transfer`/`cloudfile-store`/`cloudfile-sync`/`cloudfile-client`；CLI 只保留 `args.rs`（clap）、`output.rs`/`color.rs`、`shell.rs`、退出码/错误渲染映射、配置路径与 0600/原子写文件实现、doctor 展示与 CLI 专属拼装。CLI 不再保留第二套 API/传输/同步/状态逻辑。
 - **Crate 依赖**：`cloudfile-cli` 只依赖 `cloudfile-client`（聚合四个内核 crate）。内核禁止依赖服务端 crate、`clap`/`reedline`/`nu-ansi-term`、`axum`/`sqlx`/`rusqlite`；CI 边界脚本强制。

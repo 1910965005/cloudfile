@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效架构基线（v0.9.1 实现收敛）+ v0.10 方向 1 客户端内核/CLI/Web 规划（K0 文档先行，未实施） |
-| 架构版本 | v0.9.1 实现基线 + v0.10 规划 |
-| 日期 | 2026-12-30（v0.10 客户端内核规划修订） |
+| 文档状态 | 当前有效架构基线（v0.9.1 实现收敛 + v0.10 方向 1 客户端内核/CLI/Web 实现，见 [v0.10 验收](v0.10-acceptance.md)） |
+| 架构版本 | v0.10.0（v0.9.1 实现基线 + 方向 1 基础批次） |
+| 日期 | 2026-12-30（v0.10 客户端内核/CLI/Web 收口） |
 | 上一版本 | v0.9 → v0.9.1（CLI 独立化增量）；v0.10 规划见第 34 节 |
 | 关联文档 | [当前状态](STATUS.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构](cli-architecture.md)、[v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[架构总览（Wiki）](wiki/Architecture-Overview.md)、[决策记录](decisions.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[项目详细规划](project-planning.md)、[当前状态与任务规划](roadmap.md)、[Web 界面需求与开发指南](web-ui-guide.md)、[变更流与增量同步协议](sync-protocol.md)、[项目说明](PROJECT.md) |
 | 说明 | 本文档聚焦架构方向、模块边界与关键取舍，不包含具体接口字段、数据库表结构和实现代码；当前实现与发布状态以 [STATUS.md](STATUS.md) 为准；第 34 节为 v0.10 规划，未合并/未验收前不得视为已实现 |
@@ -969,7 +969,7 @@ F4 不新增业务功能/API/数据库迁移，聚焦交付质量与界面统一
 
 ## 34. v0.10 方向 1：共享 Rust 客户端内核、CLI 拆分与 Web 平台适配边界（规划）
 
-> 状态：K0 规划已确认并写入文档；实施按 K1–K7 分步推进，合并前不视为已实现。详细规范、公共边界、状态格式、SQLite DDL 预留、PR 拆分与验收见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD1–KD14。
+> 状态：K0–K7 已实施完成并通过全量 CI（K0–K4b 已合并；K5–K7 收口见 [v0.10.0 验收](v0.10-acceptance.md)）。详细规范、公共边界、状态格式、SQLite DDL 预留、PR 拆分与验收见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD1–KD14。
 
 - **基线**：`v0.9.0` + 文档回填（`main` `31539c3`）；13 张 Playwright 视觉基线；已发布迁移 `0001`–`0027` 保持不可变。
 - **共享内核**：新增 `cloudfile-sdk`（API/认证/错误/重试/取消/配置/profile/SSE/核心 DTO/路径服务）、`cloudfile-transfer`（上传/下载/分片/直传/续传/CRC/Range/原子落盘/进度取消）、`cloudfile-store`（`StateStore` trait + JSON v2 状态后端 + 预留内容缓存 trait/SQLite DDL/自检接口）、`cloudfile-sync`（pull/push/status/watch、410、冲突、SSE 唤醒 + 轮询兜底、预留选择性同步/离线队列/事件接口）及薄聚合 `cloudfile-client`（re-export + 全部域高层服务）。

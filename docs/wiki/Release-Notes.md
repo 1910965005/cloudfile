@@ -1,8 +1,17 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.9.0`（第二阶段增强：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 名称/有效期编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；基于 `v0.8.1`、`v0.8.0` F4、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；发布验证待回填；历史 `0.9.0` 第二阶段增强：公开链接 UUIDv4 原链接查看/原地编辑/重新生成、API Token 名称/有效期编辑与永久删除、个人资料/头像裁剪/自定义状态、个人空间配额与文件数统计；基于 `v0.8.1`、`v0.8.0` F4、`v0.7.0` F3、`v0.6.0` F2、F1、F0、M18/M19/M20）。`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
 > **v0.10.0 尚未发布**：方向 1 基础批次处于 K0 规划完成、K1–K7 待实施；最终版本内容与发布验证将在 K7 完成后回填，当前不构成可用版本声明。规划见 [v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[PROGRESS.md](../../PROGRESS.md)。
+
+## 0.21 v0.10.0 方向 1 基础批次：共享 Rust 内核、CLI 拆分与 Web 平台边界（发布收口）
+
+- **版本策略**：方向 1 基础批次 K0–K7 共 13 个 PR 完成，统一版本 `v0.10.0`；中间批次不单独打 tag；保留独立分支/PR/merge commit；无新增数据库迁移（保持 `0001`–`0027`，已发布迁移不可变）。
+- **共享 Rust 内核**：新增 `cloudfile-sdk`（HTTP/错误/重试/取消/TLS、配置/profile、设备流认证、SSE、核心 DTO 与 OpenAPI 契约测试）、`cloudfile-transfer`（上传/下载/分片/直传/回退/续传/CRC/进度/取消/原子文件写入）、`cloudfile-store`（`StateStore` + JSON v2 原子后端、v1 拒绝、平台 trait、ContentCache trait、SQLite DDL 文档；不引入 SQLite 驱动/实现）、`cloudfile-sync`（pull/push/status/watch/410/冲突/SSE 唤醒+轮询兜底）、`cloudfile-client`（聚合/高层域服务/路径服务）。
+- **CLI**：迁移到内核 transport/认证/传输/同步/状态；空间/路径/节点服务迁入 `cloudfile-client::services::paths`；golden fixtures 覆盖 help/默认/`--detail`/`--json`/退出码/配置优先级/shell 非 TTY/sync v2 status/watch；**破坏性**：`.cloudfile-sync.json` 由 v1 切换为干净 v2，不自动迁移，旧状态提示 `sync pull --reset`；`--json` stdout 不再混入人类可读 info 行。新增可选 `sync pull --reset`。
+- **Web**：新增 `web/src/platform/` `PlatformProvider`（transport/auth/capabilities/files/media/environment）、browser/fake provider、runtime provider 与 React hooks；`client.ts`/`http.ts`/auth/PWA/media 最小收口；无新增运行时依赖、无 Tauri/WASM 依赖；13 张视觉基线无差异；upload-core/拖拽/Canvas/剪贴板/localStorage/matchMedia 等登记后续 Tauri 批次。
+- **验证与发布**：K0–K7 逐批全量 CI 绿灯（Rust kernel job/workspace/迁移/CLI 集成、OpenAPI/Web 含 13 张视觉回归、边缘/供应链/Compose/备份恢复）；`v0.10.0` tag 与 Release workflow/镜像/Compose 冒烟/本地容器结果待 K7 合并后回填。详细验收见 [v0.10.0 验收](../v0.10-acceptance.md)。
+- **已知不包含**：cfapi/Tauri/Android 工程与实现、SQLite/内容缓存实现、服务端新 API/迁移、M21–M23 解冻；不做文件内容/OCR 全文检索；标签/收藏/评论不进入公共 `sync_change`。
 
 ## 0.20 v0.9.0 发布：公开链接、API Token、个人资料/状态与配额增强（2026-12-29）
 

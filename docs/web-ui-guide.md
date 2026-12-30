@@ -600,7 +600,7 @@ web/src/
 
 ## 11. v0.10 平台适配边界 `PlatformProvider`（规划）
 
-> 状态：K0 规划已确认，K6a/K6b 实施；详细接口/清单见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD11。浏览器端行为、路由、页面、样式、文案、交互与 13 张视觉基线保持零变化。
+> 状态：K6a/K6b 已实施并通过 Web 测试/构建/13 张视觉回归（见 [v0.10.0 验收](v0.10-acceptance.md)）；详细接口/清单见 [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)，决策见 [decisions.md](decisions.md) KD11。浏览器端行为、路由、页面、样式、文案、交互与 13 张视觉基线保持零变化。
 
 - **目录与注入**：新增 `web/src/platform/`，包含 `types.ts`（`PlatformProvider`/`PlatformCapabilities`）、`browser.ts`（浏览器默认实现）、`fake.ts`（测试/预览用）、`index.ts`（`configurePlatform()`/`getPlatform()` 全局 runtime provider + React `PlatformProvider`/`usePlatform()`/`useCapabilities()`）。App 启动安装 browser provider；测试渲染前注入 fake provider，`afterEach` 恢复默认。
 - **接口分组**：
