@@ -14,7 +14,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{CliError, CliResult};
+use cloudfile_client::sdk::{
+    auth::{AuthResolver, CredentialStore, DefaultAuthResolver, TokenCandidates},
+    error::{ErrorKind, KernelError},
+};
+
+use crate::error::{
+    CliError, CliResult, EXIT_AUTH, EXIT_CONFLICT, EXIT_GENERAL, EXIT_LOCAL_IO, EXIT_NETWORK,
+    EXIT_NOT_FOUND, EXIT_SERVER, EXIT_USAGE, EXIT_VERIFY,
+};
 
 pub use cloudfile_client::sdk::config::{
     DEFAULT_API_URL, DEFAULT_RETRIES, DEFAULT_TIMEOUT_SECONDS, ProfileSet, ServerProfile,
@@ -60,6 +68,85 @@ pub struct ConfigOverrides {
     pub token_stdin: bool,
     pub timeout_seconds: Option<u64>,
     pub retries: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FileCredentialStore {
+    explicit_config: Option<PathBuf>,
+}
+
+fn kernel_error(error: CliError) -> KernelError {
+    let kind = match error.exit_code {
+        EXIT_USAGE => ErrorKind::Usage,
+        EXIT_AUTH => ErrorKind::Authentication,
+        EXIT_NOT_FOUND => ErrorKind::NotFound,
+        EXIT_CONFLICT => ErrorKind::Conflict,
+        EXIT_NETWORK => ErrorKind::Network,
+        EXIT_LOCAL_IO => ErrorKind::LocalIo,
+        EXIT_SERVER => ErrorKind::Server,
+        EXIT_VERIFY => ErrorKind::Validation,
+        EXIT_GENERAL => ErrorKind::General,
+        _ => ErrorKind::General,
+    };
+    let mut converted = KernelError::new(kind, error.message);
+    converted.code = error.code;
+    converted.hint = error.hint;
+    converted
+}
+
+impl FileCredentialStore {
+    pub fn new(explicit_config: Option<PathBuf>) -> Self {
+        Self { explicit_config }
+    }
+
+    pub fn save_login_profile(
+        &self,
+        profile_name: &str,
+        base_url: &str,
+        token: &str,
+        make_default: bool,
+    ) -> CliResult<PathBuf> {
+        let (mut file, _) = ConfigFile::load(self.explicit_config.as_deref())?;
+        let was_empty = file.profiles.is_empty();
+        let default_missing = !file.profiles.contains_key(&file.default_profile);
+        let profile = file.profiles.entry(profile_name.to_owned()).or_default();
+        profile.api_url = Some(base_url.to_owned());
+        profile.token = Some(token.to_owned());
+        if make_default || was_empty || default_missing {
+            file.default_profile = profile_name.to_owned();
+        }
+        file.save(self.explicit_config.as_deref())
+    }
+}
+
+impl CredentialStore for FileCredentialStore {
+    fn get_token(&self, profile: &str) -> Result<Option<String>, KernelError> {
+        let (file, _) = ConfigFile::load(self.explicit_config.as_deref()).map_err(kernel_error)?;
+        Ok(file
+            .profiles
+            .get(profile)
+            .and_then(|stored| stored.token.clone()))
+    }
+
+    fn set_token(&mut self, profile: &str, token: &str) -> Result<(), KernelError> {
+        let (mut file, _) =
+            ConfigFile::load(self.explicit_config.as_deref()).map_err(kernel_error)?;
+        file.profiles.entry(profile.to_owned()).or_default().token = Some(token.to_owned());
+        file.save(self.explicit_config.as_deref())
+            .map_err(kernel_error)?;
+        Ok(())
+    }
+
+    fn clear_token(&mut self, profile: &str) -> Result<(), KernelError> {
+        let (mut file, _) =
+            ConfigFile::load(self.explicit_config.as_deref()).map_err(kernel_error)?;
+        if let Some(stored) = file.profiles.get_mut(profile) {
+            stored.token = None;
+        }
+        file.save(self.explicit_config.as_deref())
+            .map_err(kernel_error)?;
+        Ok(())
+    }
 }
 
 impl ConfigFile {
@@ -177,32 +264,22 @@ pub fn resolve_config(
     let profile_name = file.active_profile_name(overrides.profile.as_deref());
     let profile = file.profiles.get(&profile_name);
 
-    let token = if overrides.token_stdin {
-        let value = stdin_token.unwrap_or_default();
-        if value.trim().is_empty() {
-            return Err(CliError::usage(
-                "--token-stdin was set but no token was provided on stdin",
-            ));
-        }
-        value.trim().to_owned()
-    } else if let Some(token) = overrides
-        .token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        token.to_owned()
-    } else if let Some(token) = profile
-        .and_then(|profile| profile.token.as_deref())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        token.to_owned()
+    let store = FileCredentialStore::new(overrides.config.clone());
+    let stored_token = store.get_token(&profile_name).map_err(CliError::from)?;
+    let stdin_candidate = if overrides.token_stdin {
+        Some(stdin_token.as_deref().unwrap_or(""))
     } else {
-        return Err(CliError::usage(
-            "API token is required: pass --token, set CLOUDFILE_API_TOKEN, use --token-stdin, or configure a profile with `cloudfile-cli config set`",
-        ));
+        None
     };
+    let candidates = TokenCandidates {
+        stdin: stdin_candidate,
+        explicit: overrides.token.as_deref(),
+        env: None,
+        profile: stored_token.as_deref(),
+    };
+    let token = DefaultAuthResolver
+        .resolve_token(&candidates)
+        .map_err(CliError::from)?;
 
     let api_url = overrides
         .api_url
@@ -266,6 +343,7 @@ pub fn read_token_from_stdin() -> CliResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cloudfile_client::sdk::auth::CredentialStore;
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -293,6 +371,25 @@ mod tests {
             config_path(Some(Path::new("/tmp/custom.json"))),
             PathBuf::from("/tmp/custom.json")
         );
+    }
+
+    #[test]
+    fn file_credential_store_reads_writes_and_clears_tokens() {
+        let path = std::env::temp_dir().join(format!(
+            "cloudfile-credential-store-test-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut store = FileCredentialStore::new(Some(path.clone()));
+        assert_eq!(store.get_token("default").unwrap(), None);
+        store.set_token("default", "cfat_test_token").unwrap();
+        assert_eq!(
+            store.get_token("default").unwrap().as_deref(),
+            Some("cfat_test_token")
+        );
+        store.clear_token("default").unwrap();
+        assert_eq!(store.get_token("default").unwrap(), None);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
