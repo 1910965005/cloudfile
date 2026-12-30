@@ -23,7 +23,7 @@
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v2:<generation>:<seq>`（旧 v1 返回 410 reset）、`kind` + `nodeId` 事件、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、M18 Redis 共享限流、M19 Nginx 边缘限速（默认关闭、显式受信代理、统一 429/透传）、M20 TOTP 安全中心、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像、当前源码/外部 overlay 冒烟 |
 | 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、F2 旧库升级/最终 node schema/schema parity/幂等/并发/冲突测试、配置 schema/严格校验/未知变量与 secret 脱敏测试、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、配置文档/`.env.example` 生成 diff 检查、Web Vitest 与生产构建、Nginx 边缘配置/容器回归、当前源码栈与外部 overlay 真实启动、生产 Compose 组模板校验、`cargo deny`、当前源码镜像 Trivy 扫描、`db check` 与备份恢复演练（见 [F2 验收](f2-acceptance.md)、[F1 验收](f1-acceptance.md) 与 [F0 验收](f0-acceptance.md)） |
-| 发布与部署 | 当前生产发布 [`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)（F2 + F1 + F0 + M18/M19/M20）；历史 [`v0.5.13`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.13)、[`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9)（F0 + M18/M19/M20）、[`v0.5.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.2)（M18/M19/M20）、[`v0.5.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.1)（M18/M20）与 [`v0.4.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.4.0)；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 发布与部署 | 当前生产发布 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider）；历史 [`v0.9.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.9.0)、[`v0.8.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.1)、[`v0.8.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.0)、[`v0.7.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.7.0)、[`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)、[`v0.5.13`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.13)、[`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9) 等；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
@@ -110,7 +110,7 @@ gh pr checks --watch
 
 ## 当前边界（未实现/后续讨论项）
 
-- **v0.10 方向 1 规划（未实施）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分（同步状态升级为 `version: 2` 干净 JSON，旧 v1 不兼容）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；按 K0–K7 共 13 个 PR 分步实施，最终发布 `v0.10.0`。SQLite/内容缓存本批次仅定义 trait/DDL/文档，不引入 `sqlx`/`rusqlite`；默认不改服务端 API/迁移。详见 [v0.10 规划](v0.10-kernel-cli-web-plan.md) 与 [STATUS.md](STATUS.md)。
+- **v0.10 方向 1 已发布（随 `v0.10.0`）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分（同步状态升级为 `version: 2` 干净 JSON，旧 v1 不兼容需 `sync pull --reset`）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；K0–K7 共 13 个 PR 已收口；SQLite/内容缓存仅定义 trait/DDL/文档，不引入 `sqlx`/`rusqlite`；无新增服务端 API/迁移。详见 [v0.10 规划](v0.10-kernel-cli-web-plan.md)、[v0.10.0 验收](v0.10-acceptance.md) 与 [STATUS.md](STATUS.md)。
 - CLI 后续（历史记录，部分纳入 v0.10 规划）：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；
 - 公开分享水印/二维码、访问分析图表、分享设置修改 API；文件请求管理 UI/可选审核与更强匿名限流；Webhook 管理 UI 与站内/邮件/IM 通知渠道。
 - 视频/PDF/Office 预览、未知大小流式上传、内容扫描/去重；搜索 trigram/全文索引；WebDAV `PROPPATCH`/跨空间 MOVE/COPY/>5 GiB PUT 与桌面客户端手工验收。
@@ -118,7 +118,7 @@ gh pr checks --watch
 - **v0.5.9 已发布范围（F0）**：迁移不可变校验/旧库升级/一致性/并发测试、只读 `db check`、备份恢复脚本与 CI 演练、`cargo deny` 与当前源码镜像扫描门禁；详见 [F0 验收](f0-acceptance.md)。无新增数据库迁移。
 - **v0.6.0 已发布范围（F2）**：单一 `node` 主表、引用统一、权限/回收站统一、`/api/v1` 破坏性清理（路径 `node_id` + DTO `kind`）、sync v2 游标、`file_request` 撤销保留历史、`0018`–`0020` 迁移与完整升级/恢复测试；详见 [F2 验收](f2-acceptance.md)。
 - **v0.5.13 已发布范围（F1）**：统一配置 schema、严格启动校验/失败退出、capabilities 同源配置、配置文档/`.env.example` 生成与 CI 漂移检查、生产/开发/测试差异矩阵；详见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)。无新增业务 API/数据库迁移。
-- **冻结/不纳入 v0.6.0**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
+- **冻结/不在当前发布声明**：M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 未开始，保持冻结，不在发布声明中。详见 [STATUS.md](STATUS.md)。
 - **已取消**：M17 可观测性 A（OTel、Grafana、Prometheus 告警模板及其他复杂观测性）；仅保留既有轻量 `/metrics`、请求 ID 与结构化日志。
 - **尚未实现**：Web TanStack Virtual、管理员任务重放/审计检索 UI、IndexedDB 续传持久化、OpenAPI SDK、Tauri 2 桌面端；`cargo nextest`、SBOM/cosign 与自动化告警未进入 CI；`cargo deny` 与当前源码镜像扫描已在 v0.5.9 进入 CI；Playwright E2E 暂缓。PWA 与批量操作已在 v0.4.0 交付。
 

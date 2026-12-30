@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档状态 | 历史规划与后续路线；当前实际状态统一见 [STATUS.md](STATUS.md) |
 | 日期 | 2026-12-30 |
-| 当前生产基线 | `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20 已发布）；v0.10 方向 1 已完成 K0–K7 实施并发布（见 [v0.10 验收](v0.10-acceptance.md)）；M21-M23 冻结，不在发布声明中 |
+| 当前生产基线 | `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10 验收](v0.10-acceptance.md)）；历史能力包含 v0.9.0、v0.8.1、F4/F3/F2/F1/F0 与 M18/M19/M20；M21-M23 冻结，不在发布声明中 |
 | 相关文档 | [架构设计](architecture.md)、[决策记录](decisions.md)、[v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[API 契约与接口规范](api-contract.md)、[cloudfile-cli 架构与接口规范](cli-architecture.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[部署优化架构](deployment-optimization-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md)、[运维手册](operations.md)、[生产部署指南](deployment.md)、[成本与价格文档](pricing-and-cost.md)、[Wiki 操作手册](wiki/Home.md) |
 | 说明 | 本文档汇总当前已交付能力、系统结构、质量基线、后续路线、任务拆分、里程碑、风险与决策事项；价格/预算评估见独立文档 |
 
@@ -157,7 +157,7 @@ Web 文件页已实现：列表/网格视图与偏好持久化、位置栏融合
 
 ### 2.10 v0.5.x 当前范围（M18/M19/M20 完成，M21-M23 冻结）
 
-- 状态唯一来源：[STATUS.md](STATUS.md)。`v0.6.0` 是当前生产基线（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；M21-M23 冻结且不在发布声明中。
+- 状态唯一来源：[STATUS.md](STATUS.md)。该节记录历史 `v0.6.0` 基线（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；M21-M23 冻结且不在发布声明中。
 - **已取消**：M17 可观测性 A 全部内容（OTel/OTLP、Grafana、Prometheus 告警模板及其他复杂观测性）；保留既有轻量 `/metrics`、请求 ID 与结构化日志。
 - **M18 完成**：Redis 共享限流只做限流，不含 SSE；M18-1 至 M18-4 已验收，记录见 [PROGRESS.md](../PROGRESS.md)。Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 沿用 PostgreSQL `LISTEN/NOTIFY`。
 - **M19/M20 已完成**：M19 Nginx 分类限速/真实 IP/429 透传/Compose 与源码栈启动验证；M20 TOTP 安全中心（后端安全内核、Web `/mfa`/安全中心/管理员重置、部署接线与冒烟）均随 `v0.5.2` 发布。

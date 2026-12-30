@@ -5,7 +5,7 @@
 
 更详细的设计解释与指标说明见 [运维手册](../operations.md)；本页偏向日常检查与故障处置 SOP。
 
-> 当前生产支持版本为 `v0.6.0`（F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；未创建 `v0.5.0` tag）。`v0.6.0` 破坏性迁移 `0018`–`0020` 需停机备份后执行；旧 `v1` 同步游标返回 `410 sync_reset_required`。M21-M23 仍冻结。M17 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
+> 当前生产支持版本为 `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)）。历史 `v0.6.0` 破坏性迁移 `0018`–`0020` 需停机备份后执行；旧 `v1` 同步游标返回 `410 sync_reset_required`；v0.10 无新增数据库迁移，CLI 旧 v1 同步状态需 `sync pull --reset`。M21-M23 仍冻结。M17 已取消。状态见 [STATUS.md](../STATUS.md)，配置见 [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) 与 [F0 验收](../f0-acceptance.md)，记录见 [PROGRESS.md](../../PROGRESS.md)。
 
 ## 1. 日常检查（建议每日/每周）
 

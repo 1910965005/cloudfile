@@ -2,19 +2,19 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | v0.9 需求与实现指导基线（M6-M11 首期已实现） |
-| 日期 | 2026-12-26 |
-| 对应架构 | [架构设计 v0.9](architecture.md)、[设计与工程标准](design-standards.md)、[API 契约与接口规范](api-contract.md) |
-| 对应决策 | [决策记录 v0.9](decisions.md)（W1-W8、S1-S6、SH/RV/GW/AJ/R、C1-C7） |
-| 任务规划 | [当前状态与任务规划 v0.9](roadmap.md)、[项目详细规划](project-planning.md) |
+| 文档状态 | Web 需求与实现指导基线（M6-M11、F3、F4、v0.9.0、v0.10 PlatformProvider 已实现） |
+| 日期 | 2026-12-30 |
+| 对应架构 | [架构设计](architecture.md)、[设计与工程标准](design-standards.md)、[API 契约与接口规范](api-contract.md) |
+| 对应决策 | [决策记录](decisions.md)（W1-W8、S1-S6、SH/RV/GW/AJ/R、C1-C7、KD1-KD14） |
+| 任务规划 | [当前状态与任务规划](roadmap.md)、[项目详细规划](project-planning.md) |
 | 同步协议 | [变更流与增量同步协议](sync-protocol.md) |
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 当前实现基线 | Phase 1-3 与 v0.9 Web 收敛已完成：应用壳/Fluent 主题、文件页单一位置栏、版本/分享/搜索/活动/回收站批量/复制进度/文件请求/WebDAV 引导、居中登录页、移动端安全区侧边栏；M11 在分享对话框与 `/shares` 增加密码/次数/固定版本/统计、节点授权与团队空间成员管理 |
 | 说明 | 本文档记录 Web 端总体信息架构、路由、文件主界面、设置/管理后台、主题系统与实施顺序；具体接口字段以 OpenAPI 契约和代码为准 |
 
-> **F4 状态（进行中）**：Web 全面切换为 WinUI 3 + OneDrive 单设计系统，唯一一套设计 token 仅提供 light/dark 两套颜色并保留 system 跟随系统；旧 Fluent/Material/Apple 多主题、旧视觉样式将被移除。全站页面（文件/搜索/收藏/详情/共享/回收站/设置/安全/活动/管理后台/登录/MFA/设备/公开分享/文件请求）统一重做，规范见 [F4 Web/CLI 体验优化规范](f4-web-cli-optimization.md)。
+> **F4 状态（已完成，随 v0.8.0 发布）**：Web 已切换为 WinUI 3 + OneDrive 单设计系统，唯一一套设计 token 仅提供 light/dark 并保留 system 跟随系统；旧 Fluent/Material/Apple 多主题与旧视觉样式已移除。全站页面统一重做，规范见 [F4 Web/CLI 体验优化规范](f4-web-cli-optimization.md)。
 
-> **v0.6 状态（2026-12-29）**：Web 当前生产基线为 `v0.6.0`（F2 统一 node 模型：分享/授权/回收站/搜索/同步 API 使用 `nodeId` + `kind` 与新路径 `/api/v1/nodes/{node_id}/share-links|grants`、`/api/v1/trash/{node_id}`，界面功能保持一致）。M20 TOTP 的 `/mfa`、`/settings/security`（本地二维码、手动密钥、128-bit 一次性恢复码）与 `/admin/security` 重置入口已随 `v0.5.1`/`v0.5.2` 发布；M18 Redis 共享限流与 M19 边缘限速/Compose 启动基线已完成验收。M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
+> **v0.10.0 状态（2026-12-30）**：Web 当前生产基线为 `v0.10.0`（方向 1 基础批次：`PlatformProvider` 平台适配边界已落地，transport/auth/PWA/media 收口，13 张视觉基线无差异；详见 [v0.10.0 验收](v0.10-acceptance.md)）。既有 F2/F3/F4/v0.9.0 能力保持；M21 组织/多组织/角色后台与 M22 OIDC 映射页面**冻结未开始**。详见 [STATUS.md](STATUS.md)。
 
 ## 1. 目标与设计原则
 
