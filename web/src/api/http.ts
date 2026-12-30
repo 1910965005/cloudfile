@@ -1,3 +1,5 @@
+import { getPlatform } from "../platform";
+
 export class ApiRequestError extends Error {
   status: number;
   code: string | null;
@@ -12,10 +14,8 @@ export class ApiRequestError extends Error {
 
 export function apiUrl(path: string): string {
   // jsdom Request construction requires an absolute URL; browsers work with
-  // either, so resolve against the current origin in all environments.
-  return typeof window === "undefined"
-    ? path
-    : new URL(path, window.location.origin).toString();
+  // either, so resolve against the active platform origin.
+  return getPlatform().media.mediaUrl(path);
 }
 
 export function messageFromPayload(payload: unknown, status: number, prefix: string): string {
@@ -49,7 +49,7 @@ export async function requestJson<T>(
   init: RequestInit | undefined,
   prefix: string,
 ): Promise<T> {
-  const response = await fetch(apiUrl(path), init);
+  const response = await getPlatform().transport.fetch(apiUrl(path), init);
   const payload = await parseJsonResponse(response);
   if (!response.ok) {
     throw new ApiRequestError(
@@ -67,7 +67,7 @@ export async function requestVoid(
   prefix: string,
   allowStatuses: number[] = [],
 ): Promise<void> {
-  const response = await fetch(apiUrl(path), init);
+  const response = await getPlatform().transport.fetch(apiUrl(path), init);
   if (response.ok || allowStatuses.includes(response.status)) {
     return;
   }

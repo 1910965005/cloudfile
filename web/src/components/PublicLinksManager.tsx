@@ -11,6 +11,7 @@ import {
   type UpdateShareLinkRequest,
 } from "../api/share";
 import { fetchFileVersions } from "../api/versions";
+import { getPlatform } from "../platform";
 import { useToast } from "../app/ToastProvider";
 import { formatDate } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -20,7 +21,7 @@ function isExpired(expiresAt: string | null | undefined): boolean {
 }
 
 function shareUrl(token: string): string {
-  return `${window.location.origin}/s/${token}`;
+  return getPlatform().media.publicShareUrl(token);
 }
 
 function toDateTimeLocal(iso: string | null | undefined): string {

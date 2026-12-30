@@ -14,6 +14,7 @@ import {
 } from "../api/share";
 import { fetchFileVersions } from "../api/versions";
 import type { EntryDto } from "../api/workspace";
+import { getPlatform } from "../platform";
 import { useToast } from "../app/ToastProvider";
 import { formatBytes, formatDate } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -94,9 +95,9 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
       });
     },
     onSuccess: async (created) => {
-      const url = `${window.location.origin}/s/${created.token}`;
-      setCreatedUrl(url);
-      setCreatedDownloadUrl(`${window.location.origin}/s/${created.token}/download`);
+      const platform = getPlatform();
+      setCreatedUrl(platform.media.publicShareUrl(created.token));
+      setCreatedDownloadUrl(platform.media.publicShareDownloadUrl(created.token));
       setExpires("");
       setPassword("");
       setMaxDownloads("");

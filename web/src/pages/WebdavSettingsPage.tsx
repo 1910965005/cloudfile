@@ -1,3 +1,4 @@
+import { getPlatform } from "../platform";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -133,8 +134,9 @@ export function WebdavSettingsPage() {
     }
     setCheckState({ kind: "checking", message: "正在通过 WebDAV 网关认证并读取 /dav/me/…" });
     try {
-      const response = await fetch(
-        new URL("/dav/me/", window.location.origin).toString(),
+      const platform = getPlatform();
+      const response = await platform.transport.fetch(
+        new URL("/dav/me/", platform.environment.origin()).toString(),
         {
           method: "PROPFIND",
           headers: {
@@ -195,7 +197,7 @@ export function WebdavSettingsPage() {
     }
   }
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const origin = getPlatform().environment.origin();
   const webdav = capabilitiesQuery.data?.webdav;
   const meUrl = webdav ? `${origin}${webdav.endpoints.me}` : "";
   const spacesTemplate = webdav ? `${origin}${webdav.endpoints.spaces}` : "";

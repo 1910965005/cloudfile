@@ -11,6 +11,7 @@ import {
 } from "../api/extras";
 import type { EntryDto } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import { getPlatform } from "../platform";
 import { formatBytes, formatDate } from "../format";
 
 interface FileRequestDialogProps {
@@ -75,9 +76,7 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
   const folderRequests = (requestsQuery.data ?? []).filter(
     (request) => request.folderId === entry.id,
   );
-  const shareUrl = created
-    ? new URL(created.path, window.location.origin).toString()
-    : "";
+  const shareUrl = created ? getPlatform().media.mediaUrl(created.path) : "";
 
   async function copyLink() {
     try {

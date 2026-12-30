@@ -1,3 +1,4 @@
+import { getPlatform } from "../platform";
 import { api } from "./client";
 import type { components } from "./schema";
 
@@ -23,44 +24,25 @@ function errorMessage(error: unknown, status: number, prefix: string): string {
   return `${prefix}（HTTP ${status}）`;
 }
 
-export async function fetchAuthConfig() {
-  const { data, response } = await api.GET("/api/v1/auth/config");
-
-  if (!response.ok || !data) {
-    throw new Error(`认证配置请求失败（HTTP ${response.status}）`);
-  }
-
-  return data;
+export async function fetchAuthConfig(): Promise<
+  components["schemas"]["AuthConfigResponse"]
+> {
+  return (await getPlatform().auth.getAuthConfig()) as components["schemas"]["AuthConfigResponse"];
 }
 
-export async function fetchAuthMe() {
-  const { data, response } = await api.GET("/api/v1/auth/me");
-
+export async function fetchAuthMe(): Promise<AuthMeResponse | null> {
   // The SPA renders the login form for anonymous visitors.
-  if (response.status === 401) {
-    return null;
-  }
-  if (!response.ok || !data) {
-    throw new Error(`当前用户请求失败（HTTP ${response.status}）`);
-  }
-
-  return data;
+  return (await getPlatform().auth.getSession()) as AuthMeResponse | null;
 }
 
-export async function loginLocalAdmin(username: string, password: string) {
-  const { data, error, response } = await api.POST("/api/v1/auth/local/login", {
-    body: { username, password },
-  });
-
-  if (!response.ok || !data) {
-    const message =
-      error && "error" in error
-        ? error.error.message
-        : `登录失败（HTTP ${response.status}）`;
-    throw new Error(message);
-  }
-
-  return data;
+export async function loginLocalAdmin(
+  username: string,
+  password: string,
+): Promise<components["schemas"]["LocalLoginResponse"]> {
+  return (await getPlatform().auth.localLogin(
+    username,
+    password,
+  )) as components["schemas"]["LocalLoginResponse"];
 }
 
 export async function verifyMfa(code: string): Promise<AuthMeResponse> {
@@ -121,16 +103,12 @@ export async function resetUserTotp(userId: string, reason: string): Promise<voi
   }
 }
 
-export async function logout() {
-  const { response } = await api.POST("/api/v1/auth/logout");
-
-  if (!response.ok) {
-    throw new Error(`退出登录失败（HTTP ${response.status}）`);
-  }
+export async function logout(): Promise<void> {
+  await getPlatform().auth.logout();
 }
 
 export function oidcLoginUrl(slug: string) {
-  return `/api/v1/auth/oidc/${encodeURIComponent(slug)}/login`;
+  return getPlatform().auth.oidcLoginUrl(slug);
 }
 
 
@@ -233,33 +211,17 @@ export type DeviceLookupResponse = components["schemas"]["DeviceLookupResponse"]
 export async function lookupDeviceAuthorization(
   userCode: string,
 ): Promise<DeviceLookupResponse> {
-  const { data, error, response } = await api.GET("/api/v1/auth/device", {
-    params: { query: { user_code: userCode } },
-  });
-  if (!response.ok || !data) {
-    throw new Error(errorMessage(error, response.status, "读取设备授权请求失败"));
-  }
-  return data;
+  return (await getPlatform().auth.lookupDeviceAuthorization(
+    userCode,
+  )) as DeviceLookupResponse;
 }
 
 export async function approveDeviceAuthorization(userCode: string): Promise<string> {
-  const { data, error, response } = await api.POST("/api/v1/auth/device/approve", {
-    body: { userCode },
-  });
-  if (!response.ok || !data) {
-    throw new Error(errorMessage(error, response.status, "批准设备登录失败"));
-  }
-  return data.status;
+  return getPlatform().auth.approveDeviceAuthorization(userCode);
 }
 
 export async function denyDeviceAuthorization(userCode: string): Promise<string> {
-  const { data, error, response } = await api.POST("/api/v1/auth/device/deny", {
-    body: { userCode },
-  });
-  if (!response.ok || !data) {
-    throw new Error(errorMessage(error, response.status, "拒绝设备登录失败"));
-  }
-  return data.status;
+  return getPlatform().auth.denyDeviceAuthorization(userCode);
 }
 
 export type SessionDto = components["schemas"]["SessionDto"];

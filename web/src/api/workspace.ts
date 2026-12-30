@@ -1,3 +1,4 @@
+import { getPlatform } from "../platform";
 import { api } from "./client";
 import type { components } from "./schema";
 
@@ -194,7 +195,7 @@ export async function requestDownload(
 export async function performDownload(ticket: DownloadTicketDto): Promise<void> {
   const headerNames = Object.keys(ticket.headers);
   if (headerNames.length > 0) {
-    const response = await fetch(ticket.url, {
+    const response = await getPlatform().transport.fetch(ticket.url, {
       method: ticket.method,
       headers: ticket.headers,
       credentials: ticket.mode === "proxy" ? "same-origin" : "omit",

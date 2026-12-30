@@ -56,7 +56,10 @@ describe("PWA security invariants", () => {
     expect(html).toContain("cloudfile.appearance");
     expect(html).not.toContain("cloudfile.theme");
     const main = readWebFile("src/main.tsx");
-    expect(main).toContain("import.meta.env.PROD");
-    expect(main).toContain('navigator.serviceWorker.register("/sw.js")');
+    expect(main).toContain("configurePlatform(createBrowserPlatform())");
+    expect(main).toContain("registerServiceWorker()");
+    const browser = readWebFile("src/platform/browser.ts");
+    expect(browser).toContain("import.meta.env.PROD");
+    expect(browser).toContain('navigator.serviceWorker.register("/sw.js")');
   });
 });
