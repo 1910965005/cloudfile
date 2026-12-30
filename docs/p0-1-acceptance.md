@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 实施完成，待 GitHub Actions 全量 CI 验收与合并（合并前不视为生产可用） |
+| 状态 | 已完成并通过全量 CI；PR #75 已合并（merge commit `e86b0b4`），尚未随正式版本发布 |
 | 基线 | `main` `b7db17e`（v0.10.0 release backfill 之后） |
-| 分支 | `fix/p0-1-upload-control-data-plane` |
+| 分支/PR | `fix/p0-1-upload-control-data-plane` / PR #75 |
 | 范围 | P0-1 上传控制面/数据面分离；同批 P0-2 copy 配额清理、P0-5 文件请求并发/原子提交、P0-6 `allowedContentTypes` 校验；预览 pack 封口短事务化；请求体超时/流并发限制；DB pool/事务防护；copy 回退流式化 |
 | 迁移 | 新增 `0028_upload_control_plane.sql`；`0001`–`0027` 不可变；`0028` 发布前不写入 `scripts/released-migrations.sha256` |
 
@@ -23,7 +23,7 @@
 - **P0-6**：`allowedContentTypes` 显式传入空数组或非法 pattern 返回 `400`，不再静默过滤成无限制；`None` 默认行为不变。
 - **客户端兼容**：CLI `cloudfile-transfer` 与 Web `upload-core` 识别 `preparing`/`committing` 为活跃状态，提交中跳过重复传输并重试 complete；不改 Web 页面/样式/文案/交互与视觉基线。
 
-## 2. 自动化测试覆盖（待 CI 执行）
+## 2. 自动化测试覆盖（CI 已全部通过）
 
 | 要求 | 测试位置 |
 | --- | --- |
@@ -42,7 +42,13 @@
 
 ## 3. 验收清单
 
-- [ ] GitHub Actions 全量 CI（Rust fmt/clippy/测试/RustFS、OpenAPI+Web、边缘、供应链、Compose/overlay/备份恢复）全绿
-- [ ] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 未写入已发布 manifest
-- [ ] 配置文档/`.env.example` 生成漂移检查通过
-- [ ] PR 全量绿灯后合并保留 merge commit；未创建 tag（发布另行确认）
+- [x] GitHub Actions 全量 CI（Rust fmt/clippy/测试/RustFS、OpenAPI+Web、边缘、供应链、Compose/overlay/备份恢复）全绿（CI run `52802239644`）
+- [x] 迁移校验（`bash scripts/check-migrations.sh`）通过；`0028` 未写入已发布 manifest
+- [x] 配置文档/`.env.example` 生成漂移检查通过
+- [x] PR #75 全量绿灯后合并保留 merge commit `e86b0b4`；未创建 tag（发布另行确认）
+
+## 4. 合并与验证记录
+
+- 2026-12-30：提交 `44bf30c` 初版、`cf19625`/`f179d63`/`d10fd2a`/`ad4a344` 修复 S3 错误识别、类型与 clippy/测试编译问题。
+- 2026-12-30：PR #75 全量 CI run `52802239644` 全绿（Kernel、Rust workspace + integration 含 fmt/clippy/全量数据库测试/RustFS、OpenAPI contract + Web 含 Vitest/类型检查/构建/13 张 Playwright 视觉基线、Edge limits、Supply chain、Current-source Compose + overlays/外部 DB/S3/Redis/备份恢复演练）。
+- 2026-12-30：PR #75 以 merge commit `e86b0b4` 合并到 `main`；分支 `fix/p0-1-upload-control-data-plane` 保留；未创建 tag，`0028` 仍为未发布迁移（发布时再写入 `scripts/released-migrations.sha256`）。
