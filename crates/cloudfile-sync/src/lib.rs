@@ -9,4 +9,12 @@
 
 pub mod engine;
 pub mod events;
-pub mod watch;
+
+pub use engine::{
+    LocalFileState, SpaceSyncState, SyncStateFile, SyncedNode, pull, push, raw_changes,
+    raw_snapshot, status, watch,
+};
+pub use events::{
+    ConflictPolicy, NoopReporter, OfflineQueue, PendingOperation, SyncEvent, SyncEventSink,
+    SyncReporter, SyncScope,
+};

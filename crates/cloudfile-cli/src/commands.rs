@@ -4052,6 +4052,7 @@ async fn cmd_sync(
             local_dir,
             state,
             delete,
+            reset,
         } => {
             let value = sync::pull(
                 client,
@@ -4062,6 +4063,7 @@ async fn cmd_sync(
                 state.as_deref(),
                 delete,
                 dry_run,
+                reset,
             )
             .await?;
             emit_sync_summary(output, &value, "pull");

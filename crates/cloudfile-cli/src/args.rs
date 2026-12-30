@@ -668,6 +668,9 @@ pub enum SyncAction {
         /// Delete locally tracked files that were removed remotely.
         #[arg(long)]
         delete: bool,
+        /// Discard existing sync state (including v1) and rebuild from a fresh snapshot.
+        #[arg(long)]
+        reset: bool,
     },
     /// Push local directory changes to the remote space/directory.
     Push {
