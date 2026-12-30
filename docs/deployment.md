@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前生产支持发布：[`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网，包含 M18 + M19 + M20；`v0.6.0` 为停机/协调升级的破坏性 schema/API 版本）；`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前生产支持发布：[`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次：共享 Rust 内核、CLI 内核/外壳拆分与同步 v2、Web `PlatformProvider`）；`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -35,9 +35,9 @@
 
 1. 更新 `Cargo.toml`/各 crate 版本与 tag 一致，更新 [发布说明](wiki/Release-Notes.md)；
 2. main 分支全量 CI 通过；
-3. 打 tag 并推送：`git tag v0.4.0 && git push origin v0.4.0`；
-4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.4.0`/`latest` 镜像可拉取；
-5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.6.0`（由配置 schema 生成/检查）。
+3. 打 tag 并推送：`git tag v0.10.0 && git push origin v0.10.0`；
+4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.10.0`/`latest` 镜像可拉取；
+5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.10.0`（由配置 schema 生成/检查）。
 
 ## 2. 生产 Compose 组（`deploy/compose/`）
 
@@ -132,7 +132,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.6.0`；与 GHCR 镜像一致 |
+| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.10.0`；与 GHCR 镜像一致 |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 凭据；`POSTGRES_PASSWORD` 必填，脚本随机生成 |
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |
@@ -204,11 +204,12 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
 
-## 8. v0.6.0 当前状态与部署边界
+## 8. 当前部署基线（v0.10.0）与历史边界
 
-状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+状态以 [STATUS.md](STATUS.md) 为准，完整设计与验收见 [v0.10.0 验收](v0.10-acceptance.md) 与历史 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **生产支持版本**：`v0.6.0`（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网 + M18 Redis 共享限流 + M19 边缘限速与 Compose 启动基线 + M20 TOTP 安全中心）。`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1` 与 `v0.4.0` 为历史版本；未创建 `v0.5.0` tag。
+- **当前生产支持版本**：`v0.10.0`（方向 1 基础批次：共享 Rust 内核 `cloudfile-sdk`/`transfer`/`store`/`sync`/`client`、CLI 内核/外壳拆分与同步状态 v2、Web `PlatformProvider` 边界；无新增数据库迁移；CLI `.cloudfile-sync.json` v1→v2 不自动迁移，需 `sync pull --reset`）。历史 `v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
+- **v0.6.0 历史边界（F2 起）**：`v0.6.0` 为停机/协调升级的破坏性 schema/API 版本，包含 F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；下列 F2 迁移/API 边界说明保留为历史背景。
 - **F2 统一 node 模型（v0.6.0 起，破坏性升级）**：`0018`–`0020` 将 `file`/`folder` 双表及多态引用统一为单一 `node` 表；生产升级必须停止旧栈、使用 `scripts/backup-prod.sh` 备份数据库并独立备份对象存储/TOTP 密钥，再启动 `v0.6.0` 执行迁移并通过 `cloudfile db check`/`config check` 与冒烟；不支持旧二进制与新 schema 混跑；回滚恢复备份 + `v0.5.13` 镜像。详细预检/步骤见 [API 契约第 13 节](api-contract.md) 与 [数据库迁移规范](database-migrations.md)。
 - **API/同步破坏性变更**：多态路径改为 `/api/v1/nodes/{node_id}/share-links`、`/api/v1/nodes/{node_id}/grants`、`/api/v1/trash/{node_id}`；DTO 使用 `kind` + `nodeId`（移除 `nodeType`）；同步游标升级 `v2`，旧 `v1` 返回 `410 sync_reset_required`；客户端需按 v0.6.0 文档升级。
 - **Compose-only 扩展**：`compose.redis.yaml`（可选 Redis，内部端口、密码、AOF 卷、健康检查）以及 `compose.external-db.yaml` / `compose.external-s3.yaml`（外部 PostgreSQL/S3 覆盖并通过 profile 禁用本地对应服务）；不做 Helm/K8s。M19 批次 D 增加独立外部 PostgreSQL/RustFS 与组合 overlay 真实启动冒烟；`scripts/smoke-current-compose.sh` 在 CI 中使用当前源码镜像验证源码栈、开启边缘限速的源码栈以及外部 DB/S3/Redis overlay，不再只做模板解析。

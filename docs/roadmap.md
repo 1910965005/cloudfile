@@ -14,7 +14,7 @@
 | 专项设计 | [共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md) |
 | 说明 | 本文档记录阶段 0-11 首期实际交付状态、v0.8 M6-M10 实现收敛、v0.9 M11 共享安全与授权管理，以及后续规划与验收标准 |
 
-> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.9.0`（第二阶段增强 + v0.8.1 + F4/F3/F2/F1/F0 + M18/M19/M20）；M21-M23 继续冻结。v0.10 方向 1（共享 Rust 内核/CLI 拆分/Web 平台边界）处于 K0 规划完成、K1–K7 待实施，规范与 13 PR 拆分见 [v0.10 规划](v0.10-kernel-cli-web-plan.md)，进度见 [PROGRESS.md](../PROGRESS.md)。
+> **状态入口**：本页保留历史阶段规划，不再维护“最新代码提交/CI/当前完成度”。当前发布基线与冻结范围统一见 [STATUS.md](STATUS.md)。当前生产支持版本为 `v0.10.0`（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10 验收](v0.10-acceptance.md)），历史能力包含 v0.9.0、v0.8.1、F4/F3/F2/F1/F0 与 M18/M19/M20；M21-M23 继续冻结。
 
 ## 1. 历史阶段与规划总览
 
@@ -90,7 +90,7 @@
 
 ### 1.5 v0.5.x M18/M19/M20 已完成，M21-M23 冻结（2026-12-28）
 
-- **当前状态**：`v0.6.0` 已发布并作为当前生产支持版本（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）。F2/F1/F0 与 M18/M19/M20 已完成验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M21-M23 仍冻结且不在发布声明中。完整事实见 [STATUS.md](STATUS.md)。
+- **当时状态（历史记录）**：`v0.6.0` 当时作为生产支持版本（F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）。F2/F1/F0 与 M18/M19/M20 已完成验收（记录见 [PROGRESS.md](../PROGRESS.md)）；M21-M23 仍冻结且不在发布声明中。完整事实见 [STATUS.md](STATUS.md)。
 - **本次重整**：暂停所有新功能开发，先对齐文档、接口、架构、部署与 Wiki；**取消 M17 可观测性 A 全部内容**（不做 OTel/Grafana/告警模板），仅保留轻量 `/metrics`、请求 ID 与结构化日志。
 - **M18 范围收敛**：只做 Redis 共享限流；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用 PostgreSQL `LISTEN/NOTIFY`。组织/多组织、OIDC 角色 RBAC、Passkey 冻结，需另行评审。
 - **后续**：F2 已随 `v0.6.0` 发布（F1 随 `v0.5.13`、F0 随 `v0.5.9`）；M21-M23 继续冻结，等待确认后再单独评审。

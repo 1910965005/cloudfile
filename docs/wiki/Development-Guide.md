@@ -128,7 +128,7 @@ Rust fmt/clippy/全量测试、RustFS 兼容测试、OpenAPI/TS schema 漂移、
 
 ## 9. 扩展方向指引
 
-> 当前路线：`v0.6.0` 是生产支持基线，包含 F2 统一 node 模型（记录见 [PROGRESS.md](../../PROGRESS.md) 与 [F2 验收](../f2-acceptance.md)）、F1 统一配置 schema、F0 迁移与数据安全网以及 M18/M19/M20；M17 已取消，M21-M23 继续冻结。未创建 `v0.5.0` tag。详见 [当前状态](../STATUS.md)、[v0.5.0 规划](../v0.5.0-planning.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
+> 当前路线：`v0.10.0` 是生产支持基线（方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；见 [v0.10.0 验收](../v0.10-acceptance.md)），历史包含 F2/F3/F4/v0.9.0 能力；M17 已取消，M21-M23 继续冻结。未创建 `v0.5.0` tag。详见 [当前状态](../STATUS.md)、[API 契约与接口规范](../api-contract.md) 与专项设计文档。
 
 
 - 分享安全：参考 [共享与 WebDAV 架构](../sharing-webdav-architecture.md) 第 8 节；密码用 Argon2id，访问会话仅存哈希，计数使用原子条件更新，固定版本在 `version.rs` 删除/清理中保护，新增公开端点须注册 OpenAPI 并加权限/次数/密码/越界测试。

@@ -921,7 +921,7 @@ M11 已作为 v0.9 之后的首个大进程完成首期，数据迁移 `0013_sha
 
 ## 30. v0.5.x 架构：共享限流、边缘限速、部署基线、TOTP、F0 安全网与 F1 配置 schema（v0.5.13 已发布）
 
-`v0.6.0` 是当前生产支持版本（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网 + M18 + M19 + M20），`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1` 与 `v0.4.0` 为历史版本。状态以 [STATUS.md](STATUS.md) 为准，F1 验收见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)，F0 验收见 [F0 验收](f0-acceptance.md)，历史 M18/M19/M20 设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+`v0.6.0` 是历史版本基线（F2 统一 node 模型 + F1 统一配置 schema + F0 迁移与数据安全网 + M18 + M19 + M20）；当前生产基线为 `v0.10.0`，状态以 [STATUS.md](STATUS.md) 为准，F1 验收见 [F1 验收](f1-acceptance.md) 与 [配置参考](configuration.md)，F0 验收见 [F0 验收](f0-acceptance.md)，历史 M18/M19/M20 设计和验收见 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
 - **可观测性（M17 已取消）**：不引入 OTel/OTLP、Grafana、Prometheus 告警模板或其他复杂观测性平台。架构只保留既有 `/healthz`、`/readyz`、`/metrics`、请求 ID 和结构化日志。
 - **Redis 共享限流**：`CLOUDFILE_REDIS_URL` 为空时使用进程内限流；显式多实例模式必须配置且能连接 Redis 才允许启动；运行时 Redis 不可用回退本地能力并告警，不阻断主服务。v0.5.0 的 Redis 只用于共享限流，不用于 SSE、会话、权限或元数据缓存；Redis SSE Pub/Sub 移出 v0.5.0，跨实例 SSE 继续使用既有 PostgreSQL `LISTEN/NOTIFY`。令牌桶使用 Redis 服务端时间；`/system/capabilities` 暴露限流后端配置；任务租约、幂等与业务状态仍以 PostgreSQL 为唯一事实来源。
