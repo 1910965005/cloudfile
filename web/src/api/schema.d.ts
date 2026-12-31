@@ -1823,11 +1823,29 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Fetch read-only metadata for one trashed node. */
+        get: operations["getTrashEntry"];
         put?: never;
         post?: never;
         /** Permanently delete a trashed file or folder subtree. */
         delete: operations["purgeTrashEntry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/{node_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List direct trashed children of a trashed folder for read-only browsing. */
+        get: operations["listTrashChildren"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1979,6 +1997,23 @@ export interface paths {
         };
         /** Fetch a user's avatar bytes within the current tenant. */
         get: operations["getUserAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch a tenant-scoped public profile for an active user. */
+        get: operations["getUserProfile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3045,6 +3080,8 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string | null;
             /** Format: uuid */
+            grantId: string;
+            /** Format: uuid */
             granteeId: string;
             granteeType: string;
             kind: string;
@@ -3054,11 +3091,15 @@ export interface components {
             /** Format: uuid */
             parentId?: string | null;
             permission: string;
+            sharedBy?: null | components["schemas"]["SharedByDto"];
             /** Format: int64 */
             sizeBytes?: number | null;
+            sourcePath?: string | null;
             /** Format: uuid */
             spaceId: string;
+            spaceKind: string;
             spaceName: string;
+            teamName?: string | null;
             /** Format: date-time */
             updatedAt: string;
         };
@@ -3199,6 +3240,14 @@ export interface components {
              * @description Offset (default 0).
              */
             offset?: number | null;
+        };
+        SharedByDto: {
+            avatarUrl?: string | null;
+            displayName: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
+            /** Format: uuid */
+            userId: string;
         };
         SpaceDto: {
             /** Format: date-time */
@@ -3416,6 +3465,28 @@ export interface components {
         TrashBatchRequest: {
             entries: components["schemas"]["TrashEntryRef"][];
         };
+        TrashDetailDto: {
+            contentType?: string | null;
+            /** Format: date-time */
+            deletedAt: string;
+            /** Format: uuid */
+            deletedBy?: string | null;
+            deletedByName?: string | null;
+            kind: string;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            originalPath?: string | null;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: date-time */
+            purgeAfter: string;
+            /** Format: int64 */
+            sizeBytes?: number | null;
+            /** Format: uuid */
+            spaceId: string;
+            spaceName: string;
+        };
         TrashEntryDto: {
             contentType?: string | null;
             /** Format: date-time */
@@ -3533,6 +3604,16 @@ export interface components {
             tenantId: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        UserProfileDto: {
+            avatarUrl?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string;
+            /** Format: uuid */
+            id: string;
+            statusEmoji?: string | null;
+            statusText?: string | null;
         };
         VersionDto: {
             /** Format: uuid */
@@ -8731,6 +8812,38 @@ export interface operations {
             };
         };
     };
+    getTrashEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trashed node ID */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trash entry details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashDetailDto"];
+                };
+            };
+            /** @description Trash entry not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     purgeTrashEntry: {
         parameters: {
             query?: never;
@@ -8751,6 +8864,47 @@ export interface operations {
                 content?: never;
             };
             /** @description Trash entry not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTrashChildren: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trashed folder ID */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trashed child entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashEntryDto"][];
+                };
+            };
+            /** @description Trash entry is not a folder */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Trash folder not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9149,6 +9303,38 @@ export interface operations {
                 content?: never;
             };
             /** @description Avatar not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getUserProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Target user ID */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User public profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+            /** @description User not found */
             404: {
                 headers: {
                     [name: string]: unknown;
