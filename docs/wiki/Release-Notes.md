@@ -1,12 +1,12 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.10.3`（CLI 默认空间/路径解析、上传位置目标、目录语义下载、自动父目录 mkdir 与命令体验修复；无 API/迁移变更；发布验证待回填；历史 `0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.10.3`（CLI 默认空间/路径解析、上传位置目标、目录语义下载、自动父目录 mkdir 与命令体验修复；无 API/迁移变更；Release run `53016782533` 成功；历史 `0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
 > **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
 
-## 0.24 v0.10.3 发布：CLI 路径语义、默认空间与命令体验修复（发布准备）
+## 0.24 v0.10.3 发布：CLI 路径语义、默认空间与命令体验修复（已发布）
 
-- **版本策略**：补丁版本 `v0.10.3`；无 API 与数据库迁移变更（保持 `0001`–`0028` 不可变）；保留独立分支/PR/merge commit；仅正式发布打 `v0.10.3` tag。PR #80（merge `b7f5839`，CI run `53012471798`）全量 CI 通过；Release 验证待回填。
+- **版本策略**：补丁版本 `v0.10.3`；无 API 与数据库迁移变更（保持 `0001`–`0028` 不可变）；保留独立分支/PR/merge commit；仅正式发布打 `v0.10.3` tag。PR #80（merge `b7f5839`，CI run `53012471798`）与 release PR #83（merge `52021f9`，CI run `53014919637`）全量 CI 通过；`v0.10.3` tag 指向 `52021f9`，Release workflow run `53016782533` 成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web:v0.10.3` 镜像、GitHub Release 4 assets、单实例 HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.10.3` 并验证 healthz/readyz/Web/CLI/迁移 28/`db check` clean。
 - **默认空间与 `default:` 别名**：未显式指定空间时按 `--space` / `space:` > profile `default_space` > 当前用户个人空间 > 唯一空间解析；`default:` / `personal:` / `@default` 作为保留别名解析到默认/个人空间；修复 `stat default:a.png` 的 `space not found: default`。
 - **`download` 目录语义**：位置输出默认按目录处理并自动创建（`download a.png d:/tmp/1` -> `d:/tmp/1/a.png`）；末尾 `/`、`\`、`/.`、`\.` 或已存在目录按目录容器；目标末段与源文件/文件夹同名时按精确路径处理（`.../b.png`、`.../b` 不重复嵌套）；其他情况创建目录并放入源条目；`--output-file <PATH>` 用于单文件精确路径/改名；创建目录提示与 JSON `createdDirectories` / dry-run `createDirectories`。
 - **`upload` 位置目标与跨平台路径**：保留 `upload <local...> --to <space>:<dir>`，支持末尾位置目标（本地不存在且前面本地路径存在时识别，如 `upload D:\Tmp\dmit1.png t2/qa/`、`upload d:/Tmp/dmit1.png t2/cq1/2/`）；Windows 盘符不被误判为 `space:`；shell 未加引号的反斜杠路径保留；shell 与非 shell 共用解析；`mkdir` 自动创建父目录、`-p/--parents` 兼容、`--parent-id` 替代 `--parent`；`ls` 无参数默认空间根。
