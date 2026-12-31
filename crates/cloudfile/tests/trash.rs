@@ -429,7 +429,10 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let grandchildren = json_body(response).await;
-    assert_eq!(grandchildren.as_array().expect("grandchildren")[0]["name"], "inside.txt");
+    assert_eq!(
+        grandchildren.as_array().expect("grandchildren")[0]["name"],
+        "inside.txt"
+    );
 
     let response = send(
         &app,
