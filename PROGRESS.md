@@ -1,12 +1,12 @@
 # PROGRESS
 
-> 当前阶段：`v0.10.3` CLI 补丁发布准备（默认空间/路径解析、上传位置目标、下载目录语义、mkdir 自动父目录、帮助体验）
-> 版本状态：`v0.10.3` 发布准备完成（Release 验证待回填）；历史 `v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
+> 当前阶段：`v0.10.3` CLI 补丁版已发布（默认空间/路径解析、上传位置目标、下载目录语义、mkdir 自动父目录、帮助体验）
+> 版本状态：`v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；历史 `v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `v0.10.3` tag。
 
-## v0.10.3 CLI 路径语义、默认空间与命令体验（发布准备，Release 验证待回填）
+## v0.10.3 CLI 路径语义、默认空间与命令体验（已发布）
 
 > 分支：`fix/cli-v0.10.3`；PR #80，CI run `53012471798` 全绿，merge `b7f5839`；验收记录：[docs/v0.10.3-acceptance.md](docs/v0.10.3-acceptance.md)。
 
@@ -16,7 +16,7 @@
 - [x] `mkdir` 自动创建父目录、`-p/--parents` 兼容、`--parent-id` 替代冲突的 `--parent`
 - [x] 帮助示例/描述、本地路径错误提示、CLI 指南/架构文档与 help golden 同步
 - [x] 真实 API 集成测试/单元测试/全量 CI 通过（无 API/迁移变更）
-- [ ] `v0.10.3` release PR 全量 CI 绿 → merge → tag `v0.10.3` → Release workflow/资产/镜像/Compose 冒烟/本地容器与文档回填
+- [x] release PR #83（merge `52021f9`，CI run `53014919637`）全量 CI 全绿；tag `v0.10.3` 指向 `52021f9`；Release run `53016782533` 成功（三平台 CLI+`SHA256SUMS`、GHCR 镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟）；本地容器已切换 `v0.10.3` 并验证 healthz version 0.10.3、readyz ok、Web 200、CLI 0.10.3、迁移 28、`db check` clean
 
 ## v0.10.2 Web 交互、共享信息与回收站详情（已发布）
 
