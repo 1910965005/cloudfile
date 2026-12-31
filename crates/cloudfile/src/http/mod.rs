@@ -67,6 +67,10 @@ pub fn router(state: AppState) -> Router {
             put(auth::upload_avatar).delete(auth::delete_avatar),
         )
         .route("/api/v1/auth/me/storage", get(quota::get_my_storage))
+        .route(
+            "/api/v1/users/{user_id}/profile",
+            get(auth::get_user_profile),
+        )
         .route("/api/v1/users/{user_id}/avatar", get(auth::get_user_avatar))
         .route("/api/v1/auth/totp", get(auth::get_totp_status))
         .route("/api/v1/auth/totp/setup", post(auth::setup_totp))
@@ -258,7 +262,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/trash/{node_id}/restore",
             post(trash::restore_trash_entry),
         )
-        .route("/api/v1/trash/{node_id}", delete(trash::purge_trash_entry))
+        .route(
+            "/api/v1/trash/{node_id}/entries",
+            get(trash::list_trash_children),
+        )
+        .route(
+            "/api/v1/trash/{node_id}",
+            get(trash::get_trash_entry).delete(trash::purge_trash_entry),
+        )
         .route("/api/v1/spaces", get(spaces::list_spaces))
         .route("/api/v1/spaces/{space_id}", get(spaces::get_space))
         .route(

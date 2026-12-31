@@ -1393,6 +1393,36 @@ pub async fn clear_user_avatar(
     Ok((user, old_key))
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct PublicUserProfile {
+    pub id: Uuid,
+    pub display_name: String,
+    pub avatar_object_key: Option<String>,
+    pub avatar_updated_at: Option<DateTime<Utc>>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Fetch a tenant-scoped, read-only public profile for an active user.
+pub async fn get_public_user_profile(
+    pool: &PgPool,
+    actor_tenant_id: Uuid,
+    target_user_id: Uuid,
+) -> Result<Option<PublicUserProfile>, IdentityError> {
+    let row = sqlx::query_as::<_, PublicUserProfile>(
+        "SELECT id, display_name, avatar_object_key, avatar_updated_at, \
+                status_emoji, status_text, created_at \
+         FROM app_user \
+         WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
+    )
+    .bind(target_user_id)
+    .bind(actor_tenant_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}
+
 /// Fetch avatar object metadata for a user in the same tenant.
 pub async fn get_user_avatar(
     pool: &PgPool,

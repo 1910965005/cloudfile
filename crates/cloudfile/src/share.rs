@@ -1217,12 +1217,15 @@ pub async fn public_manifest(
 
 #[derive(Debug, Clone, FromRow)]
 pub struct ReceivedShareItem {
+    pub grant_id: Uuid,
     pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
     pub space_name: String,
+    pub space_kind: String,
     pub parent_id: Option<Uuid>,
+    pub source_path: Option<String>,
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub permission: String,
@@ -1230,6 +1233,13 @@ pub struct ReceivedShareItem {
     pub expires_at: Option<DateTime<Utc>>,
     pub grantee_type: String,
     pub grantee_id: Uuid,
+    pub team_name: Option<String>,
+    pub grantor_user_id: Option<Uuid>,
+    pub grantor_display_name: Option<String>,
+    pub grantor_avatar_object_key: Option<String>,
+    pub grantor_avatar_updated_at: Option<DateTime<Utc>>,
+    pub grantor_status_emoji: Option<String>,
+    pub grantor_status_text: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1300,15 +1310,39 @@ pub async fn list_received_shares(
     offset: i64,
 ) -> Result<Vec<ReceivedShareItem>, ShareError> {
     let rows = sqlx::query_as::<_, ReceivedShareItem>(
-        "SELECT n.kind, n.id AS node_id, n.name, n.space_id, s.name AS space_name, \
-                n.parent_id, CASE WHEN n.kind = 'file' THEN n.size_bytes ELSE NULL::bigint END \
-                    AS size_bytes, \
+        "SELECT g.id AS grant_id, n.kind, n.id AS node_id, n.name, n.space_id, \
+                s.name AS space_name, s.kind AS space_kind, n.parent_id, src.path AS source_path, \
+                CASE WHEN n.kind = 'file' THEN n.size_bytes ELSE NULL::bigint END AS size_bytes, \
                 CASE WHEN n.kind = 'file' THEN n.content_type ELSE NULL::text END AS content_type, \
-                g.permission, g.effect, g.expires_at, g.grantee_type, g.grantee_id, n.updated_at \
+                g.permission, g.effect, g.expires_at, g.grantee_type, g.grantee_id, \
+                (SELECT t.name FROM team t \
+                 WHERE g.grantee_type = 'team' AND t.id = g.grantee_id \
+                   AND t.tenant_id = g.tenant_id) AS team_name, \
+                gu.id AS grantor_user_id, gu.display_name AS grantor_display_name, \
+                gu.avatar_object_key AS grantor_avatar_object_key, \
+                gu.avatar_updated_at AS grantor_avatar_updated_at, \
+                gu.status_emoji AS grantor_status_emoji, gu.status_text AS grantor_status_text, \
+                n.updated_at \
          FROM node_grant g \
          JOIN node n ON n.id = g.node_id AND n.tenant_id = g.tenant_id AND n.deleted_at IS NULL \
          JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
          JOIN app_user u ON u.id = $1 AND u.tenant_id = g.tenant_id AND u.status = 'active' \
+         LEFT JOIN app_user gu ON gu.tenant_id = g.tenant_id \
+             AND gu.id = COALESCE(g.created_by, s.owner_user_id) \
+         LEFT JOIN LATERAL ( \
+             WITH RECURSIVE chain(id, parent_id, name, depth) AS ( \
+                 SELECT n2.id, n2.parent_id, n2.name, 0 \
+                 FROM node n2 \
+                 WHERE n2.id = n.id AND n2.tenant_id = n.tenant_id \
+                 UNION ALL \
+                 SELECT p.id, p.parent_id, p.name, chain.depth + 1 \
+                 FROM node p \
+                 JOIN chain ON p.id = chain.parent_id \
+                 WHERE p.tenant_id = n.tenant_id \
+             ) \
+             SELECT '/' || string_agg(chain.name, '/' ORDER BY chain.depth DESC) AS path \
+             FROM chain \
+         ) src ON true \
          WHERE ((g.grantee_type = 'user' AND g.grantee_id = $1) \
              OR (g.grantee_type = 'team' AND EXISTS ( \
                  SELECT 1 FROM team_member tm \

@@ -385,6 +385,63 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     assert_eq!(list[0]["kind"], "folder");
     assert_eq!(list[0]["name"], "Docs");
 
+    // Trash details and read-only folder children are available to space members.
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}", folder.id),
+            &alice_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let detail = json_body(response).await;
+    assert_eq!(detail["kind"], "folder");
+    assert_eq!(detail["originalPath"], "/Docs");
+    assert_eq!(detail["deletedBy"], alice.to_string());
+    assert_eq!(detail["deletedByName"], "alice");
+
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}/entries", folder.id),
+            &alice_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let children = json_body(response).await;
+    let children = children.as_array().expect("children");
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0]["name"], "Child");
+    assert_eq!(children[0]["kind"], "folder");
+
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}/entries", child.id),
+            &alice_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let grandchildren = json_body(response).await;
+    assert_eq!(grandchildren.as_array().expect("grandchildren")[0]["name"], "inside.txt");
+
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}", folder.id),
+            &bob_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
     let response = send(
         &app,
         api_request(
