@@ -9,6 +9,7 @@ export type ProfileUpdateRequest = components["schemas"]["ProfileUpdateRequest"]
 export type AvatarUploadRequest = components["schemas"]["AvatarUploadRequest"];
 export type PersonalStorageDto = components["schemas"]["PersonalStorageDto"];
 export type UserDto = components["schemas"]["UserDto"];
+export type UserProfileDto = components["schemas"]["UserProfileDto"];
 export type AuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type TotpStatusResponse = components["schemas"]["TotpStatusResponse"];
 export type TotpSetupResponse = components["schemas"]["TotpSetupResponse"];
@@ -28,6 +29,16 @@ export async function fetchAuthConfig(): Promise<
   components["schemas"]["AuthConfigResponse"]
 > {
   return (await getPlatform().auth.getAuthConfig()) as components["schemas"]["AuthConfigResponse"];
+}
+
+export async function fetchUserProfile(userId: string): Promise<UserProfileDto> {
+  const { data, error, response } = await api.GET("/api/v1/users/{user_id}/profile", {
+    params: { path: { user_id: userId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "用户资料请求失败"));
+  }
+  return data;
 }
 
 export async function fetchAuthMe(): Promise<AuthMeResponse | null> {

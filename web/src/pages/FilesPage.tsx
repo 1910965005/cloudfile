@@ -16,6 +16,8 @@ import {
 import {
   type DragEvent as ReactDragEvent,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   useEffect,
   useMemo,
   useRef,
@@ -525,6 +527,70 @@ export function FilesPage() {
     });
   }
 
+  function isEntryControlTarget(target: EventTarget | null) {
+    return (
+      target instanceof Element &&
+      Boolean(target.closest("input, button, a, label, select, textarea, [role='menu']"))
+    );
+  }
+
+  function selectEntry(entryId: string, additive = false) {
+    setSelectedIds((previous) => {
+      if (!additive) {
+        return new Set([entryId]);
+      }
+      const next = new Set(previous);
+      if (next.has(entryId)) next.delete(entryId);
+      else next.add(entryId);
+      return next;
+    });
+  }
+
+  function openEntry(entry: EntryDto) {
+    if (entry.kind === "folder") {
+      void navigate({
+        to: "/files/space/$spaceId/folder/$folderId",
+        params: { spaceId, folderId: entry.id },
+        search: fromShares ? { from: "shares" } : {},
+      });
+      return;
+    }
+    if (isPreviewableImage(entry.contentType, entry.name)) {
+      openPreview(entry);
+    } else {
+      setDetailsEntry(entry as EntryWithMeta);
+    }
+  }
+
+  function handleEntryClick(event: ReactMouseEvent<HTMLElement>, entry: EntryDto) {
+    if (isEntryControlTarget(event.target)) return;
+    selectEntry(entry.id, event.ctrlKey || event.metaKey);
+  }
+
+  function handleEntryDoubleClick(
+    event: ReactMouseEvent<HTMLElement>,
+    entry: EntryDto,
+  ) {
+    if (isEntryControlTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openEntry(entry);
+  }
+
+  function handleEntryKeyDown(
+    event: ReactKeyboardEvent<HTMLElement>,
+    entry: EntryDto,
+  ) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      openEntry(entry);
+    } else if (event.key === " ") {
+      event.preventDefault();
+      selectEntry(entry.id, event.ctrlKey || event.metaKey);
+    }
+  }
+
   const displaySpaceName = currentSpace?.name ?? "共享目录";
   const liveDetails = detailsEntry
     ? entries.find((entry) => entry.id === detailsEntry.id) ?? detailsEntry
@@ -839,7 +905,14 @@ export function FilesPage() {
           ) : null}
         </div>
       ) : view === "list" ? (
-        <div className="file-table" role="table" aria-label="目录内容">
+        <div
+          className="file-table"
+          role="table"
+          aria-label="目录内容"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedIds(new Set());
+          }}
+        >
           <div className="file-row file-row-head" role="row">
             <span className="file-select-cell">
               <input
@@ -855,7 +928,18 @@ export function FilesPage() {
             <span className="actions-col">操作</span>
           </div>
           {visibleEntries.map((entry) => (
-            <div className="file-row" role="row" key={entry.id} data-kind={entry.kind}>
+            <div
+              className={`file-row${selectedIds.has(entry.id) ? " selected" : ""}`}
+              role="row"
+              aria-selected={selectedIds.has(entry.id)}
+              tabIndex={0}
+              key={entry.id}
+              data-kind={entry.kind}
+              data-entry-id={entry.id}
+              onClick={(event) => handleEntryClick(event, entry)}
+              onDoubleClick={(event) => handleEntryDoubleClick(event, entry)}
+              onKeyDown={(event) => handleEntryKeyDown(event, entry)}
+            >
               <span className="file-select-cell">
                 <input
                   type="checkbox"
@@ -876,25 +960,22 @@ export function FilesPage() {
                     contentType={entry.contentType}
                   />
                 )}
-                {entry.kind === "folder" ? (
-                  <Link
-                    className="file-name folder-link"
-                    to="/files/space/$spaceId/folder/$folderId"
-                    params={{ spaceId, folderId: entry.id }}
-                    search={fromShares ? { from: "shares" } : {}}
-                  >
-                    {entry.name}
-                  </Link>
-                ) : (
-                  <button
-                    className="file-name folder-link file-name-button"
-                    type="button"
-                    title={entry.name}
-                    onClick={() => setDetailsEntry(entry)}
-                  >
-                    {entry.name}
-                  </button>
-                )}
+                <button
+                  className="file-name folder-link file-name-button"
+                  type="button"
+                  title={entry.name}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    selectEntry(entry.id, event.ctrlKey || event.metaKey);
+                  }}
+                  onDoubleClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openEntry(entry);
+                  }}
+                >
+                  {entry.name}
+                </button>
                 {entry.tags &&
                 entry.tags.space.length + entry.tags.personal.length > 0 ? (
                   <span className="file-meta">
@@ -963,9 +1044,27 @@ export function FilesPage() {
           ))}
         </div>
       ) : (
-        <div className="file-grid" aria-label="目录内容">
+        <div
+          className="file-grid"
+          role="listbox"
+          aria-label="目录内容"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedIds(new Set());
+          }}
+        >
           {visibleEntries.map((entry) => (
-            <article className="file-card" key={entry.id} data-kind={entry.kind}>
+            <article
+              className={`file-card${selectedIds.has(entry.id) ? " selected" : ""}`}
+              role="option"
+              aria-selected={selectedIds.has(entry.id)}
+              tabIndex={0}
+              key={entry.id}
+              data-kind={entry.kind}
+              data-entry-id={entry.id}
+              onClick={(event) => handleEntryClick(event, entry)}
+              onDoubleClick={(event) => handleEntryDoubleClick(event, entry)}
+              onKeyDown={(event) => handleEntryKeyDown(event, entry)}
+            >
               <label className="file-card-select">
                 <input
                   type="checkbox"
@@ -988,25 +1087,22 @@ export function FilesPage() {
                 )}
               </div>
               <div className="file-card-name">
-                {entry.kind === "folder" ? (
-                  <Link
-                    className="folder-link"
-                    to="/files/space/$spaceId/folder/$folderId"
-                    params={{ spaceId, folderId: entry.id }}
-                    search={fromShares ? { from: "shares" } : {}}
-                  >
-                    {entry.name}
-                  </Link>
-                ) : (
-                  <button
-                    className="folder-link file-name-button"
-                    type="button"
-                    title={entry.name}
-                    onClick={() => setDetailsEntry(entry)}
-                  >
-                    {entry.name}
-                  </button>
-                )}
+                <button
+                  className="folder-link file-name-button"
+                  type="button"
+                  title={entry.name}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    selectEntry(entry.id, event.ctrlKey || event.metaKey);
+                  }}
+                  onDoubleClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    openEntry(entry);
+                  }}
+                >
+                  {entry.name}
+                </button>
               </div>
               <div className="file-card-meta">
                 {entry.kind === "folder" ? "文件夹" : formatBytes(entry.sizeBytes ?? 0)}

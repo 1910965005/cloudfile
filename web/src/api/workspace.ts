@@ -9,6 +9,7 @@ export type DownloadTicketDto = components["schemas"]["DownloadTicketDto"];
 export type PreviewStatusDto = components["schemas"]["PreviewStatusDto"];
 export type OpsSummaryResponse = components["schemas"]["OpsSummaryResponse"];
 export type TrashEntryDto = components["schemas"]["TrashEntryDto"];
+export type TrashDetailDto = components["schemas"]["TrashDetailDto"];
 export type CopyJobDto = components["schemas"]["CopyJobDto"];
 export type TrashBatchDto = components["schemas"]["TrashBatchDto"];
 export type TrashEntryRef = components["schemas"]["TrashEntryRef"];
@@ -259,6 +260,26 @@ export async function fetchTrash(): Promise<TrashEntryDto[]> {
   const { data, error, response } = await api.GET("/api/v1/trash");
   if (!response.ok || !data) {
     throw new Error(errorMessage(error, response.status, "回收站请求失败"));
+  }
+  return data;
+}
+
+export async function fetchTrashDetail(nodeId: string): Promise<TrashDetailDto> {
+  const { data, error, response } = await api.GET("/api/v1/trash/{node_id}", {
+    params: { path: { node_id: nodeId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "回收站详情请求失败"));
+  }
+  return data;
+}
+
+export async function fetchTrashChildren(nodeId: string): Promise<TrashEntryDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/trash/{node_id}/entries", {
+    params: { path: { node_id: nodeId } },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "回收站目录请求失败"));
   }
   return data;
 }

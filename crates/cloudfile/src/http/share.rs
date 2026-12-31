@@ -27,6 +27,7 @@ use crate::{
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
+    identity,
     share::{
         self, ArchiveFormat, PublicArchiveEntry, PublicDownload, PublicShare, PublicShareEntry,
         PublicShareFile, ShareError, ShareLink,
@@ -1126,13 +1127,26 @@ pub struct PublicLinkListQuery {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct SharedByDto {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ReceivedShareDto {
+    pub grant_id: Uuid,
     pub kind: String,
     pub node_id: Uuid,
     pub name: String,
     pub space_id: Uuid,
     pub space_name: String,
+    pub space_kind: String,
     pub parent_id: Option<Uuid>,
+    pub source_path: Option<String>,
     pub size_bytes: Option<i64>,
     pub content_type: Option<String>,
     pub permission: String,
@@ -1140,18 +1154,36 @@ pub struct ReceivedShareDto {
     pub expires_at: Option<DateTime<Utc>>,
     pub grantee_type: String,
     pub grantee_id: Uuid,
+    pub team_name: Option<String>,
+    pub shared_by: Option<SharedByDto>,
     pub updated_at: DateTime<Utc>,
 }
 
 impl From<share::ReceivedShareItem> for ReceivedShareDto {
     fn from(item: share::ReceivedShareItem) -> Self {
+        let shared_by = item.grantor_user_id.map(|user_id| SharedByDto {
+            user_id,
+            avatar_url: identity::avatar_url(
+                user_id,
+                item.grantor_avatar_object_key.is_some(),
+                item.grantor_avatar_updated_at,
+            ),
+            display_name: item
+                .grantor_display_name
+                .unwrap_or_else(|| "未知用户".to_owned()),
+            status_emoji: item.grantor_status_emoji,
+            status_text: item.grantor_status_text,
+        });
         Self {
+            grant_id: item.grant_id,
             kind: item.kind,
             node_id: item.node_id,
             name: item.name,
             space_id: item.space_id,
             space_name: item.space_name,
+            space_kind: item.space_kind,
             parent_id: item.parent_id,
+            source_path: item.source_path,
             size_bytes: item.size_bytes,
             content_type: item.content_type,
             permission: item.permission,
@@ -1159,6 +1191,8 @@ impl From<share::ReceivedShareItem> for ReceivedShareDto {
             expires_at: item.expires_at,
             grantee_type: item.grantee_type,
             grantee_id: item.grantee_id,
+            team_name: item.team_name,
+            shared_by,
             updated_at: item.updated_at,
         }
     }

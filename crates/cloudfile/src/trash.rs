@@ -196,6 +196,116 @@ pub async fn list_trash(
     Ok(rows)
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct TrashDetail {
+    pub kind: String,
+    pub node_id: Uuid,
+    pub name: String,
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub parent_id: Option<Uuid>,
+    pub size_bytes: Option<i64>,
+    pub content_type: Option<String>,
+    pub deleted_at: DateTime<Utc>,
+    pub purge_after: DateTime<Utc>,
+    pub original_path: Option<String>,
+    pub deleted_by: Option<Uuid>,
+    pub deleted_by_name: Option<String>,
+}
+
+/// Fetch read-only details for a trashed node visible to the actor.
+pub async fn get_trash_detail(
+    pool: &PgPool,
+    actor_id: Uuid,
+    node_id: Uuid,
+    retention_days: i64,
+) -> Result<TrashDetail, TrashError> {
+    let retention_days = i32::try_from(retention_days.clamp(1, 3650)).unwrap_or(30);
+    let row = sqlx::query_as::<_, TrashDetail>(
+        "SELECT n.kind, n.id AS node_id, n.name, n.space_id, s.name AS space_name, \
+                n.parent_id, n.size_bytes, n.content_type, n.deleted_at, \
+                n.deleted_at + make_interval(days => $3::int) AS purge_after, \
+                src.path AS original_path, n.deleted_by, du.display_name AS deleted_by_name \
+         FROM node n \
+         JOIN space s ON s.id = n.space_id AND s.tenant_id = n.tenant_id \
+         JOIN space_member sm ON sm.space_id = n.space_id AND sm.tenant_id = n.tenant_id \
+         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
+         LEFT JOIN app_user du ON du.id = n.deleted_by AND du.tenant_id = n.tenant_id \
+         LEFT JOIN LATERAL ( \
+             WITH RECURSIVE chain(id, parent_id, name, depth) AS ( \
+                 SELECT n2.id, n2.parent_id, n2.name, 0 \
+                 FROM node n2 \
+                 WHERE n2.id = n.id AND n2.tenant_id = n.tenant_id \
+                 UNION ALL \
+                 SELECT p.id, p.parent_id, p.name, chain.depth + 1 \
+                 FROM node p \
+                 JOIN chain ON p.id = chain.parent_id \
+                 WHERE p.tenant_id = n.tenant_id \
+             ) \
+             SELECT '/' || string_agg(chain.name, '/' ORDER BY chain.depth DESC) AS path \
+             FROM chain \
+         ) src ON true \
+         WHERE sm.user_id = $1 AND u.status = 'active' \
+           AND n.id = $2 AND n.deleted_at IS NOT NULL",
+    )
+    .bind(actor_id)
+    .bind(node_id)
+    .bind(retention_days)
+    .fetch_optional(pool)
+    .await?;
+    row.ok_or(TrashError::NotFound)
+}
+
+/// List direct trashed children of a trashed folder for read-only browsing.
+pub async fn list_trash_children(
+    pool: &PgPool,
+    actor_id: Uuid,
+    folder_id: Uuid,
+    retention_days: i64,
+) -> Result<Vec<TrashEntry>, TrashError> {
+    let retention_days = i32::try_from(retention_days.clamp(1, 3650)).unwrap_or(30);
+    let mut conn = pool.acquire().await?;
+    let target: Option<(String,)> = sqlx::query_as(
+        "SELECT n.kind FROM node n \
+         JOIN space_member sm ON sm.space_id = n.space_id AND sm.tenant_id = n.tenant_id \
+         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
+         WHERE sm.user_id = $1 AND u.status = 'active' \
+           AND n.id = $2 AND n.deleted_at IS NOT NULL",
+    )
+    .bind(actor_id)
+    .bind(folder_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((kind,)) = target else {
+        return Err(TrashError::NotFound);
+    };
+    if kind != "folder" {
+        return Err(TrashError::Validation(
+            "trash entry is not a folder".to_owned(),
+        ));
+    }
+    let rows = sqlx::query_as::<_, TrashEntry>(
+        "SELECT c.kind, c.id AS node_id, c.name, c.space_id, s.name AS space_name, \
+                c.parent_id, c.size_bytes, c.content_type, c.deleted_at, \
+                c.deleted_at + make_interval(days => $3::int) AS purge_after \
+         FROM node c \
+         JOIN node p ON p.id = c.parent_id AND p.tenant_id = c.tenant_id \
+         JOIN space s ON s.id = c.space_id AND s.tenant_id = c.tenant_id \
+         JOIN space_member sm ON sm.space_id = c.space_id AND sm.tenant_id = c.tenant_id \
+         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
+         WHERE sm.user_id = $1 AND u.status = 'active' \
+           AND c.parent_id = $2 AND c.deleted_at IS NOT NULL \
+           AND p.deleted_at IS NOT NULL AND p.space_id = c.space_id \
+         ORDER BY (c.kind = 'folder') DESC, lower(c.name) ASC, c.id ASC",
+    )
+    .bind(actor_id)
+    .bind(folder_id)
+    .bind(retention_days)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows)
+}
+
 async fn trash_node_with_kind(
     pool: &PgPool,
     actor_id: Uuid,

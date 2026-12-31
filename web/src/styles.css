@@ -967,7 +967,8 @@ label > span {
   text-decoration: none;
 }
 
-.settings-nav-link.active {
+.settings-nav-link.active,
+.settings-nav-link[aria-current="page"] {
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-weight: 600;
@@ -1311,6 +1312,18 @@ label > span {
   background: var(--color-surface-hover);
 }
 
+.file-row:not(.file-row-head):focus-visible,
+.file-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.file-row.selected,
+.file-card.selected {
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  background: var(--color-accent-soft);
+}
+
 .file-row > * {
   min-width: 0;
 }
@@ -1463,11 +1476,41 @@ label > span {
 }
 
 .file-card-preview {
+  position: relative;
   display: grid;
   place-items: center;
-  min-height: 96px;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--color-surface-secondary);
+}
+
+.file-card-preview .entry-thumb,
+.file-card-preview .entry-thumb-loading {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+.file-card-preview .entry-icon.file,
+.file-card-preview .entry-icon.image {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.file-card-preview .entry-icon.file svg,
+.file-card-preview .entry-icon.image svg {
+  width: 32px;
+  height: 32px;
+}
+
+.file-card-preview .entry-icon.folder.large {
+  width: 64px;
+  height: 64px;
 }
 
 .file-card-name {
@@ -3720,3 +3763,126 @@ label > span {
   gap: 2px;
 }
 
+
+/* ==========================================================================
+   v0.10.2 shares, profiles and trash details
+   ========================================================================== */
+.shares-received-table {
+  min-width: 960px;
+}
+
+.share-received-row,
+.trash-child-row {
+  transition: background var(--motion-fast);
+}
+
+.share-received-row:hover,
+.trash-child-row:hover {
+  background: var(--color-surface-hover);
+}
+
+.share-received-row.selected,
+.trash-child-row.selected {
+  background: var(--color-accent-soft);
+}
+
+.share-received-row:focus-visible,
+.trash-child-row:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.shares-name-cell {
+  align-items: flex-start;
+}
+
+.shares-name-cell .file-name-button {
+  width: auto;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.shares-source-path {
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shares-user-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.shares-user-link:hover {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.shares-user-link:hover strong {
+  text-decoration: underline;
+}
+
+.user-profile-card .profile-hero-info h2 {
+  margin: 0;
+}
+
+.user-profile-card .profile-hero-info .cell-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.trash-detail-body {
+  display: grid;
+  gap: 14px;
+}
+
+.trash-detail-summary,
+.trash-browser,
+.trash-child-detail {
+  display: grid;
+  gap: 10px;
+}
+
+.trash-child-detail {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-secondary);
+}
+
+.trash-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.trash-breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.trash-children-table {
+  min-width: 640px;
+}
+
+@media (max-width: 720px) {
+  .trash-detail-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 24px);
+  }
+}

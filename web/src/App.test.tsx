@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
@@ -1410,12 +1410,12 @@ describe("App shell and routes", () => {
     renderAppAt("/files");
 
     expect(await screen.findByText("说明.txt")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "项目资料" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "项目资料" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "上传" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "新建文件夹" })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("搜索当前目录"), { target: { value: "项目" } });
-    expect(screen.getByRole("link", { name: "项目资料" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "项目资料" })).toBeInTheDocument();
     expect(screen.queryByText("说明.txt")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "网格视图" }));
@@ -1490,7 +1490,7 @@ describe("App shell and routes", () => {
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
 
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     expect(await screen.findByRole("heading", { name: "详情" })).toBeInTheDocument();
     expect(screen.getAllByText("个人空间").length).toBeGreaterThan(0);
 
@@ -1510,7 +1510,7 @@ describe("App shell and routes", () => {
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
 
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "删除" }));
 
     expect(await screen.findByRole("heading", { name: "移入回收站" })).toBeInTheDocument();
@@ -1527,10 +1527,11 @@ describe("App shell and routes", () => {
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
 
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "移动到…" }));
 
-    const folderButton = await screen.findByRole("button", { name: "项目资料" });
+    const moveDialog = await screen.findByRole("dialog", { name: /移动/ });
+    const folderButton = within(moveDialog).getByRole("button", { name: "项目资料" });
     fireEvent.click(folderButton);
     const moveButton = await screen.findByRole("button", { name: "移动到此目录" });
     await waitFor(() => expect(moveButton).not.toBeDisabled());
@@ -1581,7 +1582,7 @@ describe("App shell and routes", () => {
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
 
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     expect(await screen.findByRole("heading", { name: "详情" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "重命名" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
@@ -1779,7 +1780,7 @@ describe("App shell and routes", () => {
     mockApi();
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "分享链接" }));
 
     expect(await screen.findByRole("heading", { name: "分享“说明.txt”" })).toBeInTheDocument();
@@ -1840,7 +1841,7 @@ describe("App shell and routes", () => {
     });
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "分享链接" }));
     await screen.findByRole("heading", { name: "分享“说明.txt”" });
 
@@ -2042,7 +2043,7 @@ describe("App shell and routes", () => {
     mockApi();
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "复制到…" }));
 
     const nameInput = await screen.findByLabelText("新文件名称");
@@ -2215,7 +2216,7 @@ describe("App shell and routes", () => {
     });
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
 
     fireEvent.click(await screen.findByRole("tab", { name: "版本历史" }));
     expect(await screen.findByText("当前 v2")).toBeInTheDocument();
@@ -2242,7 +2243,7 @@ describe("App shell and routes", () => {
     mockApi();
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
     fireEvent.click(await screen.findByRole("button", { name: "上传新版本" }));
 
     expect(
@@ -2493,7 +2494,7 @@ describe("App shell and routes", () => {
     mockApi();
 
     renderAppAt("/files/space/019b0000-0000-7000-8000-000000000101");
-    fireEvent.click(await screen.findByRole("button", { name: "说明.txt" }));
+    fireEvent.doubleClick(await screen.findByRole("button", { name: "说明.txt" }));
 
     expect(await screen.findByText("文本")).toBeInTheDocument();
     expect(screen.getByText("文件 ID")).toBeInTheDocument();

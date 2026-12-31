@@ -202,6 +202,28 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     assert_eq!(items[0]["spaceId"], alice_space.to_string());
     assert_eq!(items[0]["permission"], "viewer");
     assert_eq!(items[0]["granteeType"], "user");
+    assert_eq!(items[0]["spaceKind"], "personal");
+    assert_eq!(items[0]["sourcePath"], "/Parent/Shared");
+    assert!(items[0]["grantId"].is_string());
+    assert_eq!(items[0]["sharedBy"]["displayName"], "alice");
+    assert_eq!(items[0]["sharedBy"]["userId"], alice.to_string());
+
+    // Tenant-scoped public profile endpoint is available to other users.
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            &format!("/api/v1/users/{alice}/profile"),
+            &bob_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let profile = json_body(response).await;
+    assert_eq!(profile["id"], alice.to_string());
+    assert_eq!(profile["displayName"], "alice");
+    assert!(profile.get("email").is_none());
 
     // Outgoing list is visible to the grantor/admin; Bob has none.
     let response = send(

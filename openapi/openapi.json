@@ -6897,6 +6897,47 @@
       }
     },
     "/api/v1/trash/{node_id}": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Fetch read-only metadata for one trashed node.",
+        "operationId": "getTrashEntry",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed node ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trash entry details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Trash entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "trash"
@@ -6921,6 +6962,62 @@
           },
           "404": {
             "description": "Trash entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{node_id}/entries": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "List direct trashed children of a trashed folder for read-only browsing.",
+        "operationId": "listTrashChildren",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed folder ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trashed child entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TrashEntryDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Trash entry is not a folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Trash folder not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -7448,6 +7545,49 @@
           },
           "404": {
             "description": "Avatar not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{user_id}/profile": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Fetch a tenant-scoped public profile for an active user.",
+        "operationId": "getUserProfile",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Target user ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User public profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -10906,11 +11046,13 @@
       "ReceivedShareDto": {
         "type": "object",
         "required": [
+          "grantId",
           "kind",
           "nodeId",
           "name",
           "spaceId",
           "spaceName",
+          "spaceKind",
           "permission",
           "effect",
           "granteeType",
@@ -10933,6 +11075,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "grantId": {
+            "type": "string",
+            "format": "uuid"
           },
           "granteeId": {
             "type": "string",
@@ -10961,6 +11107,16 @@
           "permission": {
             "type": "string"
           },
+          "sharedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SharedByDto"
+              }
+            ]
+          },
           "sizeBytes": {
             "type": [
               "integer",
@@ -10968,12 +11124,27 @@
             ],
             "format": "int64"
           },
+          "sourcePath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "spaceId": {
             "type": "string",
             "format": "uuid"
           },
+          "spaceKind": {
+            "type": "string"
+          },
           "spaceName": {
             "type": "string"
+          },
+          "teamName": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "updatedAt": {
             "type": "string",
@@ -11449,6 +11620,40 @@
             ],
             "format": "int64",
             "description": "Offset (default 0)."
+          }
+        }
+      },
+      "SharedByDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -12164,6 +12369,84 @@
           }
         }
       },
+      "TrashDetailDto": {
+        "type": "object",
+        "required": [
+          "kind",
+          "nodeId",
+          "name",
+          "spaceId",
+          "spaceName",
+          "deletedAt",
+          "purgeAfter"
+        ],
+        "properties": {
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "deletedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "originalPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purgeAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sizeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "spaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "spaceName": {
+            "type": "string"
+          }
+        }
+      },
       "TrashEntryDto": {
         "type": "object",
         "required": [
@@ -12559,6 +12842,45 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "UserProfileDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "displayName",
+          "createdAt"
+        ],
+        "properties": {
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statusEmoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

@@ -434,7 +434,8 @@ test("settings overview light desktop", async ({ page }) => {
 
 test("details drawer light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
-  await page.getByRole("button", { name: "report.txt", exact: true }).click();
+  await page.getByRole("button", { name: "更多操作 report.txt" }).click();
+  await page.getByRole("menuitem", { name: "详情" }).click();
   const dialog = page.getByRole("dialog", { name: "文件详情" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("tab", { name: "评论" }).click();
@@ -445,7 +446,8 @@ test("details drawer light desktop", async ({ page }) => {
 
 test("details versions tab light desktop", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
-  await page.getByRole("button", { name: "report.txt", exact: true }).click();
+  await page.getByRole("button", { name: "更多操作 report.txt" }).click();
+  await page.getByRole("menuitem", { name: "详情" }).click();
   const dialog = page.getByRole("dialog", { name: "文件详情" });
   await dialog.getByRole("tab", { name: "版本历史" }).click();
   await expect(dialog.getByText("当前 v2")).toBeVisible();

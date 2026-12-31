@@ -101,13 +101,51 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
         ? createSpaceTag(spaceId, input.name)
         : createPersonalTag(input.name),
     onMutate: () => setActionError(null),
-    onSuccess: async (_tag, input) => {
+    onSuccess: async (tag, input) => {
+      const key = ["node-tags", nodeId] as const;
+      await queryClient.cancelQueries({ queryKey: key });
+      const current = queryClient.getQueryData<NodeTagsDto>(key) ?? {
+        space: [],
+        personal: [],
+      };
+      const group = input.kind === "space" ? "space" : "personal";
+      let applied = true;
+      if (!current[group].some((item) => item.id === tag.id)) {
+        setPendingTagIds((previous) => new Set(previous).add(tag.id));
+        try {
+          const nextIds = [...current[group].map((item) => item.id), tag.id];
+          const updated = await setNodeTags(
+            nodeId,
+            input.kind === "space" ? nextIds : undefined,
+            input.kind === "personal" ? nextIds : undefined,
+          );
+          queryClient.setQueryData<NodeTagsDto>(key, updated);
+        } catch (error) {
+          applied = false;
+          setActionError(error instanceof Error ? error.message : "应用新标签失败");
+          toast.notify(
+            error instanceof Error ? error.message : "应用新标签失败",
+            "error",
+          );
+        } finally {
+          setPendingTagIds((previous) => {
+            const next = new Set(previous);
+            next.delete(tag.id);
+            return next;
+          });
+        }
+      }
       if (input.kind === "space") {
         setSpaceTagName("");
         await queryClient.invalidateQueries({ queryKey: ["space-tags", spaceId] });
       } else {
         setPersonalTagName("");
         await queryClient.invalidateQueries({ queryKey: ["personal-tags"] });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["node-tags", nodeId] });
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
+      if (applied) {
+        toast.notify(`已创建并应用标签 #${tag.name}`, "success");
       }
     },
     onError: (error) => {
@@ -192,8 +230,11 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
   return (
     <section aria-label="标签" aria-busy={toggleTagMutation.isPending || undefined}>
       <h3>标签</h3>
+      <strong className="field-label">已应用标签</strong>
       {assignedSpace.length + assignedPersonal.length === 0 ? (
-        <p className="settings-note">暂无标签</p>
+        <p className="settings-note">
+          尚未应用标签。可在下方新建并直接应用，或点击已有标签应用到当前文件。
+        </p>
       ) : (
         <div className="tag-list" aria-label="当前节点标签">
           {[...assignedSpace, ...assignedPersonal].map((tag) => (
@@ -211,6 +252,7 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
 
       <div>
         <strong className="field-label">空间标签</strong>
+        <p className="settings-note">点击标签可应用到当前文件；新建后会立即应用。</p>
         {spaceTagsQuery.isPending ? (
           <SectionSkeleton label="正在加载空间标签" rows={1} />
         ) : spaceTagsQuery.isError ? (
@@ -256,7 +298,7 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
               disabled={createTagMutation.isPending || !spaceTagName.trim()}
             >
               <Plus size={14} aria-hidden="true" />
-              添加空间标签
+              新建并应用空间标签
             </button>
           </form>
         ) : null}
@@ -264,6 +306,7 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
 
       <div>
         <strong className="field-label">个人标签</strong>
+        <p className="settings-note">个人标签仅自己可见；新建后会立即应用到当前文件。</p>
         {personalTagsQuery.isPending ? (
           <SectionSkeleton label="正在加载个人标签" rows={1} />
         ) : personalTagsQuery.isError ? (
@@ -319,7 +362,7 @@ export function NodeTagsSection({ nodeId, spaceId, canEdit }: NodeTagsSectionPro
             disabled={createTagMutation.isPending || !personalTagName.trim()}
           >
             <Plus size={14} aria-hidden="true" />
-            添加个人标签
+            新建并应用个人标签
           </button>
         </form>
       </div>

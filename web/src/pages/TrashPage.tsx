@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, Folder, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { CheckSquare, Eye, Folder, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import {
   clearTrash,
   fetchTrash,
   fetchTrashBatch,
+  fetchTrashChildren,
+  fetchTrashDetail,
   purgeTrashBatch,
   purgeTrashEntry,
   restoreTrashBatch,
@@ -46,10 +49,328 @@ function batchStatusLabel(status: string) {
   }
 }
 
+interface TrashDetailDialogProps {
+  root: TrashEntryDto | null;
+  restoring: boolean;
+  onClose: () => void;
+  onRestore: (entry: TrashEntryDto) => void;
+  onPurge: (entry: TrashEntryDto) => void;
+}
+
+function TrashDetailDialog({
+  root,
+  restoring,
+  onClose,
+  onRestore,
+  onPurge,
+}: TrashDetailDialogProps) {
+  const [trail, setTrail] = useState<TrashEntryDto[]>([]);
+  const [selectedChild, setSelectedChild] = useState<TrashEntryDto | null>(null);
+
+  useEffect(() => {
+    if (!root) return;
+    setTrail(root.kind === "folder" ? [root] : []);
+    setSelectedChild(null);
+  }, [root]);
+
+  const currentFolder = trail.length > 0 ? trail[trail.length - 1]! : null;
+  const rootDetailQuery = useQuery({
+    queryKey: ["trash-detail", root?.nodeId],
+    queryFn: () => fetchTrashDetail(root!.nodeId),
+    enabled: Boolean(root),
+    retry: false,
+  });
+  const childDetailQuery = useQuery({
+    queryKey: ["trash-detail", selectedChild?.nodeId],
+    queryFn: () => fetchTrashDetail(selectedChild!.nodeId),
+    enabled: Boolean(selectedChild),
+    retry: false,
+  });
+  const childrenQuery = useQuery({
+    queryKey: ["trash-children", currentFolder?.nodeId],
+    queryFn: () => fetchTrashChildren(currentFolder!.nodeId),
+    enabled: Boolean(currentFolder),
+    retry: false,
+  });
+
+  if (!root) return null;
+  const rootDetail = rootDetailQuery.data;
+  const activeDetail = selectedChild ? childDetailQuery.data ?? selectedChild : rootDetail ?? root;
+  const activeOriginalPath = selectedChild
+    ? childDetailQuery.data?.originalPath ?? selectedChild.name
+    : rootDetail?.originalPath ?? root.name;
+
+  return (
+    <Dialog.Root
+      open={Boolean(root)}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Content className="dialog-content dialog-wide trash-detail-dialog" aria-describedby={undefined}>
+          <div className="dialog-head">
+            <Dialog.Title>回收站详情</Dialog.Title>
+            <Dialog.Close asChild>
+              <button className="icon-button" type="button" aria-label="关闭回收站详情">
+                <X size={18} />
+              </button>
+            </Dialog.Close>
+          </div>
+
+          <div className="dialog-description trash-detail-body">
+            <section className="trash-detail-summary" aria-label="根条目详情">
+              <strong>{root.name}</strong>
+              {rootDetailQuery.isPending ? (
+                <p className="settings-note">正在加载详情…</p>
+              ) : rootDetailQuery.isError ? (
+                <p className="form-error" role="alert">{rootDetailQuery.error.message}</p>
+              ) : (
+                <dl className="detail-list">
+                  <div>
+                    <dt>类型</dt>
+                    <dd>{rootDetail?.kind === "folder" ? "文件夹" : "文件"}</dd>
+                  </div>
+                  {rootDetail?.sizeBytes != null ? (
+                    <div>
+                      <dt>大小</dt>
+                      <dd>{formatBytes(rootDetail.sizeBytes)}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt>原空间</dt>
+                    <dd>{rootDetail?.spaceName ?? root.spaceName}</dd>
+                  </div>
+                  <div>
+                    <dt>原路径</dt>
+                    <dd>
+                      <code>{rootDetail?.originalPath ?? root.name}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>删除时间</dt>
+                    <dd>{formatDate(rootDetail?.deletedAt ?? root.deletedAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>保留至</dt>
+                    <dd>{formatDate(rootDetail?.purgeAfter ?? root.purgeAfter)}</dd>
+                  </div>
+                  {rootDetail?.deletedByName ? (
+                    <div>
+                      <dt>删除者</dt>
+                      <dd>{rootDetail.deletedByName}</dd>
+                    </div>
+                  ) : null}
+                  {rootDetail?.contentType ? (
+                    <div>
+                      <dt>内容类型</dt>
+                      <dd>{rootDetail.contentType}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              )}
+            </section>
+
+            {root.kind === "folder" ? (
+              <section className="trash-browser" aria-label="回收站文件夹浏览">
+                <nav className="trash-breadcrumb" aria-label="回收站目录路径">
+                  {trail.map((item, index) => (
+                    <span key={item.nodeId} className="trash-breadcrumb-item">
+                      {index > 0 ? <span aria-hidden="true">/</span> : null}
+                      <button
+                        className="crumb"
+                        type="button"
+                        onClick={() => {
+                          setTrail(trail.slice(0, index + 1));
+                          setSelectedChild(null);
+                        }}
+                      >
+                        {item.name}
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+                {childrenQuery.isPending ? (
+                  <p className="settings-note">正在加载目录内容…</p>
+                ) : childrenQuery.isError ? (
+                  <p className="form-error" role="alert">{childrenQuery.error.message}</p>
+                ) : (childrenQuery.data ?? []).length === 0 ? (
+                  <p className="workspace-notice">此文件夹为空。</p>
+                ) : (
+                  <div className="simple-table-wrap">
+                    <table className="simple-table trash-children-table">
+                      <thead>
+                        <tr>
+                          <th>名称</th>
+                          <th>类型</th>
+                          <th>大小</th>
+                          <th>删除时间</th>
+                          <th>保留至</th>
+                          <th>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(childrenQuery.data ?? []).map((child) => {
+                          const selected = selectedChild?.nodeId === child.nodeId;
+                          return (
+                            <tr
+                              key={entryKey(child)}
+                              className={`trash-child-row${selected ? " selected" : ""}`}
+                              tabIndex={0}
+                              aria-selected={selected}
+                              onClick={() => setSelectedChild(child)}
+                              onDoubleClick={(event) => {
+                                if (
+                                  event.target instanceof Element &&
+                                  event.target.closest("button, a, input")
+                                ) {
+                                  return;
+                                }
+                                if (child.kind === "folder") {
+                                  setTrail([...trail, child]);
+                                  setSelectedChild(null);
+                                }
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget) return;
+                                if (event.key === "Enter" && child.kind === "folder") {
+                                  event.preventDefault();
+                                  setTrail([...trail, child]);
+                                  setSelectedChild(null);
+                                } else if (event.key === " ") {
+                                  event.preventDefault();
+                                  setSelectedChild(child);
+                                }
+                              }}
+                            >
+                              <td>
+                                <div className="file-name-cell">
+                                  <span className={`entry-icon ${child.kind === "folder" ? "folder" : "file"}`} aria-hidden="true">
+                                    {child.kind === "folder" ? <Folder size={16} /> : "FILE"}
+                                  </span>
+                                  <span className="file-name">{child.name}</span>
+                                </div>
+                              </td>
+                              <td>{child.kind === "folder" ? "文件夹" : "文件"}</td>
+                              <td>{child.sizeBytes == null ? "—" : formatBytes(child.sizeBytes)}</td>
+                              <td>{formatDate(child.deletedAt)}</td>
+                              <td>{formatDate(child.purgeAfter)}</td>
+                              <td>
+                                {child.kind === "folder" ? (
+                                  <button
+                                    className="button secondary compact"
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setTrail([...trail, child]);
+                                      setSelectedChild(null);
+                                    }}
+                                  >
+                                    进入
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="button secondary compact"
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setSelectedChild(child);
+                                    }}
+                                  >
+                                    详情
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {selectedChild ? (
+                  <div className="trash-child-detail" aria-label="已选子项详情">
+                    <strong>{activeDetail.name}</strong>
+                    {childDetailQuery.isPending ? (
+                      <p className="settings-note">正在加载子项详情…</p>
+                    ) : childDetailQuery.isError ? (
+                      <p className="form-error" role="alert">{childDetailQuery.error.message}</p>
+                    ) : (
+                      <dl className="detail-list">
+                        <div>
+                          <dt>类型</dt>
+                          <dd>{activeDetail.kind === "folder" ? "文件夹" : "文件"}</dd>
+                        </div>
+                        {activeDetail.sizeBytes != null ? (
+                          <div>
+                            <dt>大小</dt>
+                            <dd>{formatBytes(activeDetail.sizeBytes)}</dd>
+                          </div>
+                        ) : null}
+                        <div>
+                          <dt>原路径</dt>
+                          <dd>
+                            <code>{activeOriginalPath}</code>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>删除时间</dt>
+                          <dd>{formatDate(activeDetail.deletedAt)}</dd>
+                        </div>
+                        <div>
+                          <dt>保留至</dt>
+                          <dd>{formatDate(activeDetail.purgeAfter)}</dd>
+                        </div>
+                      </dl>
+                    )}
+                    <p className="settings-note">
+                      只读浏览：子项不支持单独恢复或永久删除，请对回收站根条目执行操作。
+                    </p>
+                  </div>
+                ) : null}
+              </section>
+            ) : (
+              <p className="settings-note">文件详情为只读；可通过下方按钮恢复或永久删除该回收站条目。</p>
+            )}
+          </div>
+
+          <div className="dialog-actions">
+            <button
+              className="button secondary"
+              type="button"
+              disabled={restoring}
+              onClick={() => onRestore(root)}
+            >
+              <RotateCcw size={14} />
+              恢复
+            </button>
+            <button
+              className="button danger"
+              type="button"
+              onClick={() => onPurge(root)}
+            >
+              <Trash2 size={14} />
+              永久删除
+            </button>
+            <Dialog.Close asChild>
+              <button className="button secondary" type="button">
+                关闭
+              </button>
+            </Dialog.Close>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function TrashPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [purgeTarget, setPurgeTarget] = useState<TrashEntryDto | null>(null);
+  const [detailRoot, setDetailRoot] = useState<TrashEntryDto | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmBatch, setConfirmBatch] = useState<PendingBatchConfirm>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
@@ -84,6 +405,7 @@ export function TrashPage() {
     mutationFn: (entry: TrashEntryDto) => restoreTrashEntry(entry),
     onSuccess: async (_data, entry) => {
       toast.notify(`已恢复 ${entry.name}`, "success");
+      if (detailRoot?.nodeId === entry.nodeId) setDetailRoot(null);
       setSelected((current) => {
         const next = new Set(current);
         next.delete(entryKey(entry));
@@ -101,6 +423,7 @@ export function TrashPage() {
     onSuccess: async (_data, entry) => {
       toast.notify(`已永久删除 ${entry.name}`, "success");
       setPurgeTarget(null);
+      if (detailRoot?.nodeId === entry.nodeId) setDetailRoot(null);
       setSelected((current) => {
         const next = new Set(current);
         next.delete(entryKey(entry));
@@ -341,7 +664,18 @@ export function TrashPage() {
               </thead>
               <tbody>
                 {entries.map((entry) => (
-                  <tr key={entryKey(entry)}>
+                  <tr
+                    key={entryKey(entry)}
+                    onDoubleClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("button, input, a, label")
+                      ) {
+                        return;
+                      }
+                      setDetailRoot(entry);
+                    }}
+                  >
                     <td>
                       <input
                         type="checkbox"
@@ -369,6 +703,15 @@ export function TrashPage() {
                     <td>{formatDate(entry.purgeAfter)}</td>
                     <td>
                       <div className="trash-actions">
+                        <button
+                          className="button secondary compact"
+                          type="button"
+                          aria-label={`详情 ${entry.name}`}
+                          onClick={() => setDetailRoot(entry)}
+                        >
+                          <Eye size={14} />
+                          详情
+                        </button>
                         <button
                           className="button secondary compact"
                           type="button"
@@ -401,6 +744,18 @@ export function TrashPage() {
           </div>
         </div>
       )}
+
+      <TrashDetailDialog
+        root={detailRoot}
+        restoring={restoreMutation.isPending || batchRunning}
+        onClose={() => setDetailRoot(null)}
+        onRestore={(entry) => restoreMutation.mutate(entry)}
+        onPurge={(entry) => {
+          purgeMutation.reset();
+          setDetailRoot(null);
+          setPurgeTarget(entry);
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(purgeTarget)}

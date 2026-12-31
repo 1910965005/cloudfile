@@ -993,6 +993,53 @@ pub async fn delete_avatar(
     Ok(Json(AuthMeResponse::from_context_user(&context, &user)))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserProfileDto {
+    pub id: Uuid,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    pub status_emoji: Option<String>,
+    pub status_text: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Fetch a tenant-scoped public profile for an active user.
+#[utoipa::path(
+    get,
+    path = "/api/v1/users/{user_id}/profile",
+    tag = "users",
+    operation_id = "getUserProfile",
+    params(("user_id" = Uuid, Path, description = "Target user ID")),
+    responses(
+        (status = 200, description = "User public profile", body = UserProfileDto),
+        (status = 404, description = "User not found", body = crate::http::error::ErrorResponse)
+    )
+)]
+pub async fn get_user_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<UserProfileDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    let profile = identity::get_public_user_profile(db, context.user.tenant_id, user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("user not found"))?;
+    Ok(Json(UserProfileDto {
+        id: profile.id,
+        avatar_url: identity::avatar_url(
+            profile.id,
+            profile.avatar_object_key.is_some(),
+            profile.avatar_updated_at,
+        ),
+        display_name: profile.display_name,
+        status_emoji: profile.status_emoji,
+        status_text: profile.status_text,
+        created_at: profile.created_at,
+    }))
+}
+
 /// Fetch a user's avatar bytes within the current tenant.
 #[utoipa::path(
     get,
