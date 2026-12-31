@@ -1,6 +1,7 @@
 name: Temp CLI Help Snapshot
 
 on:
+  push:
   workflow_dispatch:
 
 permissions:
