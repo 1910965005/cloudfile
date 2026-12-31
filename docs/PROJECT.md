@@ -2,9 +2,9 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前版本**：`v0.10.1`（P0-1 上传控制面/数据面分离与安全/一致性修复，含迁移 `0028_upload_control_plane.sql`；Release run `52857119699` 成功；历史 `v0.10.0`、`v0.9.0`、`v0.8.1`、F4/F3/F2/F1/F0 与 M18/M19/M20；未创建 `v0.5.0` tag；更早版本为历史版本）
-- **代码基线**：`main`（`v0.10.1` 已发布，tag `v0.10.1` 指向 `227a6f0`，验收见 [P0-1 验收](p0-1-acceptance.md)；`v0.10.0` 验收见 [v0.10 验收](v0.10-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：`v0.10.1` 补丁版已发布（P0-1 上传/外部 I/O 事务边界修复与 P0-2/P0-5/P0-6 同批修复；全量 CI、Release workflow 与本地容器验收通过）；M17 可观测性 A 已取消
+- **当前版本**：`v0.10.2`（Web 文件交互/缩略图/标签/共享/回收站/设置修复，无新增迁移；发布验证待回填；历史 `v0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `v0.10.0`、`v0.9.0`、`v0.8.1`、F4/F3/F2/F1/F0 与 M18/M19/M20；未创建 `v0.5.0` tag；更早版本为历史版本）
+- **代码基线**：`main`（`v0.10.2` 发布准备，PR #79 merge `3127fc8`，验收见 [v0.10.2 验收](v0.10.2-acceptance.md)；历史 `v0.10.1` tag `227a6f0` 验收见 [P0-1 验收](p0-1-acceptance.md)；`v0.10.0` 验收见 [v0.10 验收](v0.10-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：`v0.10.2` Web 补丁发布准备（8 项 Web 交互与 API 支撑增强已合并且全量 CI 通过）；`v0.10.3` CLI 批次随后交付；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md) · [P0-1 验收](p0-1-acceptance.md) · [v0.10 规划](v0.10-kernel-cli-web-plan.md)
 
@@ -23,7 +23,7 @@
 | 同步 | 持久化 `sync_change`/`space_sync_state`、快照/增量游标 `v2:<generation>:<seq>`（旧 v1 返回 410 reset）、`kind` + `nodeId` 事件、SSE 唤醒提示、compaction/prune、Web SSE 查询缓存失效 |
 | 运维与安全 | `/metrics`、`x-request-id`、分类限流/并发保护、M18 Redis 共享限流、M19 Nginx 边缘限速（默认关闭、显式受信代理、统一 429/透传）、M20 TOTP 安全中心、`/healthz`/`/readyz`、管理员运维摘要/空间配额/应急模式、审计日志、多队列 Worker 隔离（cleanup/copy/scan/preview）、生产 Compose 与 Nginx Web 镜像、当前源码/外部 overlay 冒烟 |
 | 质量门禁 | Rust fmt/clippy/全量测试（含 SQLx 集成测试与 cloudfile-cli 真实 API 集成测试）、F2 旧库升级/最终 node schema/schema parity/幂等/并发/冲突测试、配置 schema/严格校验/未知变量与 secret 脱敏测试、RustFS 兼容套件、OpenAPI/Web schema 漂移检查、配置文档/`.env.example` 生成 diff 检查、Web Vitest 与生产构建、Nginx 边缘配置/容器回归、当前源码栈与外部 overlay 真实启动、生产 Compose 组模板校验、`cargo deny`、当前源码镜像 Trivy 扫描、`db check` 与备份恢复演练（见 [F2 验收](f2-acceptance.md)、[F1 验收](f1-acceptance.md) 与 [F0 验收](f0-acceptance.md)） |
-| 发布与部署 | 当前生产发布 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1 上传控制面/数据面分离与安全/一致性修复，迁移 `0028`；Release run `52857119699` 成功）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次）、[`v0.9.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.9.0)、[`v0.8.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.1)、[`v0.8.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.0)、[`v0.7.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.7.0)、[`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)、[`v0.5.13`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.13)、[`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9) 等；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
+| 发布与部署 | 当前生产发布 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1 上传控制面/数据面分离与安全/一致性修复，迁移 `0028`；Release run `52857119699` 成功；`v0.10.2` 发布准备中）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次）、[`v0.9.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.9.0)、[`v0.8.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.1)、[`v0.8.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.8.0)、[`v0.7.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.7.0)、[`v0.6.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.6.0)、[`v0.5.13`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.13)、[`v0.5.9`](https://github.com/1910965005/cloudfile/releases/tag/v0.5.9) 等；统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）、公开 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64）与 GitHub Release；生产 Compose 组位于 `deploy/compose/`（基础内部网络 + HTTP/Caddy HTTPS/源码构建/Redis/外部 DB/S3 overlay），`scripts/init-prod-env.sh` 生成密钥 |
 
 ## 架构一句话
 
@@ -110,6 +110,7 @@ gh pr checks --watch
 
 ## 当前边界（未实现/后续讨论项）
 
+- **v0.10.2 已准备发布（Web 交互/共享/回收站增强）**：文件单击选中/双击打开、网格缩略图铺满、标签新建即应用、共享来源路径/共享者资料页、回收站只读详情、设置导航选中态修复；详见 [v0.10.2 验收](v0.10.2-acceptance.md)。
 - **v0.10.1 已发布（P0-1）**：上传/外部 S3 I/O 移出 PostgreSQL 事务/连接/行锁，CAS/lease + 短事务最终提交、Worker/崩溃恢复、预览 pack claim/finalize、上传流超时/并发与 DB pool 防护、P0-2/P0-5/P0-6 同批修复；新增迁移 `0028`；详见 [P0-1 验收](p0-1-acceptance.md)。
 - **v0.10 方向 1 已发布（随 `v0.10.0`）**：共享 Rust 客户端内核（`cloudfile-sdk`/`transfer`/`store`/`sync` + `cloudfile-client`）、CLI「内核库 + 外壳」拆分（同步状态升级为 `version: 2` 干净 JSON，旧 v1 不兼容需 `sync pull --reset`）、Web `PlatformProvider` 平台边界（13 张视觉基线零变化）；K0–K7 共 13 个 PR 已收口；SQLite/内容缓存仅定义 trait/DDL/文档，不引入 `sqlx`/`rusqlite`；无新增服务端 API/迁移。详见 [v0.10 规划](v0.10-kernel-cli-web-plan.md)、[v0.10.0 验收](v0.10-acceptance.md) 与 [STATUS.md](STATUS.md)。
 - CLI 后续（历史记录，部分纳入 v0.10 规划）：`sync watch` SSE/文件事件、后台守护进程/FUSE 挂载、凭据 keyring、多平台自动发布流水线扩展；

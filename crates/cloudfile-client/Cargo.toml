@@ -1,6 +1,6 @@
 [package]
 name = "cloudfile-client"
-version = "0.10.1"
+version = "0.10.2"
 edition = "2024"
 publish = false
 description = "Facade and high-level domain services for the shared cloudfile client kernel"
