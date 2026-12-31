@@ -871,15 +871,14 @@ async fn resolve_ls_scope(
     target: Option<&str>,
     path: Option<&str>,
 ) -> CliResult<(Uuid, String)> {
-    let default_ref = config.default_space.as_deref();
     let Some(target) = target.map(str::trim).filter(|value| !value.is_empty()) else {
-        let space = resolve_default_space(client, default_ref, None).await?;
+        let space = resolve_default_space(client, config, None).await?;
         return Ok((space.id, path.unwrap_or("").to_owned()));
     };
     if let Some(second) = path {
         let (space_ref, prefix) = split_remote_target(target);
         let space =
-            resolve_default_space(client, default_ref, Some(space_ref.unwrap_or(target))).await?;
+            resolve_default_space(client, config, Some(space_ref.unwrap_or(target))).await?;
         let mut combined = prefix.trim_matches('/').to_owned();
         if !combined.is_empty() {
             combined.push('/');
@@ -889,14 +888,14 @@ async fn resolve_ls_scope(
     }
     let (space_ref, target_path) = split_remote_target(target);
     if let Some(space_ref) = space_ref {
-        let space = resolve_default_space(client, default_ref, Some(space_ref)).await?;
+        let space = resolve_default_space(client, config, Some(space_ref)).await?;
         return Ok((space.id, target_path.to_owned()));
     }
     if Uuid::parse_str(target).is_ok() {
-        let space = resolve_default_space(client, default_ref, Some(target)).await?;
+        let space = resolve_default_space(client, config, Some(target)).await?;
         return Ok((space.id, String::new()));
     }
-    let default_space = resolve_default_space(client, default_ref, None).await?;
+    let default_space = resolve_default_space(client, config, None).await?;
     match resolve_node_in_space(client, default_space.id, target).await {
         Ok(_) => Ok((default_space.id, target.to_owned())),
         Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND => {
@@ -1117,7 +1116,6 @@ async fn cmd_mkdir(
             "at least one folder path is required; usage: mkdir [-p] <path...>",
         ));
     }
-    let default_ref = config.default_space.as_deref();
     let parent_folder = if let Some(parent_id) = parent {
         Some(
             client
@@ -1127,10 +1125,10 @@ async fn cmd_mkdir(
     } else {
         None
     };
-    let parent_space = parent_folder
-        .as_ref()
-        .map(|folder| parse_uuid(expect_string(folder, "spaceId")?, "spaceId"))
-        .transpose()?;
+    let parent_space = match parent_folder.as_ref() {
+        Some(folder) => Some(parse_uuid(expect_string(folder, "spaceId")?, "spaceId")?),
+        None => None,
+    };
     let explicit_space = space_ref.map(str::trim).filter(|value| !value.is_empty());
     let mut dry_items = Vec::new();
     let mut results = Vec::new();
@@ -1150,7 +1148,7 @@ async fn cmd_mkdir(
             }
             None => explicit_space,
         };
-        let space = resolve_default_space(client, default_ref, selected_space).await?;
+        let space = resolve_default_space(client, config, selected_space).await?;
         if let Some(parent_space) = parent_space
             && parent_space != space.id
         {
