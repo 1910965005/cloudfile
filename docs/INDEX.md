@@ -51,8 +51,8 @@
 | [v0.9.0 公开链接/API Token/个人资料与配额增强](v0.9.0-profile-links-storage.md) | 已完成验收（v0.9.0） | 公开链接原链接/编辑、API Token 编辑/删除、头像/状态、个人空间配额、迁移 `0026`/`0027` |
 | [v0.8.1 Web 体验修复规范与验收](v0.8.1-web-experience.md) | 已完成验收（v0.8.1） | 字号/密度、详情 Tab、搜索/收藏视图、活动分段加载、上传队列与目录上传、共享来源导航、设置二级页与第二阶段提醒 |
 | [F3 后续功能与权限增强验收](f3-acceptance.md) | 当前有效（F3，v0.7.0） | F3-A–F3-F 验收矩阵、统一权限/deny/过期/批量授权、标签/收藏/评论、统一搜索与 include 聚合、迁移 `0021`–`0025` 与发布清单 |
-| [v0.10.2 Web 交互与共享/回收站增强验收](v0.10.2-acceptance.md) | `v0.10.2` 发布准备（PR #79） | 文件选择/双击、网格缩略图、标签自动应用、共享信息/资料页、回收站只读详情、设置导航
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.10.2` Web 增强发布准备、`v0.10.1` / `v0.10.0` / `v0.9.0` 历史基线、M21-M23 冻结、M17 取消与已知缺口 |
+| [v0.10.2 Web 交互与共享/回收站增强验收](v0.10.2-acceptance.md) | 已完成发布验收（`v0.10.2` tag `f53cff7`，Release run `53011779415`） | 文件选择/双击、网格缩略图、标签自动应用、共享信息/资料页、回收站只读详情、设置导航
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.10.2` Web 增强已发布、`v0.10.1` / `v0.10.0` / `v0.9.0` 历史基线、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
@@ -71,7 +71,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试、配置 schema/漂移测试、CLI mock 测试与 `config check --role all --json`）、`OpenAPI contract + Web`（含配置文档/`.env.example` 生成 diff 检查、Web 类型检查/Vitest/构建与 Playwright 视觉回归）、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、API 容器内 `config check`、`db check` 与备份恢复演练）。
-- 当前版本为 `v0.10.2` Web 交互与共享/回收站增强（发布准备，PR #79 merge `3127fc8`，见 [v0.10.2 验收](v0.10.2-acceptance.md)）；历史 `v0.10.1` P0-1 上传事务边界修复已发布（tag `227a6f0`，Release run `52857119699`）；历史基线 `v0.10.0`（方向 1 基础批次，见 [v0.10 验收](v0.10-acceptance.md)）、`v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）及更早版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前版本为 `v0.10.2` Web 交互与共享/回收站增强（已发布，tag `f53cff7`，Release run `53011779415`；见 [v0.10.2 验收](v0.10.2-acceptance.md)）；历史 `v0.10.1` P0-1 上传事务边界修复已发布（tag `227a6f0`，Release run `52857119699`）；历史基线 `v0.10.0`（方向 1 基础批次，见 [v0.10 验收](v0.10-acceptance.md)）、`v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）及更早版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - Playwright 视觉回归（路由 mock 截图，13 张 Linux 基线）已接入 `OpenAPI contract + Web` CI 门禁；v0.10 K6 要求 13 张基线零差异。现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest/独立测试、视觉回归、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担；v0.10 K1 起增加 Linux-only `kernel` job（内核测试/边界检查）。未接入完整后端 Playwright E2E；已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求

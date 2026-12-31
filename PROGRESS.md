@@ -1,12 +1,12 @@
 # PROGRESS
 
-> 当前阶段：`v0.10.2` Web 补丁发布准备（文件交互/缩略图/标签/共享/回收站/设置修复）
-> 版本状态：`v0.10.2` 发布准备完成（Release 验证待回填）；历史 `v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
+> 当前阶段：`v0.10.2` Web 补丁版已发布（文件交互/缩略图/标签/共享/回收站/设置修复）
+> 版本状态：`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；历史 `v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `v0.10.2` tag。
 
-## v0.10.2 Web 交互、共享信息与回收站详情（发布准备，Release 验证待回填）
+## v0.10.2 Web 交互、共享信息与回收站详情（已发布）
 
 > 分支：`fix/web-v0.10.2`；PR #79，CI run `53008178989` 全绿，merge `3127fc8`；验收记录：[docs/v0.10.2-acceptance.md](docs/v0.10.2-acceptance.md)。
 
@@ -17,7 +17,7 @@
 - [x] 回收站只读详情/文件夹逐级浏览 API 与前端详情弹窗（根条目操作）
 - [x] 设置概览按钮样式统一、设置导航精确选中态与回归测试
 - [x] OpenAPI/TS schema 重新生成；Rust/Web/视觉/边缘/供应链/Compose 全量 CI 通过
-- [ ] `v0.10.2` release PR 全量 CI 绿 → merge → tag `v0.10.2` → Release workflow/资产/镜像/Compose 冒烟/本地容器与文档回填
+- [x] release PR #81（merge `f53cff7`，CI run `53010251153`）全量 CI 全绿；tag `v0.10.2` 指向 `f53cff7`；Release run `53011779415` 成功（三平台 CLI+`SHA256SUMS`、GHCR 镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟）；本地容器已切换 `v0.10.2` 并验证 healthz version 0.10.2、readyz ok、Web 200、CLI 0.10.2、迁移 28、`db check` clean
 
 ## v0.10.1 P0-1 上传/外部 I/O 事务边界修复（已发布）
 
