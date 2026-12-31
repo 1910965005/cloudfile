@@ -1432,7 +1432,7 @@ describe("App shell and routes", () => {
     );
 
     expect(await screen.findByText("方案.txt")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "项目资料" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "项目资料" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "目录路径" })).toHaveTextContent("个人空间");
   });
 
@@ -2486,7 +2486,7 @@ describe("App shell and routes", () => {
 
     expect(await screen.findByText("方案.txt")).toBeInTheDocument();
     expect(
-      await screen.findByRole("button", { name: "项目资料" }),
+      await screen.findByRole("link", { name: "项目资料" }),
     ).toBeInTheDocument();
   });
 
