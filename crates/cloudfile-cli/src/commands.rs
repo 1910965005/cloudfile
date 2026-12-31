@@ -876,9 +876,11 @@ async fn resolve_ls_scope(
         return Ok((space.id, path.unwrap_or("").to_owned()));
     };
     if let Some(second) = path {
-        let (space_ref, prefix) = split_remote_target(target);
-        let space =
-            resolve_default_space(client, config, Some(space_ref.unwrap_or(target))).await?;
+        let (space_ref, prefix) = match split_remote_target(target) {
+            (Some(space_ref), prefix) => (space_ref, prefix),
+            (None, _) => (target, ""),
+        };
+        let space = resolve_default_space(client, config, Some(space_ref)).await?;
         let mut combined = prefix.trim_matches('/').to_owned();
         if !combined.is_empty() {
             combined.push('/');
