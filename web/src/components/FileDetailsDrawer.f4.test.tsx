@@ -122,16 +122,29 @@ function installDrawerApi(options?: {
   let nodeTags: NodeTagsDto = { space: [spaceTag], personal: [] };
   let comments = commentsFixture();
   let failPersonal = false;
+  const extraTags: TagDto[] = [];
   const calls = installF4Fetch(({ url, method, body }) => {
     const path = url.pathname;
     if (method === "GET" && path === `/api/v1/nodes/${nodeId}/tags`) {
       return jsonResponse(nodeTags);
     }
     if (method === "GET" && path === `/api/v1/spaces/${mockSpace.id}/tags`) {
-      return jsonResponse([spaceTag, secondSpaceTag]);
+      return jsonResponse([spaceTag, secondSpaceTag, ...extraTags.filter((tag) => !tag.ownerUserId)]);
     }
     if (method === "GET" && path === "/api/v1/tags/personal") {
-      return jsonResponse([personalTag]);
+      return jsonResponse([personalTag, ...extraTags.filter((tag) => Boolean(tag.ownerUserId))]);
+    }
+    if (method === "POST" && path === `/api/v1/spaces/${mockSpace.id}/tags`) {
+      const name = (body as { name: string }).name;
+      const tag: TagDto = { ...spaceTag, id: `tag-created-${extraTags.length + 1}`, name };
+      extraTags.push(tag);
+      return jsonResponse(tag, 201);
+    }
+    if (method === "POST" && path === "/api/v1/tags/personal") {
+      const name = (body as { name: string }).name;
+      const tag: TagDto = { ...personalTag, id: `tag-created-${extraTags.length + 1}`, name };
+      extraTags.push(tag);
+      return jsonResponse(tag, 201);
     }
     if (method === "GET" && path === `/api/v1/nodes/${nodeId}/comments`) {
       const limit = Number(url.searchParams.get("limit") ?? "50");
@@ -157,7 +170,7 @@ function installDrawerApi(options?: {
           500,
         );
       }
-      const allTags = [spaceTag, secondSpaceTag, personalTag];
+      const allTags = [spaceTag, secondSpaceTag, personalTag, ...extraTags];
       if (update.spaceTagIds) {
         nodeTags = {
           ...nodeTags,
@@ -292,6 +305,43 @@ describe("FileDetailsDrawer F4", () => {
     expect((await screen.findAllByText("update failed")).length).toBeGreaterThan(0);
     await waitFor(() => expect(mineButton).not.toBeDisabled());
     expect(mineButton).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("creates a space or personal tag and applies it to the current node immediately", async () => {
+    const api = installDrawerApi();
+    renderDrawer();
+    fireEvent.click(screen.getByRole("tab", { name: "标签" }));
+    const input = await screen.findByLabelText("新建空间标签");
+    fireEvent.change(input, { target: { value: "gamma" } });
+    fireEvent.submit(input.closest("form")!);
+    const created = await screen.findByRole("button", { name: "#gamma" });
+    await waitFor(() => expect(created).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => {
+      const put = api.calls.find(
+        (call) =>
+          call.method === "PUT" &&
+          call.url.pathname === `/api/v1/nodes/${nodeId}/tags`,
+      );
+      expect(put?.body).toEqual({ spaceTagIds: ["tag-1", "tag-created-1"] });
+    });
+    expect(await screen.findByText("已创建并应用标签 #gamma")).toBeInTheDocument();
+    expect(screen.getByLabelText("当前节点标签")).toHaveTextContent("#gamma");
+
+    const personalInput = screen.getByLabelText("新建个人标签");
+    fireEvent.change(personalInput, { target: { value: "mine-new" } });
+    fireEvent.submit(personalInput.closest("form")!);
+    await waitFor(() => {
+      const puts = api.calls.filter(
+        (call) =>
+          call.method === "PUT" &&
+          call.url.pathname === `/api/v1/nodes/${nodeId}/tags`,
+      );
+      expect(puts.at(-1)?.body).toEqual({
+        personalTagIds: ["tag-3", "tag-created-2"],
+      });
+    });
+    const createdPersonal = await screen.findByRole("button", { name: "#mine-new" });
+    await waitFor(() => expect(createdPersonal).toHaveAttribute("aria-pressed", "true"));
   });
 
   it("paginates comments, edits/deletes with confirmation and preserves failed drafts", async () => {

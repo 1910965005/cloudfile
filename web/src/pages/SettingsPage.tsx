@@ -169,7 +169,7 @@ export function SettingsPage() {
             使用身份验证器应用或恢复码保护本地密码及 OIDC 登录后的二次验证。
           </p>
           <div className="settings-card-footer">
-            <Link className="button primary" to="/settings/security">
+            <Link className="button secondary" to="/settings/security">
               <ShieldCheck size={16} />
               打开账号安全
             </Link>
@@ -232,7 +232,7 @@ export function SettingsPage() {
             查看当前部署是否启用 WebDAV 网关、复制真实端点、创建专用 Token 并检查连接。
           </p>
           <div className="settings-card-footer">
-            <Link className="button primary" to="/settings/webdav">
+            <Link className="button secondary" to="/settings/webdav">
               <Server size={16} />
               打开 WebDAV 配置引导
             </Link>

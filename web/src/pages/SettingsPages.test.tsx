@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -51,8 +51,15 @@ describe("settings navigation and subpages", () => {
       await screen.findByRole("heading", { name: "API Token", level: 1 }),
     ).toBeInTheDocument();
     await waitFor(() => {
-      const activeNav = screen.getByRole("link", { name: "API Token" });
-      expect(activeNav).toHaveAttribute("aria-current", "page");
+      const nav = screen.getByRole("navigation", { name: "设置分类" });
+      const active = within(nav)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page");
+      expect(active).toHaveLength(1);
+      expect(active[0]).toHaveAccessibleName("API Token");
+      expect(within(nav).getByRole("link", { name: "概览" })).not.toHaveAttribute(
+        "aria-current",
+      );
     });
     expect(screen.getByRole("button", { name: "创建 Token" })).toBeInTheDocument();
 
@@ -76,5 +83,14 @@ describe("settings navigation and subpages", () => {
       await screen.findByRole("heading", { name: "账户", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Mock User").length).toBeGreaterThan(0);
+    const nav = screen.getByRole("navigation", { name: "设置分类" });
+    const active = within(nav)
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page");
+    expect(active).toHaveLength(1);
+    expect(active[0]).toHaveAccessibleName("账户");
+    expect(within(nav).getByRole("link", { name: "概览" })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 });

@@ -11,7 +11,9 @@ const links = [
 ] as const;
 
 export function SettingsNav() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const rawPathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname =
+    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, "") : rawPathname;
   return (
     <nav className="settings-nav" aria-label="设置分类">
       {links.map((link) => {

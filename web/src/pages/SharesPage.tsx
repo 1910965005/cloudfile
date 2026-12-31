@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   Download,
   Folder,
@@ -8,6 +9,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -19,6 +21,7 @@ import {
   revokeNodeGrant,
   setNodeGrant,
   setSpaceMemberRole,
+  type ReceivedShareDto,
   type SpaceMemberDto,
 } from "../api/share";
 import {
@@ -75,6 +78,8 @@ export function SharesPage() {
   const [selectedSpaceId, setSelectedSpaceId] = useState("");
   const [memberSelection, setMemberSelection] = useState<DirectorySelection | null>(null);
   const [newMemberRole, setNewMemberRole] = useState("editor");
+  const [selectedReceivedKey, setSelectedReceivedKey] = useState<string | null>(null);
+  const [receivedFileDetail, setReceivedFileDetail] = useState<ReceivedShareDto | null>(null);
 
   const spacesQuery = useQuery({ queryKey: ["spaces"], queryFn: fetchSpaces });
   const receivedQuery = useQuery({
@@ -226,6 +231,25 @@ export function SharesPage() {
     }
   }
 
+  function isReceivedControlTarget(target: EventTarget | null) {
+    return (
+      target instanceof Element &&
+      Boolean(target.closest("input, button, a, label, select, textarea, [role='menu']"))
+    );
+  }
+
+  function openReceivedShare(item: ReceivedShareDto) {
+    if (item.kind === "folder") {
+      void navigate({
+        to: "/files/space/$spaceId/folder/$folderId",
+        params: { spaceId: item.spaceId, folderId: item.nodeId },
+        search: { from: "shares" },
+      });
+      return;
+    }
+    setReceivedFileDetail(item);
+  }
+
   function switchTab(tab: ShareTab) {
     void navigate({ to: "/shares", search: { tab } });
   }
@@ -333,7 +357,7 @@ export function SharesPage() {
               </div>
               <div>
                 <h2>共享给我的节点</h2>
-                <p>直接被授权或通过团队授权的文件/文件夹根</p>
+                <p>直接被授权或通过团队授权的文件/文件夹根；双击目录直接打开，单击选中</p>
               </div>
             </div>
             {receivedQuery.isPending ? (
@@ -349,12 +373,13 @@ export function SharesPage() {
               <p className="workspace-notice">目前没有直接共享给你的文件或文件夹。</p>
             ) : (
               <div className="simple-table-wrap">
-                <table className="simple-table">
+                <table className="simple-table shares-received-table">
                   <thead>
                     <tr>
-                      <th>名称</th>
+                      <th>名称 / 来源路径</th>
                       <th>类型</th>
                       <th>来自空间</th>
+                      <th>共享者</th>
                       <th>权限</th>
                       <th>授权方式</th>
                       <th>更新时间</th>
@@ -362,47 +387,138 @@ export function SharesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(receivedQuery.data ?? []).map((item) => (
-                      <tr key={`${item.granteeType}-${item.granteeId}-${item.kind}-${item.nodeId}`}>
-                        <td>
-                          <div className="file-name-cell">
-                            <span className={`entry-icon ${item.kind === "folder" ? "folder" : "file"}`} aria-hidden="true">
-                              {item.kind === "folder" ? <Folder size={17} /> : "FILE"}
+                    {(receivedQuery.data ?? []).map((item) => {
+                      const rowKey = item.grantId;
+                      const selected = selectedReceivedKey === rowKey;
+                      return (
+                        <tr
+                          key={rowKey}
+                          className={`share-received-row${selected ? " selected" : ""}`}
+                          tabIndex={0}
+                          aria-selected={selected}
+                          onClick={(event) => {
+                            if (isReceivedControlTarget(event.target)) return;
+                            setSelectedReceivedKey(rowKey);
+                          }}
+                          onDoubleClick={(event) => {
+                            if (isReceivedControlTarget(event.target)) return;
+                            event.preventDefault();
+                            openReceivedShare(item);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              openReceivedShare(item);
+                            } else if (event.key === " ") {
+                              event.preventDefault();
+                              setSelectedReceivedKey(rowKey);
+                            }
+                          }}
+                        >
+                          <td>
+                            <div className="file-name-cell shares-name-cell">
+                              <span className={`entry-icon ${item.kind === "folder" ? "folder" : "file"}`} aria-hidden="true">
+                                {item.kind === "folder" ? <Folder size={17} /> : "FILE"}
+                              </span>
+                              <span className="cell-stack">
+                                <button
+                                  className="file-name folder-link file-name-button"
+                                  type="button"
+                                  title={item.name}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setSelectedReceivedKey(rowKey);
+                                  }}
+                                  onDoubleClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    openReceivedShare(item);
+                                  }}
+                                >
+                                  {item.name}
+                                </button>
+                                <span className="shares-source-path" title={item.sourcePath ?? "/"}>
+                                  {item.sourcePath ?? "/"}
+                                </span>
+                              </span>
+                            </div>
+                          </td>
+                          <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
+                          <td>
+                            <span className="cell-stack">
+                              <span>{item.spaceName}</span>
+                              <span className="cell-muted">
+                                {item.spaceKind === "team" ? "团队空间" : "个人空间"}
+                              </span>
                             </span>
-                            <span className="file-name">{item.name}</span>
-                          </div>
-                        </td>
-                        <td>{item.kind === "folder" ? "文件夹" : "文件"}</td>
-                        <td>{item.spaceName}</td>
-                        <td>
-                          <span className="role-pill">{permissionLabel(item.permission)}</span>
-                        </td>
-                        <td>{item.granteeType === "team" ? "团队授权" : "用户授权"}</td>
-                        <td>{formatDate(item.updatedAt)}</td>
-                        <td>
-                          {item.kind === "folder" ? (
-                            <Link
-                              className="button secondary compact"
-                              to="/files/space/$spaceId/folder/$folderId"
-                              params={{ spaceId: item.spaceId, folderId: item.nodeId }}
-                              search={{ from: "shares" }}
-                            >
-                              打开
-                            </Link>
-                          ) : (
-                            <button
-                              className="button secondary compact"
-                              type="button"
-                              disabled={downloadingId === item.nodeId}
-                              onClick={() => void handleDownload(item.nodeId, item.name)}
-                            >
-                              <Download size={14} />
-                              下载
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td>
+                            {item.sharedBy ? (
+                              <Link
+                                className="shares-user-link"
+                                to="/users/$userId"
+                                params={{ userId: item.sharedBy.userId }}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <UserAvatar
+                                  user={{
+                                    id: item.sharedBy.userId,
+                                    displayName: item.sharedBy.displayName,
+                                    avatarUrl: item.sharedBy.avatarUrl,
+                                  }}
+                                  size="sm"
+                                />
+                                <span className="cell-stack">
+                                  <strong>{item.sharedBy.displayName}</strong>
+                                  <UserStatus
+                                    emoji={item.sharedBy.statusEmoji}
+                                    text={item.sharedBy.statusText}
+                                  />
+                                </span>
+                              </Link>
+                            ) : (
+                              <span className="cell-muted">未知</span>
+                            )}
+                          </td>
+                          <td>
+                            <span className="role-pill">{permissionLabel(item.permission)}</span>
+                          </td>
+                          <td>
+                            {item.granteeType === "team"
+                              ? `团队授权${item.teamName ? ` · ${item.teamName}` : ""}`
+                              : "用户授权"}
+                          </td>
+                          <td>{formatDate(item.updatedAt)}</td>
+                          <td>
+                            {item.kind === "folder" ? (
+                              <Link
+                                className="button secondary compact"
+                                to="/files/space/$spaceId/folder/$folderId"
+                                params={{ spaceId: item.spaceId, folderId: item.nodeId }}
+                                search={{ from: "shares" }}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                打开
+                              </Link>
+                            ) : (
+                              <button
+                                className="button secondary compact"
+                                type="button"
+                                disabled={downloadingId === item.nodeId}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleDownload(item.nodeId, item.name);
+                                }}
+                              >
+                                <Download size={14} />
+                                下载
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -637,7 +753,11 @@ export function SharesPage() {
                         {(membersQuery.data ?? []).map((member: SpaceMemberDto) => (
                           <tr key={member.userId}>
                             <td>
-                              <div className="member-name-cell">
+                              <Link
+                                className="member-name-cell shares-user-link"
+                                to="/users/$userId"
+                                params={{ userId: member.userId }}
+                              >
                                 <UserAvatar
                                   user={{
                                     id: member.userId,
@@ -653,7 +773,7 @@ export function SharesPage() {
                                     text={member.statusText}
                                   />
                                 </div>
-                              </div>
+                              </Link>
                             </td>
                             <td>{member.email ?? "—"}</td>
                             <td>
@@ -702,6 +822,108 @@ export function SharesPage() {
       ) : (
         <PublicLinksManager />
       )}
+
+      <Dialog.Root
+        open={Boolean(receivedFileDetail)}
+        onOpenChange={(next) => {
+          if (!next) setReceivedFileDetail(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay" />
+          <Dialog.Content className="dialog-content" aria-describedby={undefined}>
+            <div className="dialog-head">
+              <Dialog.Title>共享文件详情</Dialog.Title>
+              <Dialog.Close asChild>
+                <button className="icon-button" type="button" aria-label="关闭">
+                  <X size={18} />
+                </button>
+              </Dialog.Close>
+            </div>
+            {receivedFileDetail ? (
+              <>
+                <dl className="detail-list">
+                  <div>
+                    <dt>名称</dt>
+                    <dd>{receivedFileDetail.name}</dd>
+                  </div>
+                  <div>
+                    <dt>来源路径</dt>
+                    <dd>
+                      <code>{receivedFileDetail.sourcePath ?? "/"}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>来自空间</dt>
+                    <dd>
+                      {receivedFileDetail.spaceName} ·{" "}
+                      {receivedFileDetail.spaceKind === "team" ? "团队空间" : "个人空间"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>共享者</dt>
+                    <dd>
+                      {receivedFileDetail.sharedBy ? (
+                        <Link
+                          className="shares-user-link"
+                          to="/users/$userId"
+                          params={{ userId: receivedFileDetail.sharedBy.userId }}
+                        >
+                          <UserAvatar
+                            user={{
+                              id: receivedFileDetail.sharedBy.userId,
+                              displayName: receivedFileDetail.sharedBy.displayName,
+                              avatarUrl: receivedFileDetail.sharedBy.avatarUrl,
+                            }}
+                            size="sm"
+                          />
+                          <span>{receivedFileDetail.sharedBy.displayName}</span>
+                        </Link>
+                      ) : (
+                        "未知"
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>权限</dt>
+                    <dd>{permissionLabel(receivedFileDetail.permission)}</dd>
+                  </div>
+                  <div>
+                    <dt>授权方式</dt>
+                    <dd>
+                      {receivedFileDetail.granteeType === "team"
+                        ? `团队授权${receivedFileDetail.teamName ? ` · ${receivedFileDetail.teamName}` : ""}`
+                        : "用户授权"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>更新时间</dt>
+                    <dd>{formatDate(receivedFileDetail.updatedAt)}</dd>
+                  </div>
+                </dl>
+                <div className="dialog-actions">
+                  <button
+                    className="button secondary"
+                    type="button"
+                    disabled={downloadingId === receivedFileDetail.nodeId}
+                    onClick={() =>
+                      void handleDownload(receivedFileDetail.nodeId, receivedFileDetail.name)
+                    }
+                  >
+                    <Download size={15} />
+                    下载
+                  </button>
+                  <Dialog.Close asChild>
+                    <button className="button secondary" type="button">
+                      关闭
+                    </button>
+                  </Dialog.Close>
+                </div>
+              </>
+            ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <ConfirmDialog
         open={Boolean(revokeGrantTarget)}
