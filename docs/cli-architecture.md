@@ -120,9 +120,10 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - **目标引用 `<target>`**：
   - UUID：直接作为文件或目录 ID；
   - `<space>:<path>`：在指定空间中解析路径（如 `work:docs/2026/report.pdf`）；
-  - `/path` 或默认空间下的相对路径：使用 `--space`、profile `default_space` 或唯一匹配空间；无法确定时返回用法错误；
+  - `default:path` / `personal:path` 保留别名：解析到 profile `default_space`、个人空间或唯一空间；
+  - `/path` 或默认空间下的相对路径：使用 `--space`、profile `default_space`、当前用户个人空间（`kind=personal`）或唯一匹配空间；无法确定时返回用法错误；
   - 路径解析走 `GET /api/v1/spaces/{space_id}/folders/resolve?path=`；文件路径回退到父目录条目精确匹配，不复制后端权限/越界规则。
-- **目录路径**：空路径/`/` 表示空间根目录；支持 `--parents` 创建多级目录。
+- **目录路径**：空路径/`/` 表示空间根目录；`mkdir` 自动创建缺失父目录，`-p/--parents` 保留兼容，旧父目录 ID 参数为 `--parent-id`。
 - **通配/递归**：递归上传/下载/同步由 CLI 本地遍历实现；服务端仍逐个节点执行权限/配额/审计。
 
 ## 5. 全局选项与脚本契约
@@ -190,9 +191,9 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 
 | 命令 | API |
 | --- | --- |
-| `ls <space> [path] [--folder <id>]` | `GET /api/v1/spaces/{id}/entries` 或 `GET /api/v1/folders/{id}/entries`；路径解析 `GET /api/v1/spaces/{id}/folders/resolve` |
-| `stat <target>` | `GET /api/v1/folders/{id}`、`GET /api/v1/files/{id}`、`GET /api/v1/folders/{id}/path` |
-| `mkdir <space> <path> [--parents] [--parent <id>]` | `POST /api/v1/spaces/{id}/folders` |
+| `ls [target] [path] [--folder <id>]` | `GET /api/v1/spaces/{id}/entries` 或 `GET /api/v1/folders/{id}/entries`；无参数时默认空间根；兼容 `ls <space> <path>` |
+| `stat <target>` | `GET /api/v1/folders/{id}`、`GET /api/v1/files/{id}`、`GET /api/v1/folders/{id}/path`；支持 `default:path` |
+| `mkdir [-p] <path...> [--parent-id <id>] [--space <space>]` | `POST /api/v1/spaces/{id}/folders`；自动创建缺失父目录 |
 | `rename <target> <newName>` | `PATCH /api/v1/files/{id}` 或 `PATCH /api/v1/folders/{id}` |
 | `move <target> <dest>` | `POST /api/v1/files/{id}/move` 或 `POST /api/v1/folders/{id}/move`（同空间；目标为目录 `<space>:<path>` 或 ID） |
 | `copy <target> <dest> [--name] [--conflict fail\|rename] [--wait]` | 文件：`POST /api/v1/files/{id}/copy`；文件夹：`POST /api/v1/folders/{id}/copy`（202 job）；`GET /api/v1/copy-jobs/{id}`、`POST /api/v1/copy-jobs/{id}/cancel` |
@@ -204,8 +205,8 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 
 | 命令 | API |
 | --- | --- |
-| `upload <local...> --to <space>:<path> [--space <space> --dest <path>] [--parent] [--name] [--target-file] [--resume <uploadId>] [--mode auto\|proxy\|direct] [--transfers N]` | `POST /api/v1/spaces/{id}/uploads`；代理 `PUT /uploads/{id}/content`、`PUT /uploads/{id}/parts/{n}`；直传 `POST .../content/presign`、`POST .../parts/{n}/presign` + S3 预签名 PUT；`GET /uploads/{id}`、`GET /uploads/{id}/parts`、`POST /uploads/{id}/complete` |
-| `download <target> [output-dir] [--resume] [--transfers N]` | 文件：`GET /api/v1/files/{id}/content`（Range）；文件夹递归：`GET /api/v1/folders/{id}/entries` + 逐文件下载；`stat` 解析目标 |
+| `upload <local...> [<remote-dir>] [--to <space>:<path>] [--space <space> --dest <path>] [--parent] [--name] [--target-file] [--resume <uploadId>] [--mode auto\|proxy\|direct] [--transfers N]` | `POST /api/v1/spaces/{id}/uploads`；代理 `PUT /uploads/{id}/content`、`PUT /uploads/{id}/parts/{n}`；直传 `POST .../content/presign`、`POST .../parts/{n}/presign` + S3 预签名 PUT；`GET /uploads/{id}`、`GET /uploads/{id}/parts`、`POST /uploads/{id}/complete` |
+| `download <target> [output-dir] [--output-file <path>] [--resume] [--transfers N]`（默认目录语义并自动创建；同名末段按精确路径） | 文件：`GET /api/v1/files/{id}/content`（Range）；文件夹递归：`GET /api/v1/folders/{id}/entries` + 逐文件下载；`stat` 解析目标 |
 | `download-version <target> <versionId> <output> [--resume]` | `GET /api/v1/files/{id}/versions/{version_id}/download` |
 
 传输引擎细节见 §7。
@@ -446,6 +447,7 @@ CLI 命令支持稳定 ID 与 rclone 风格路径两种引用：
 - **上传语法统一（不保留旧写法）**：`upload <local...> --to <space>:<dir>` 或 `upload <local...> --space <space> --dest <dir>`；定位参数不再包含 space；先校验本地路径再解析远端；shell 内 `upload` 自动将相对 `--to` 解析到当前 space/cwd，未指定目标时上传到当前目录；结果默认 `uploaded <name>`，`--detail` 输出文件 ID/大小/mode/strategy/resumed 表格。
 - **下载语义**：`download <target> [output-dir]`，默认输出目录 `./`；文件按文件名落盘；文件夹下载创建 `<output-dir>/<folder-name>/` 并保留内部层级；空文件夹创建目标目录并输出明确提示；`--detail` 输出明细表格，`--json` 增加 `folderName/output/empty` 字段。
 - **错误/帮助**：上传错误提示正确语法与本地路径检查提示；后续可将 login 404 提示指向 API URL/服务端版本（当前 CLI 仍保留通用 404 hint，后续持续优化）。
+- **v0.10.3 目标解析与体验收口**：默认空间优先个人空间，支持 `default:`/`personal:` 别名；`upload` 支持末尾位置目标并保留 `--to`；`download` 采用目录语义（自动创建目录、末尾 `/`/`/.`、同名末段精确路径、`--output-file` 改名）；`mkdir` 自动创建父目录与 `--parent-id`；`ls` 无参数默认空间根；帮助增加示例，shell 反斜杠路径保留。
 
 ## 17. v0.10 内核化、v2 同步状态与 SSE watch（规划）
 

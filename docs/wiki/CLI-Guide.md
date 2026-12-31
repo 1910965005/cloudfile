@@ -187,8 +187,9 @@ cloudfile-cli --profile work logout
 
 ## 4. 目标引用（Space / Path）
 
-- `<space>` 可以是空间 UUID 或唯一空间名称；
-- `<target>` 可以是节点 UUID、`<space>:<path>`（如 `work:docs/2026/report.pdf`），或在配置了 `default_space` / `--space` 时直接写路径；
+- `<space>` 可以是空间 UUID、唯一空间名称，或保留别名 `default` / `personal`（解析到 profile 默认空间或个人空间）；
+- `<target>` 可以是节点 UUID、`<space>:<path>`（如 `work:docs/2026/report.pdf` 或 `default:a.png`），或直接写路径；
+- 未显式指定空间时的优先级：`--space` / `space:` 前缀 > profile 的 `default_space` > 当前用户个人空间 > 唯一可见空间；无法确定时给出用法错误；
 - 目录路径由后端 `GET /api/v1/spaces/{id}/folders/resolve?path=` 解析；文件路径回退到父目录条目精确匹配；`.`, `..`, 反斜杠/空段被拒绝；
 - `space:` 或 `/` 表示空间根目录。
 
@@ -206,27 +207,36 @@ cloudfile-cli completion bash         # 输出 shell 补全（bash|zsh|fish|powe
 ### 5.2 目录与元数据
 
 ```bash
-cloudfile-cli ls <space> [path] [--folder <id>]
+cloudfile-cli ls                               # 默认空间根目录
+cloudfile-cli ls docs/demo                    # 默认空间下路径（也支持 default:docs/demo）
+cloudfile-cli ls <space> [path]               # 兼容旧语法：显式空间 + 路径
 cloudfile-cli ls --detail <space> [path]
-cloudfile-cli stat <target>
+cloudfile-cli stat a.png                      # 默认空间下路径
+cloudfile-cli stat default:a.png              # default 别名
 cloudfile-cli stat --detail <target>
-cloudfile-cli mkdir <space> "docs/demo" --parents
+cloudfile-cli mkdir t2/cq2/yy/2               # 默认空间；自动创建缺失父目录
+cloudfile-cli mkdir -p docs/demo              # -p/--parents 仍接受
+cloudfile-cli mkdir work:docs/demo            # 显式空间
+cloudfile-cli mkdir docs/demo --parent-id <folderId>
 cloudfile-cli rename <target> new-name
 cloudfile-cli move <target> <dest-folder>
 ```
 
-- `ls` 默认只输出名称：目录在前并带 `/` 后缀，文件在后（按名称排序）；`ls --detail` 输出类型、大小、更新时间、ID、名称表格；
+- `ls` 默认只输出名称：目录在前并带 `/` 后缀，文件在后（按名称排序）；`ls --detail` 输出类型、大小、更新时间、ID、名称表格；无参数时列出默认空间根目录；
+- `mkdir` 自动创建缺失的各级父目录（无需先手工加 `--parents`，`-p/--parents` 保留兼容）；旧父目录 ID 参数为 `--parent-id <FOLDER_ID>`，避免与 `--parents` 混淆；
 - `stat` 默认输出对齐的 key/value：kind、name、id、spaceId、parentId、大小、contentType、创建者、创建/更新时间；文件包含 `versionCount`，文件夹包含 `childCount`；`stat --detail` 追加 tenantId/blobId 等底层字段；`--json` 保留完整 API 字段；
 - `spaces` 默认输出 `name (kind)`，`--detail` 输出 ID/KIND/ROLE/NAME 表格；
 - `move` 仅同空间（API 限制）；跨空间请使用 `copy` + `remove`。
 
 ### 5.3 上传与下载
 
-> `upload` 已在 v0.3.0 统一为 **本地路径在前、远程目标用 `--to`** 的语法；旧的 `upload <space> <本地文件...>` 位置参数写法已移除。
+> 推荐语法仍为 **本地路径在前、远程目标用 `--to`**；同时支持末尾位置参数作为远程目标的便捷写法（末尾参数在本地不存在且前面本地路径存在时识别，例如 `upload ./a.png docs/2026/`）。`--to` 缺省时使用默认空间/当前 shell 目录。
 
 ```bash
 # 单文件上传到指定空间目录（目录会自动创建）
 cloudfile-cli upload ./report.pdf --to default:docs/2026
+cloudfile-cli upload ./report.pdf docs/2026/       # 便捷位置目标
+cloudfile-cli upload D:\Tmp\dmit1.png t2/cq1/2/  # Windows 路径与 shell 均可解析
 
 # 也可以使用 --space + --dest
 cloudfile-cli upload ./report.pdf --space default --dest docs/2026
@@ -243,19 +253,25 @@ cloudfile-cli upload ./big.bin --to default:docs --resume <uploadId>
 # 目录递归上传（保留目录结构）
 cloudfile-cli upload ./project --to default:docs
 
-# 文件下载：输出目录默认当前目录 ./，到目录时按文件名保存
-cloudfile-cli download <target> ./report.pdf
-cloudfile-cli download <target> ./report.pdf --resume
+# 文件下载：本地目标默认按目录处理并自动创建；源文件名保持不变
+cloudfile-cli download a.png d:/tmp/1          # -> d:/tmp/1/a.png（自动创建目录并提示）
+cloudfile-cli download b.png d:/tmp/2/.        # 末尾 / 或 /. 同样按目录处理
+cloudfile-cli download a.png d:/tmp/t2/a.png   # 末段与源文件名相同：按精确文件路径处理
+cloudfile-cli download a.png d:/tmp/a.png --resume
+cloudfile-cli download a.png docs/renamed.pdf --output-file docs/renamed.pdf  # 显式改名
 
 # 文件夹递归下载：默认创建 <output>/<文件夹名>/，内容保留层级
 cloudfile-cli download <space>:docs/2026 ./local-docs --transfers 4
 # 结果：./local-docs/2026/...
+# 若目标末段与文件夹同名（如 .../c2/2026），直接作为目标目录根，不重复嵌套
+cloudfile-cli download <space>:docs/2026 d:/tmp/c2/2026
 
 # 历史版本下载
 cloudfile-cli download-version <target> 1 ./report-v1.pdf
 ```
 
-- `--to <space>:<dir>` 或 `--space <space> --dest <dir>`；`--to` 缺省时使用 profile 的 `default_space` / `--space`；
+- `--to <space>:<dir>` 或 `--space <space> --dest <dir>`；`--to` 缺省时使用 profile 的 `default_space` / 个人空间；末尾位置目标需不存在于本地（含 `space:path`、相对路径、尾随 `/` 等）；本地路径（包括 Windows 盘符与反斜杠）保持原样传递；
+- 下载本地目标默认目录语义：末尾 `/`、`\`、`/.`、`\.` 或已存在目录均按目录容器；目标末段与源文件/文件夹同名时按精确路径处理；其他情况自动创建目录并把源条目放入其中；`--output-file <PATH>` 仅用于单文件精确路径/改名；创建目录时输出提示并包含在 JSON `createdDirectories` / dry-run `createDirectories`；
 - `--mode auto|proxy|direct`：`auto` 使用服务端默认（当前为 proxy）；`direct` 请求预签名直传并允许服务端回退；`proxy` 强制中转；
 - 直传单次/分片自动计算 CRC64NVME Base64 大端校验和；`--transfers` 同时控制分片并发（单文件）或多文件/下载并发（1–16）；
 - 上传前先校验本地路径存在；本地路径错误不会先去请求远端空间；默认输出 `uploaded <文件名>`，`--detail` 输出文件 ID/大小/mode/strategy 表格，`--json` 输出完整数组；
@@ -424,7 +440,7 @@ share create file demo/new.md --password secret
 - **历史**：配置目录 `history`（`0600`），去重、忽略前导空格、最多 2000 条、Ctrl-R 搜索；包含 `--token`、`--token-stdin`、`--password` 等敏感参数的命令不落盘；
 - **中断**：输入态 Ctrl-C 清空当前行；执行态 Ctrl-C 取消当前命令并返回提示符；Ctrl-D 空行退出；
 - 第一版不支持管道 `|`、重定向 `>`、本地命令执行 `!cmd`；也不支持 shell 启动配置/alias；
-- `upload` 在 shell 内统一为 `upload <本地路径...> [--to <远程目录>]`，未指定 `--to` 时使用当前目录；`download` 支持省略本地输出目录（默认 `./`）；`ll` 等价于 `ls --detail`。
+- `upload` 在 shell 内支持 `upload <本地路径...> [--to <远程目录>]` 或末尾位置目标（相对目标基于当前远程目录），未指定目标时使用当前目录；`download` 支持省略本地输出目录（默认 `./`）且未加引号的 Windows 反斜杠路径不会被 shell 当作转义吃掉；`mkdir` 相对路径基于当前目录并自动创建父目录；`ll` 等价于 `ls --detail`。
 
 ## 6. 脚本示例
 
@@ -435,7 +451,7 @@ export CLOUDFILE_API_URL="https://drive.example.com"
 export CLOUDFILE_API_TOKEN="<TOKEN>"
 
 # 创建目录并批量上传
-cloudfile-cli mkdir default "incoming/2026-12" --parents
+cloudfile-cli mkdir default:incoming/2026-12
 cloudfile-cli upload ./reports --to default:incoming/2026-12 --transfers 4
 
 # JSON 输出 + jq 脚本
