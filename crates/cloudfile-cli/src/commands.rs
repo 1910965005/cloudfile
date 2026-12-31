@@ -1977,8 +1977,8 @@ fn download_plan(
     let force_directory = download_output_ends_with_directory_marker(out_path) || out_path.is_dir();
     let clean_out = normalize_local_directory_input(out_path);
     let final_name = clean_out.file_name().and_then(|value| value.to_str());
-    let exact_same_name = !force_directory
-        && final_name.is_some_and(|name| local_names_equal(name, source_name));
+    let exact_same_name =
+        !force_directory && final_name.is_some_and(|name| local_names_equal(name, source_name));
     if exact_same_name {
         let directories = if source_is_folder {
             vec![clean_out.clone()]

@@ -317,7 +317,11 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     );
     let archive = cli_args_json(
         envs_slice,
-        &["mkdir", &format!("{space_name}:docs/demo/archive"), "--parents"],
+        &[
+            "mkdir",
+            &format!("{space_name}:docs/demo/archive"),
+            "--parents",
+        ],
     );
     let archive_id = archive["id"].as_str().expect("archive id").to_owned();
     let moved = cli_args_json(
@@ -385,7 +389,12 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         auto_download["output"].as_str().unwrap(),
         auto_download_dir.join("new.txt").to_string_lossy()
     );
-    assert!(!auto_download["createdDirectories"].as_array().unwrap().is_empty());
+    assert!(
+        !auto_download["createdDirectories"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         fs::read(auto_download_dir.join("new.txt")).unwrap(),
         b"hello cli version two"
@@ -522,16 +531,13 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     assert_eq!(direct_upload[0]["strategy"], "single");
     let positional_upload = cli_args_json(
         envs_slice,
-        &[
-            "upload",
-            direct_file.to_str().unwrap(),
-            "docs/positional/",
-        ],
+        &["upload", direct_file.to_str().unwrap(), "docs/positional/"],
     );
     assert_eq!(positional_upload[0]["name"], "direct.txt");
     let positional_listing = cli_args_json(envs_slice, &["ls", "docs/positional"]);
     assert_eq!(positional_listing[0]["name"], "direct.txt");
-    let positional_stat = cli_args_json(envs_slice, &["stat", "default:docs/positional/direct.txt"]);
+    let positional_stat =
+        cli_args_json(envs_slice, &["stat", "default:docs/positional/direct.txt"]);
     assert_eq!(positional_stat["name"], "direct.txt");
 
     let big_file = local.join("big.bin");

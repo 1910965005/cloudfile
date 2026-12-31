@@ -1788,10 +1788,7 @@ mod tests {
         let values: Vec<&str> = tokens.iter().map(|token| token.value.as_str()).collect();
         assert_eq!(values, vec!["upload", "my file.txt", "a b", "c d"]);
         let windows = lex_line("upload D:\\Tmp\\dmit1.png t2/out/").unwrap();
-        let windows_values: Vec<&str> = windows
-            .iter()
-            .map(|token| token.value.as_str())
-            .collect();
+        let windows_values: Vec<&str> = windows.iter().map(|token| token.value.as_str()).collect();
         assert_eq!(
             windows_values,
             vec!["upload", "D:\\Tmp\\dmit1.png", "t2/out/"]
