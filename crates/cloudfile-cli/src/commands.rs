@@ -120,17 +120,39 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
         Command::Doctor => cmd_doctor(&client, &output).await,
         Command::Spaces => cmd_spaces(&client, &output).await,
         Command::Ls {
-            space,
+            target,
             path,
             folder,
-        } => cmd_ls(&client, &output, &space, path.as_deref(), folder).await,
+        } => {
+            cmd_ls(
+                &client,
+                &config,
+                &output,
+                target.as_deref(),
+                path.as_deref(),
+                folder,
+            )
+            .await
+        }
         Command::Stat { target } => cmd_stat(&client, &config, &output, &target).await,
         Command::Mkdir {
-            space,
-            path,
+            paths,
             parents,
             parent,
-        } => cmd_mkdir(&client, &output, &space, &path, parents, parent, dry_run).await,
+            space,
+        } => {
+            cmd_mkdir(
+                &client,
+                &config,
+                &output,
+                &paths,
+                parents,
+                parent,
+                space.as_deref(),
+                dry_run,
+            )
+            .await
+        }
         Command::Rename { target, new_name } => {
             cmd_rename(&client, &config, &output, &target, &new_name, dry_run).await
         }
@@ -192,11 +214,20 @@ pub async fn dispatch(cli: Cli) -> CliResult<()> {
         Command::Download {
             target,
             output: out_path,
+            output_file,
             resume,
             transfers,
         } => {
             cmd_download(
-                &client, &config, &output, &target, &out_path, resume, transfers, dry_run,
+                &client,
+                &config,
+                &output,
+                &target,
+                &out_path,
+                output_file.as_deref(),
+                resume,
+                transfers,
+                dry_run,
             )
             .await
         }
@@ -834,25 +865,74 @@ async fn cmd_spaces(client: &ApiClient, output: &Output) -> CliResult<()> {
 // Metadata / directory operations
 // ---------------------------------------------------------------------------
 
+async fn resolve_ls_scope(
+    client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
+    target: Option<&str>,
+    path: Option<&str>,
+) -> CliResult<(Uuid, String)> {
+    let Some(target) = target.map(str::trim).filter(|value| !value.is_empty()) else {
+        let space = resolve_default_space(client, config, None).await?;
+        return Ok((space.id, path.unwrap_or("").to_owned()));
+    };
+    if let Some(second) = path {
+        let (space_ref, prefix) = match split_remote_target(target) {
+            (Some(space_ref), prefix) => (space_ref, prefix),
+            (None, _) => (target, ""),
+        };
+        let space = resolve_default_space(client, config, Some(space_ref)).await?;
+        let mut combined = prefix.trim_matches('/').to_owned();
+        if !combined.is_empty() {
+            combined.push('/');
+        }
+        combined.push_str(second.trim().trim_matches('/'));
+        return Ok((space.id, combined));
+    }
+    let (space_ref, target_path) = split_remote_target(target);
+    if let Some(space_ref) = space_ref {
+        let space = resolve_default_space(client, config, Some(space_ref)).await?;
+        return Ok((space.id, target_path.to_owned()));
+    }
+    if Uuid::parse_str(target).is_ok() {
+        let space = resolve_default_space(client, config, Some(target)).await?;
+        return Ok((space.id, String::new()));
+    }
+    let default_space = resolve_default_space(client, config, None).await?;
+    match resolve_node_in_space(client, default_space.id, target).await {
+        Ok(_) => Ok((default_space.id, target.to_owned())),
+        Err(error) if error.exit_code == crate::error::EXIT_NOT_FOUND => {
+            if target.contains('/') || target.starts_with('.') || target.starts_with('~') {
+                return Err(error);
+            }
+            match resolve_space(client, target).await {
+                Ok(space) => Ok((space.id, String::new())),
+                Err(_) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 async fn cmd_ls(
     client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
     output: &Output,
-    space_ref: &str,
+    target: Option<&str>,
     path: Option<&str>,
     folder: Option<Uuid>,
 ) -> CliResult<()> {
-    let space = resolve_space(client, space_ref).await?;
     if folder.is_some() && path.is_some_and(|value| !value.trim().is_empty()) {
         return Err(CliError::usage("use either a path or --folder, not both"));
     }
     let entries_value = if let Some(folder_id) = folder {
         client.domains().list_folder_entries(folder_id).await?
     } else {
-        let path = path.unwrap_or("").trim();
+        let (space_id, remote_path) = resolve_ls_scope(client, config, target, path).await?;
+        let path = remote_path.trim();
         if path.is_empty() || path == "/" {
-            client.domains().list_space_entries(space.id).await?
+            client.domains().list_space_entries(space_id).await?
         } else {
-            let node = resolve_node_in_space(client, space.id, path).await?;
+            let node = resolve_node_in_space(client, space_id, path).await?;
             match node.kind {
                 NodeKind::Folder => {
                     client
@@ -1025,92 +1105,133 @@ async fn cmd_stat(
 #[allow(clippy::too_many_arguments)]
 async fn cmd_mkdir(
     client: &ApiClient,
+    config: &crate::config::ResolvedConfig,
     output: &Output,
-    space_ref: &str,
-    path: &str,
-    parents: bool,
+    paths: &[String],
+    _parents: bool,
     parent: Option<Uuid>,
+    space_ref: Option<&str>,
     dry_run: bool,
 ) -> CliResult<()> {
-    let space = resolve_space(client, space_ref).await?;
-    let trimmed = path.trim().trim_matches('/');
-    if trimmed.is_empty() {
-        return Err(CliError::usage("folder path must not be empty"));
+    if paths.is_empty() {
+        return Err(CliError::usage(
+            "at least one folder path is required; usage: mkdir [-p] <path...>",
+        ));
     }
-    let segments: Vec<&str> = trimmed.split('/').collect();
-    if segments.iter().any(|segment| {
-        segment.is_empty() || *segment == "." || *segment == ".." || segment.contains('\\')
-    }) {
-        return Err(CliError::usage(format!("invalid folder path: {path}")));
-    }
-    if segments.len() > 1 && !parents {
-        return Err(CliError::usage("multi-level mkdir requires --parents"));
-    }
-    let start_parent = if let Some(parent_id) = parent {
-        let folder = client
-            .get_json(&format!("/api/v1/folders/{parent_id}"))
-            .await?;
-        let folder_space = parse_uuid(expect_string(&folder, "spaceId")?, "spaceId")?;
-        if folder_space != space.id {
-            return Err(CliError::usage(
-                "--parent folder is not in the requested space",
-            ));
-        }
-        Some(parent_id)
+    let parent_folder = if let Some(parent_id) = parent {
+        Some(
+            client
+                .get_json(&format!("/api/v1/folders/{parent_id}"))
+                .await?,
+        )
     } else {
         None
     };
-    if dry_run {
-        let value = json!({
-            "dryRun": true,
-            "action": "mkdir",
-            "spaceId": space.id,
-            "path": trimmed,
-            "parents": parents,
-        });
-        output.emit_value(
-            &value,
-            Some(format!("dry-run: would create folder /{trimmed}")),
-        );
-        return Ok(());
-    }
-    if parents {
-        let mut current = start_parent;
-        for segment in &segments {
-            current = Some(ensure_child_folder(client, space.id, current, segment).await?);
-        }
-        let folder_id = current.expect("mkdir path non-empty");
-        let folder = client
-            .get_json(&format!("/api/v1/folders/{folder_id}"))
-            .await?;
-        if output.json {
-            output.print_json(&folder);
-        } else {
-            output.info(format!(
-                "folder ready: {} {folder_id}",
-                expect_string(&folder, "name")?
+    let parent_space = match parent_folder.as_ref() {
+        Some(folder) => Some(parse_uuid(expect_string(folder, "spaceId")?, "spaceId")?),
+        None => None,
+    };
+    let explicit_space = space_ref.map(str::trim).filter(|value| !value.is_empty());
+    let mut dry_items = Vec::new();
+    let mut results = Vec::new();
+
+    for raw_path in paths {
+        let (prefix, path_part) = split_remote_target(raw_path);
+        let selected_space = match prefix {
+            Some(prefix) => {
+                if let Some(explicit) = explicit_space
+                    && explicit != prefix
+                {
+                    return Err(CliError::usage(
+                        "--space conflicts with the space prefix in the folder path",
+                    ));
+                }
+                Some(prefix)
+            }
+            None => explicit_space,
+        };
+        let space = resolve_default_space(client, config, selected_space).await?;
+        if let Some(parent_space) = parent_space
+            && parent_space != space.id
+        {
+            return Err(CliError::usage(
+                "--parent-id folder is not in the requested space",
             ));
         }
-        return Ok(());
+        let trimmed = path_part.trim().trim_matches('/');
+        if trimmed.is_empty() {
+            return Err(CliError::usage("folder path must not be empty"));
+        }
+        let segments: Vec<&str> = trimmed.split('/').collect();
+        if segments.iter().any(|segment| {
+            segment.is_empty() || *segment == "." || *segment == ".." || segment.contains('\\')
+        }) {
+            return Err(CliError::usage(format!("invalid folder path: {raw_path}")));
+        }
+        if dry_run {
+            dry_items.push(json!({
+                "spaceId": space.id,
+                "path": trimmed,
+                "parents": true,
+            }));
+            output.info(format!("dry-run: would create folder /{trimmed}"));
+            continue;
+        }
+        let mut current = parent;
+        let mut final_folder = Value::Null;
+        let mut final_id: Option<Uuid> = None;
+        let mut created = false;
+        for (index, segment) in segments.iter().enumerate() {
+            let existing = find_child_folder(client, space.id, current, segment).await?;
+            let folder_id = if let Some(existing) = existing {
+                if index + 1 == segments.len() {
+                    created = false;
+                }
+                existing
+            } else {
+                let body = json!({ "name": segment, "parentId": current });
+                let folder = client
+                    .post_json(&format!("/api/v1/spaces/{}/folders", space.id), &body)
+                    .await?;
+                let id = parse_uuid(expect_string(&folder, "id")?, "folder id")?;
+                if index + 1 == segments.len() {
+                    final_folder = folder;
+                    created = true;
+                }
+                id
+            };
+            current = Some(folder_id);
+            if index + 1 == segments.len() {
+                final_id = Some(folder_id);
+                if !created {
+                    final_folder = client
+                        .get_json(&format!("/api/v1/folders/{folder_id}"))
+                        .await?;
+                }
+            }
+        }
+        let folder_id = final_id.expect("mkdir path has at least one segment");
+        let name = expect_string(&final_folder, "name")?.to_owned();
+        if created {
+            output.info(format!("created folder {folder_id} {name}"));
+        } else {
+            output.info(format!("folder ready: {name} {folder_id}"));
+        }
+        results.push(final_folder);
     }
-    let name = segments[0];
-    if let Some(existing) = find_child_folder(client, space.id, start_parent, name).await? {
-        return Err(CliError::conflict(format!(
-            "folder already exists: {name} ({existing})"
-        )));
-    }
-    let body = json!({ "name": name, "parentId": start_parent });
-    let folder = client
-        .post_json(&format!("/api/v1/spaces/{}/folders", space.id), &body)
-        .await?;
+
     if output.json {
-        output.print_json(&folder);
-    } else {
-        output.info(format!(
-            "created folder {} {}",
-            expect_string(&folder, "id")?,
-            expect_string(&folder, "name")?
-        ));
+        if dry_run {
+            if dry_items.len() == 1 {
+                output.print_json(&dry_items[0]);
+            } else {
+                output.print_json(&dry_items);
+            }
+        } else if results.len() == 1 {
+            output.print_json(&results[0]);
+        } else {
+            output.print_json(&results);
+        }
     }
     Ok(())
 }
@@ -1368,6 +1489,52 @@ async fn cmd_copy_cancel(
 // Upload / download / versions
 // ---------------------------------------------------------------------------
 
+fn looks_like_local_path(value: &str) -> bool {
+    let windows_drive = value.len() >= 3
+        && value.as_bytes()[1] == b':'
+        && (value.as_bytes()[2] == b'/' || value.as_bytes()[2] == b'\\');
+    value.starts_with('/')
+        || value.starts_with('\\')
+        || value.starts_with("./")
+        || value.starts_with("../")
+        || value.starts_with("~/")
+        || value.starts_with(".\\")
+        || value.starts_with("..\\")
+        || windows_drive
+}
+
+/// Split positional upload arguments into local paths and an optional trailing
+/// remote destination. The trailing form is only used when an explicit
+/// destination flag is absent and the last argument does not exist locally.
+pub(crate) fn split_upload_positionals(
+    positionals: &[String],
+    explicit_destination: bool,
+) -> CliResult<(Vec<String>, Option<String>)> {
+    if positionals.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    if explicit_destination || positionals.len() == 1 {
+        return Ok((positionals.to_vec(), None));
+    }
+    let last = positionals.last().expect("positionals is non-empty");
+    if Path::new(last).exists() || looks_like_local_path(last) {
+        return Ok((positionals.to_vec(), None));
+    }
+    let local = &positionals[..positionals.len() - 1];
+    if !local.iter().all(|value| Path::new(value).exists()) {
+        return Ok((positionals.to_vec(), None));
+    }
+    // Avoid mistaking a missing local filename for a remote destination.
+    if !last.contains(':')
+        && !last.contains('/')
+        && !last.contains('\\')
+        && Path::new(last).extension().is_some()
+    {
+        return Ok((positionals.to_vec(), None));
+    }
+    Ok((local.to_vec(), Some(last.clone())))
+}
+
 fn parse_upload_destination(
     to: Option<&str>,
     space: Option<&str>,
@@ -1403,7 +1570,7 @@ async fn cmd_upload(
     client: &ApiClient,
     config: &crate::config::ResolvedConfig,
     output: &Output,
-    files: &[PathBuf],
+    local_args: &[String],
     to: Option<&str>,
     space_ref: Option<&str>,
     parent: Option<Uuid>,
@@ -1415,26 +1582,30 @@ async fn cmd_upload(
     transfers: usize,
     dry_run: bool,
 ) -> CliResult<()> {
-    if files.is_empty() {
+    let (local_strings, positional_dest) =
+        split_upload_positionals(local_args, to.is_some() || parent.is_some())?;
+    if local_strings.is_empty() {
         return Err(CliError::usage(
-            "at least one local file or directory is required; usage: upload <local...> --to <space>:<dir>",
+            "at least one local file or directory is required; usage: upload <local...> [--to <space>:<dir>] or upload <local...> <remote-dir>",
         ));
     }
-    for file in files {
+    let files: Vec<PathBuf> = local_strings.into_iter().map(PathBuf::from).collect();
+    for file in &files {
         std::fs::metadata(file).map_err(|error| {
             CliError::local_io(format!(
                 "cannot read local path {}: {error}",
                 file.display()
             ))
             .with_hint(
-                "check the local path, then pass the remote destination with --to <space>:<dir>",
+                "check the local path; pass the remote destination with --to <space>:<dir> or as the trailing argument",
             )
         })?;
     }
-    let (space_ref, dest) = parse_upload_destination(to, space_ref)?;
+    let effective_to = to.or(positional_dest.as_deref());
+    let (space_ref, dest) = parse_upload_destination(effective_to, space_ref)?;
     if parent.is_some() && dest.is_some() {
         return Err(CliError::usage(
-            "use either --parent or --to/--dest, not both",
+            "use either --parent-id or --to/--dest, not both",
         ));
     }
     let space = resolve_default_space(client, config, space_ref.as_deref()).await?;
@@ -1525,7 +1696,7 @@ async fn cmd_upload(
     type UploadSpec = (PathBuf, Option<String>, Option<Uuid>, Option<Uuid>);
     let mut dry_plan: Vec<(String, String)> = Vec::new();
     let mut specs: Vec<UploadSpec> = Vec::new();
-    for local in files {
+    for local in &files {
         let meta = std::fs::metadata(local).map_err(|error| {
             CliError::local_io(format!("cannot read {}: {error}", local.display()))
         })?;
@@ -1740,6 +1911,127 @@ fn safe_local_join(base: &Path, relative: &str) -> CliResult<PathBuf> {
     Ok(path)
 }
 
+struct DownloadPlan {
+    destination: PathBuf,
+    directories: Vec<PathBuf>,
+}
+
+fn local_names_equal(left: &str, right: &str) -> bool {
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(right)
+    } else {
+        left == right
+    }
+}
+
+fn download_output_ends_with_directory_marker(path: &Path) -> bool {
+    let raw = path.as_os_str().to_string_lossy();
+    raw == "."
+        || raw == ".."
+        || raw.ends_with('/')
+        || raw.ends_with('\\')
+        || raw.ends_with("/.")
+        || raw.ends_with("\\.")
+}
+
+fn normalize_local_directory_input(path: &Path) -> PathBuf {
+    let raw = path.as_os_str().to_string_lossy();
+    let mut value = raw.as_ref();
+    while value.len() > 1 && (value.ends_with("/.") || value.ends_with("\\.")) {
+        value = &value[..value.len() - 2];
+    }
+    let trimmed = value.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() || trimmed.ends_with(':') {
+        return path.to_path_buf();
+    }
+    PathBuf::from(trimmed)
+}
+
+fn download_plan(
+    out_path: &Path,
+    output_file: Option<&Path>,
+    source_name: &str,
+    source_is_folder: bool,
+) -> CliResult<DownloadPlan> {
+    if let Some(exact_file) = output_file {
+        if source_is_folder {
+            return Err(CliError::usage(
+                "--output-file is only valid for single-file downloads",
+            ));
+        }
+        if exact_file.is_dir() {
+            return Err(CliError::usage(
+                "--output-file must be a file path, not an existing directory",
+            ));
+        }
+        let directories = exact_file
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(|parent| vec![parent.to_path_buf()])
+            .unwrap_or_default();
+        return Ok(DownloadPlan {
+            destination: exact_file.to_path_buf(),
+            directories,
+        });
+    }
+    let force_directory = download_output_ends_with_directory_marker(out_path) || out_path.is_dir();
+    let clean_out = normalize_local_directory_input(out_path);
+    let final_name = clean_out.file_name().and_then(|value| value.to_str());
+    let exact_same_name =
+        !force_directory && final_name.is_some_and(|name| local_names_equal(name, source_name));
+    if exact_same_name {
+        let directories = if source_is_folder {
+            vec![clean_out.clone()]
+        } else {
+            clean_out
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .map(|parent| vec![parent.to_path_buf()])
+                .unwrap_or_default()
+        };
+        return Ok(DownloadPlan {
+            destination: clean_out,
+            directories,
+        });
+    }
+    let destination = clean_out.join(source_name);
+    let mut directories = Vec::new();
+    if !clean_out.as_os_str().is_empty() && clean_out != Path::new(".") {
+        directories.push(clean_out);
+    }
+    if source_is_folder {
+        directories.push(destination.clone());
+    }
+    Ok(DownloadPlan {
+        destination,
+        directories,
+    })
+}
+
+async fn ensure_local_directory(
+    path: &Path,
+    created: &mut Vec<String>,
+    output: &Output,
+) -> CliResult<()> {
+    if path.as_os_str().is_empty() || path == Path::new(".") {
+        return Ok(());
+    }
+    if path.exists() {
+        if path.is_dir() {
+            return Ok(());
+        }
+        return Err(CliError::local_io(format!(
+            "local path exists and is not a directory: {}",
+            path.display()
+        )));
+    }
+    tokio::fs::create_dir_all(path).await?;
+    let display = path.display().to_string();
+    created.push(display.clone());
+    output.info(format!("created local directory {display}"));
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn cmd_download(
     client: &ApiClient,
@@ -1747,6 +2039,7 @@ async fn cmd_download(
     output: &Output,
     target: &str,
     out_path: &Path,
+    output_file: Option<&Path>,
     resume: bool,
     transfers: usize,
     dry_run: bool,
@@ -1754,13 +2047,23 @@ async fn cmd_download(
     let node = resolve_node_any(client, config, target).await?;
     match node.kind {
         NodeKind::File => {
-            let destination = if out_path.is_dir() {
-                out_path.join(&node.name)
-            } else {
-                out_path.to_path_buf()
-            };
+            let plan = download_plan(out_path, output_file, &node.name, false)?;
+            let destination = plan.destination;
             if dry_run {
-                let value = json!({"dryRun": true, "action": "download", "fileId": node.id, "output": destination.display().to_string(), "sizeBytes": node.size_bytes});
+                let planned_directories: Vec<String> = plan
+                    .directories
+                    .iter()
+                    .filter(|path| !path.exists())
+                    .map(|path| path.display().to_string())
+                    .collect();
+                let value = json!({
+                    "dryRun": true,
+                    "action": "download",
+                    "fileId": node.id,
+                    "output": destination.display().to_string(),
+                    "sizeBytes": node.size_bytes,
+                    "createDirectories": planned_directories,
+                });
                 output.emit_value(
                     &value,
                     Some(format!(
@@ -1770,6 +2073,10 @@ async fn cmd_download(
                     )),
                 );
                 return Ok(());
+            }
+            let mut created_directories = Vec::new();
+            for directory in &plan.directories {
+                ensure_local_directory(directory, &mut created_directories, output).await?;
             }
             let outcome = client
                 .download_to_path(
@@ -1787,6 +2094,7 @@ async fn cmd_download(
                 "writtenBytes": outcome.written_bytes,
                 "totalBytes": outcome.total_bytes,
                 "resumedFrom": outcome.resumed_from,
+                "createdDirectories": created_directories,
             });
             if output.json {
                 output.print_json(&value);
@@ -1813,7 +2121,8 @@ async fn cmd_download(
         }
         NodeKind::Folder => {
             let tree = list_tree_entries(client, node.space_id, Some(node.id)).await?;
-            let folder_root = safe_local_join(out_path, &node.name)?;
+            let plan = download_plan(out_path, output_file, &node.name, true)?;
+            let folder_root = plan.destination;
             if dry_run {
                 let files: Vec<Value> = tree
                     .iter()
@@ -1825,7 +2134,13 @@ async fn cmd_download(
                         })
                     })
                     .collect();
-                let value = json!({"dryRun": true, "action": "download-folder", "folderId": node.id, "folderName": node.name, "output": folder_root.display().to_string(), "files": files});
+                let planned_directories: Vec<String> = plan
+                    .directories
+                    .iter()
+                    .filter(|path| !path.exists())
+                    .map(|path| path.display().to_string())
+                    .collect();
+                let value = json!({"dryRun": true, "action": "download-folder", "folderId": node.id, "folderName": node.name, "output": folder_root.display().to_string(), "files": files, "createDirectories": planned_directories});
                 output.emit_value(
                     &value,
                     Some(format!(
@@ -1836,7 +2151,10 @@ async fn cmd_download(
                 );
                 return Ok(());
             }
-            tokio::fs::create_dir_all(&folder_root).await?;
+            let mut created_directories = Vec::new();
+            for directory in &plan.directories {
+                ensure_local_directory(directory, &mut created_directories, output).await?;
+            }
             let mut file_tasks = Vec::new();
             for item in &tree {
                 let rel = item
@@ -1926,6 +2244,7 @@ async fn cmd_download(
                 "downloaded": downloaded,
                 "downloadedCount": downloaded.len(),
                 "empty": downloaded.is_empty(),
+                "createdDirectories": created_directories,
             });
             if output.json {
                 output.print_json(&value);

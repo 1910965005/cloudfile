@@ -578,15 +578,15 @@ impl ShellSession {
                 Ok(out)
             }
             "mkdir" => {
-                let (positionals, flags) = split_args(args, &["--parent"]);
-                let path = positionals
-                    .first()
-                    .ok_or_else(|| CliError::usage("usage: mkdir [-p] <path>"))?;
-                if positionals.len() > 1 {
-                    return Err(CliError::usage("mkdir expects exactly one remote path"));
+                let (positionals, flags) = split_args(args, &["--parent-id"]);
+                if positionals.is_empty() {
+                    return Err(CliError::usage("usage: mkdir [-p] <path...>"));
                 }
-                let (space_ref, absolute) = split_shell_target(path, &self.current)?;
-                let mut out = vec!["mkdir".to_owned(), space_ref, absolute];
+                let mut out = vec!["mkdir".to_owned()];
+                for path in &positionals {
+                    let (space_ref, absolute) = split_shell_target(path, &self.current)?;
+                    out.push(format!("{space_ref}:{absolute}"));
+                }
                 out.extend(flags);
                 Ok(out)
             }
@@ -608,10 +608,10 @@ impl ShellSession {
             "copy" => self.rewrite_two_targets("copy", args, &["--name", "--conflict"]),
             "upload" => self.rewrite_upload(args),
             "download" => {
-                let (positionals, flags) = split_args(args, &["--transfers"]);
+                let (positionals, flags) = split_args(args, &["--transfers", "--output-file"]);
                 if positionals.is_empty() || positionals.len() > 2 {
                     return Err(CliError::usage(
-                        "usage: download <remote> [local-output-dir]",
+                        "usage: download <remote> [local-output-dir] [--output-file <path>]",
                     ));
                 }
                 let mut out = vec![
@@ -758,7 +758,7 @@ impl ShellSession {
             "--to",
             "--dest",
             "--space",
-            "--parent",
+            "--parent-id",
             "--name",
             "--content-type",
             "--resume",
@@ -790,7 +790,9 @@ impl ShellSession {
             index += 1;
         }
         let mut out = vec!["upload".to_owned()];
+        let mut positionals = Vec::new();
         let mut dest_seen = false;
+        let mut parent_seen = false;
         let mut i = 0;
         while i < args.len() {
             let token = &args[i];
@@ -838,6 +840,21 @@ impl ShellSession {
                 i += 1;
                 continue;
             }
+            if token == "--parent-id" || token.starts_with("--parent-id=") {
+                let raw = if let Some((_, value)) = token.split_once('=') {
+                    value.to_owned()
+                } else {
+                    i += 1;
+                    args.get(i)
+                        .cloned()
+                        .ok_or_else(|| CliError::usage("--parent-id requires a folder ID"))?
+                };
+                out.push("--parent-id".to_owned());
+                out.push(raw);
+                parent_seen = true;
+                i += 1;
+                continue;
+            }
             if token.starts_with('-') {
                 out.push(token.clone());
                 let takes_value = value_flags.contains(&token.as_str());
@@ -852,13 +869,23 @@ impl ShellSession {
                 i += 1;
                 continue;
             }
-            out.push(token.clone());
+            positionals.push(token.clone());
             i += 1;
         }
-        if !dest_seen {
-            let space_ref = chosen_space.unwrap_or_else(|| self.current.space_id.to_string());
-            out.push("--to".to_owned());
-            out.push(format!("{space_ref}:{}", self.current.path));
+        if !dest_seen && !parent_seen {
+            let (local, positional_dest) =
+                crate::commands::split_upload_positionals(&positionals, false)?;
+            out.extend(local);
+            if let Some(raw) = positional_dest {
+                out.push("--to".to_owned());
+                out.push(self.rewrite_upload_destination(&raw, chosen_space.as_deref())?);
+            } else {
+                let space_ref = chosen_space.unwrap_or_else(|| self.current.space_id.to_string());
+                out.push("--to".to_owned());
+                out.push(format!("{space_ref}:{}", self.current.path));
+            }
+        } else {
+            out.extend(positionals);
         }
         Ok(out)
     }
@@ -1248,7 +1275,16 @@ fn lex_line(line: &str) -> Result<Vec<ShellToken>, String> {
                 Some((_, '\\')) => {
                     chars.next();
                     match chars.next() {
-                        Some((_, escaped)) => value.push(escaped),
+                        Some((_, escaped))
+                            if escaped.is_whitespace()
+                                || matches!(escaped, '\\' | '\'' | '"' | '$' | '`') =>
+                        {
+                            value.push(escaped);
+                        }
+                        Some((_, escaped)) => {
+                            value.push('\\');
+                            value.push(escaped);
+                        }
                         None => return Err("unterminated escape".to_owned()),
                     }
                 }
@@ -1751,6 +1787,12 @@ mod tests {
         let tokens = lex_line("upload \"my file.txt\" 'a b' c\\ d").unwrap();
         let values: Vec<&str> = tokens.iter().map(|token| token.value.as_str()).collect();
         assert_eq!(values, vec!["upload", "my file.txt", "a b", "c d"]);
+        let windows = lex_line("upload D:\\Tmp\\dmit1.png t2/out/").unwrap();
+        let windows_values: Vec<&str> = windows.iter().map(|token| token.value.as_str()).collect();
+        assert_eq!(
+            windows_values,
+            vec!["upload", "D:\\Tmp\\dmit1.png", "t2/out/"]
+        );
         assert!(lex_line("echo \"unterminated").is_err());
         assert!(lex_line("echo 'unterminated").is_err());
         assert!(lex_line("echo trailing\\").is_err());

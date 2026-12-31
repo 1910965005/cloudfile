@@ -243,17 +243,27 @@ pub async fn resolve_space(client: &ApiClient, reference: &str) -> PathResult<Sp
     }
 }
 
+fn is_default_alias(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "default" | "personal" | "@default"
+    )
+}
+
 pub async fn resolve_default_space(
     client: &ApiClient,
     default_space: Option<&str>,
     explicit: Option<&str>,
 ) -> PathResult<SpaceInfo> {
-    if let Some(reference) = explicit.map(str::trim).filter(|value| !value.is_empty()) {
+    if let Some(reference) = explicit
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !is_default_alias(value))
+    {
         return resolve_space(client, reference).await;
     }
     if let Some(default_space) = default_space
         .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .filter(|value| !value.is_empty() && !is_default_alias(value))
     {
         return resolve_space(client, default_space).await;
     }
@@ -261,13 +271,19 @@ pub async fn resolve_default_space(
     let list = spaces
         .as_array()
         .ok_or_else(|| KernelError::general("unexpected spaces response"))?;
+    if let Some(personal) = list
+        .iter()
+        .find(|space| space.get("kind").and_then(Value::as_str) == Some("personal"))
+    {
+        return space_from_value(personal);
+    }
     match list.as_slice() {
         [only] => space_from_value(only),
         [] => Err(KernelError::not_found(
             "no spaces are visible to this token",
         )),
         _ => Err(KernelError::usage(
-            "no default space configured; pass <space> / <space>:<path> or run `cloudfile-cli config set --default-space <id-or-name>`",
+            "no default space could be determined; pass --space <space> or <space>:<path>",
         )),
     }
 }

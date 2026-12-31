@@ -249,10 +249,16 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     // --- CLI-2: metadata, path resolution, trash, share, search/activity ---
     let folder = cli_args_json(
         envs_slice,
-        &["mkdir", &space_name, "docs/demo", "--parents"],
+        &["mkdir", &format!("{space_name}:docs/demo"), "--parents"],
     );
     assert_eq!(folder["name"], "demo");
     let folder_id = folder["id"].as_str().expect("folder id").to_owned();
+
+    // Multi-level mkdir creates missing parents automatically under the default space.
+    let auto_folder = cli_args_json(envs_slice, &["mkdir", "t2/cq2/yy/2"]);
+    assert_eq!(auto_folder["name"], "2");
+    let auto_parent = cli_args_json(envs_slice, &["ls", "t2/cq2/yy"]);
+    assert_eq!(auto_parent.as_array().unwrap()[0]["name"], "2");
 
     let local = temp_dir("local");
     let hello = local.join("hello.txt");
@@ -296,6 +302,10 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     let human_stat_text = String::from_utf8_lossy(&human_stat.stdout);
     assert!(human_stat_text.contains("versionCount"));
     assert!(human_stat_text.contains("name"));
+    let default_stat = cli_args_json(envs_slice, &["stat", "default:docs/demo/hello.txt"]);
+    assert_eq!(default_stat["id"], file_id);
+    let default_root = cli_args_json(envs_slice, &["ls"]);
+    assert!(default_root.as_array().is_some());
 
     cli_args_json(
         envs_slice,
@@ -307,7 +317,11 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     );
     let archive = cli_args_json(
         envs_slice,
-        &["mkdir", &space_name, "docs/demo/archive", "--parents"],
+        &[
+            "mkdir",
+            &format!("{space_name}:docs/demo/archive"),
+            "--parents",
+        ],
     );
     let archive_id = archive["id"].as_str().expect("archive id").to_owned();
     let moved = cli_args_json(
@@ -364,6 +378,56 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     assert_eq!(download_out["totalBytes"], 21);
     assert_eq!(fs::read(&downloaded).unwrap(), b"hello cli version two");
 
+    // Default directory semantics: missing output dir is created and the source
+    // file is placed inside it, including trailing `/.` syntax.
+    let auto_download_dir = local.join("downloads").join("auto-dir");
+    let auto_download = cli_args_json(
+        envs_slice,
+        &["download", &file_path, auto_download_dir.to_str().unwrap()],
+    );
+    assert_eq!(
+        auto_download["output"].as_str().unwrap(),
+        auto_download_dir.join("new.txt").to_string_lossy()
+    );
+    assert!(
+        !auto_download["createdDirectories"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        fs::read(auto_download_dir.join("new.txt")).unwrap(),
+        b"hello cli version two"
+    );
+    let dot_dir = local.join("downloads").join("dot-dir");
+    let dot_arg = format!("{}/.", dot_dir.to_string_lossy());
+    let dot_download = cli_args_json(envs_slice, &["download", &file_path, &dot_arg]);
+    assert_eq!(
+        dot_download["output"].as_str().unwrap(),
+        dot_dir.join("new.txt").to_string_lossy()
+    );
+    assert_eq!(
+        fs::read(dot_dir.join("new.txt")).unwrap(),
+        b"hello cli version two"
+    );
+
+    // --output-file gives an explicit local filename for rename/resume.
+    let renamed = local.join("downloads").join("renamed.txt");
+    let renamed_download = cli_args_json(
+        envs_slice,
+        &[
+            "download",
+            &file_path,
+            "--output-file",
+            renamed.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        renamed_download["output"].as_str().unwrap(),
+        renamed.to_string_lossy()
+    );
+    assert_eq!(fs::read(&renamed).unwrap(), b"hello cli version two");
+
     // Resume from a partial file.
     let partial = local.join("downloads").join("resume.txt");
     fs::write(&partial, b"hello").unwrap();
@@ -372,6 +436,7 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         &[
             "download",
             &file_path,
+            "--output-file",
             partial.to_str().unwrap(),
             "--resume",
         ],
@@ -430,6 +495,23 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
         fs::read(folder_download_dir.join("nested/a/b/deep.txt")).unwrap(),
         b"deep content"
     );
+    let exact_folder_root = local.join("folder-exact").join("nested");
+    let exact_folder_download = cli_args_json(
+        envs_slice,
+        &[
+            "download",
+            &format!("{space_name}:docs/nested"),
+            exact_folder_root.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        exact_folder_download["output"].as_str().unwrap(),
+        exact_folder_root.to_string_lossy()
+    );
+    assert_eq!(
+        fs::read(exact_folder_root.join("a/b/deep.txt")).unwrap(),
+        b"deep content"
+    );
 
     // Direct single upload + direct multipart upload (6 MiB > 5 MiB threshold).
     let direct_file = local.join("direct.txt");
@@ -447,6 +529,16 @@ async fn cli_end_to_end_metadata_transfer_share_sync(pool: PgPool) {
     );
     assert_eq!(direct_upload[0]["mode"], "direct");
     assert_eq!(direct_upload[0]["strategy"], "single");
+    let positional_upload = cli_args_json(
+        envs_slice,
+        &["upload", direct_file.to_str().unwrap(), "docs/positional/"],
+    );
+    assert_eq!(positional_upload[0]["name"], "direct.txt");
+    let positional_listing = cli_args_json(envs_slice, &["ls", "docs/positional"]);
+    assert_eq!(positional_listing[0]["name"], "direct.txt");
+    let positional_stat =
+        cli_args_json(envs_slice, &["stat", "default:docs/positional/direct.txt"]);
+    assert_eq!(positional_stat["name"], "direct.txt");
 
     let big_file = local.join("big.bin");
     let big_data = vec![b'x'; 6 * 1024 * 1024];

@@ -12,7 +12,8 @@ use uuid::Uuid;
     name = "cloudfile-cli",
     version,
     about = "Official automation and sync CLI for cloudfile",
-    long_about = "cloudfile-cli is the script-friendly REST API client and local sync engine for cloudfile. It uses API tokens and never accesses PostgreSQL or object storage directly."
+    long_about = "cloudfile-cli is the script-friendly REST API client and local sync engine for cloudfile. It uses API tokens and never accesses PostgreSQL or object storage directly.",
+    after_help = "Examples:\n  cloudfile-cli ls\n  cloudfile-cli ls default:docs\n  cloudfile-cli upload ./report.pdf docs/2026/\n  cloudfile-cli upload ./report.pdf --to work:docs\n  cloudfile-cli download a.png d:/tmp/1\n  cloudfile-cli download a.png d:/tmp/1/a.png\n  cloudfile-cli mkdir -p t2/cq2/yy/2\n  cloudfile-cli stat default:a.png"
 )]
 pub struct Cli {
     #[command(flatten)]
@@ -195,10 +196,11 @@ pub enum Command {
     },
     /// Remove the stored API token from the current profile.
     Logout,
-    /// List a space root or a directory path/folder.
+    /// List a space root or a directory path/folder (defaults to your personal space).
     Ls {
-        space: String,
-        /// Remote directory path inside the space (defaults to root).
+        /// `space:path`, a space name/UUID, or a path under the default space.
+        target: Option<String>,
+        /// Remote directory path when using the legacy `ls <space> <path>` form.
         path: Option<String>,
         /// Folder ID (legacy/direct alternative to path).
         #[arg(long)]
@@ -206,18 +208,23 @@ pub enum Command {
     },
     /// Show metadata for a file or folder.
     Stat {
-        /// Node UUID, `space:path`, absolute `/path`, or path under default space.
+        /// Node UUID, `space:path` (including `default:path`), `/path`, or path under the default space.
         target: String,
     },
-    /// Create a folder (supports multi-level paths with --parents).
+    /// Create folders; missing parent folders are created automatically.
     Mkdir {
-        space: String,
-        path: String,
-        #[arg(long)]
+        /// Folder path(s): `space:path` or a path under the default/current space.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<String>,
+        /// Accepted for compatibility; missing parents are always created.
+        #[arg(short = 'p', long = "parents")]
         parents: bool,
         /// Parent folder ID (legacy/direct alternative to path nesting).
-        #[arg(long)]
+        #[arg(long = "parent-id", value_name = "FOLDER_ID")]
         parent: Option<Uuid>,
+        /// Space used for paths without a `space:` prefix.
+        #[arg(long)]
+        space: Option<String>,
     },
     /// Rename a file or folder.
     Rename { target: String, new_name: String },
@@ -247,9 +254,14 @@ pub enum Command {
     /// Cancel an asynchronous folder copy job.
     CopyCancel { job_id: Uuid },
     /// Upload local file(s) or directories (proxy or presigned direct mode).
+    ///
+    /// Recommended: `upload <local...> --to <space>:<dir>`.
+    /// Convenience: a trailing positional destination is accepted when it does not
+    /// exist locally (for example `upload ./a.png docs/2026/`).
     Upload {
-        /// Local file(s) and/or directories to upload.
-        files: Vec<PathBuf>,
+        /// Local file(s)/directories, optionally followed by a remote destination.
+        #[arg(value_name = "LOCAL")]
+        files: Vec<String>,
         /// Remote destination folder: `<space>:<path>` or `<path>` with --space/default space.
         #[arg(long = "to", alias = "dest", value_name = "SPACE:DIR")]
         to: Option<String>,
@@ -278,11 +290,18 @@ pub enum Command {
         transfers: usize,
     },
     /// Download a file or recursively download a folder.
+    ///
+    /// The local output is a directory by default and is created automatically.
+    /// If its final component equals the remote name, it is treated as the exact
+    /// target path instead (for example `download a.png d:/tmp/a.png`).
     Download {
         target: String,
-        /// Local output file/directory (defaults to the current directory).
+        /// Local destination directory (defaults to the current directory).
         #[arg(default_value = ".")]
         output: PathBuf,
+        /// Exact local file path for a single-file download (used to rename).
+        #[arg(long = "output-file", value_name = "PATH")]
+        output_file: Option<PathBuf>,
         /// Resume a partial local file using HTTP Range.
         #[arg(long)]
         resume: bool,
