@@ -96,6 +96,9 @@ function TrashDetailDialog({
   if (!root) return null;
   const rootDetail = rootDetailQuery.data;
   const activeDetail = selectedChild ? childDetailQuery.data ?? selectedChild : rootDetail ?? root;
+  const activeOriginalPath = selectedChild
+    ? childDetailQuery.data?.originalPath ?? selectedChild.name
+    : rootDetail?.originalPath ?? root.name;
 
   return (
     <Dialog.Root
@@ -309,7 +312,7 @@ function TrashDetailDialog({
                         <div>
                           <dt>原路径</dt>
                           <dd>
-                            <code>{"originalPath" in activeDetail ? activeDetail.originalPath ?? activeDetail.name : activeDetail.name}</code>
+                            <code>{activeOriginalPath}</code>
                           </dd>
                         </div>
                         <div>

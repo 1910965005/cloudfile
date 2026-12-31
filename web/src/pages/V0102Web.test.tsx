@@ -34,7 +34,7 @@ function entry(overrides: Record<string, unknown>) {
   };
 }
 
-function trashEntry(overrides: Record<string, unknown>) {
+function trashEntry(overrides: Record<string, unknown> = {}) {
   return {
     kind: "folder",
     nodeId: folderId,
@@ -50,7 +50,7 @@ function trashEntry(overrides: Record<string, unknown>) {
   };
 }
 
-function trashDetail(overrides: Record<string, unknown>) {
+function trashDetail(overrides: Record<string, unknown> = {}) {
   return {
     ...trashEntry(),
     originalPath: "/根目录",
