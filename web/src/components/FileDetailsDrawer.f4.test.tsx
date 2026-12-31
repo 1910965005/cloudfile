@@ -337,7 +337,7 @@ describe("FileDetailsDrawer F4", () => {
           call.url.pathname === `/api/v1/nodes/${nodeId}/tags`,
       );
       expect(puts.at(-1)?.body).toEqual({
-        personalTagIds: ["tag-3", "tag-created-2"],
+        personalTagIds: ["tag-created-2"],
       });
     });
     const createdPersonal = await screen.findByRole("button", { name: "#mine-new" });

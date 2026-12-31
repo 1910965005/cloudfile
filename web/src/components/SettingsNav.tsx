@@ -25,6 +25,7 @@ export function SettingsNav() {
           <Link
             key={link.to}
             to={link.to}
+            activeOptions={{ exact: "exact" in link && link.exact === true }}
             className={`settings-nav-link${active ? " active" : ""}`}
             aria-current={active ? "page" : undefined}
           >
