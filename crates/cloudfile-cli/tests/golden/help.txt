@@ -11,9 +11,9 @@ Commands:
   shell             Interactive cloudfile shell
   login             Log in with a browser device flow or an API token
   logout            Remove the stored API token from the current profile
-  ls                List a space root or a directory path/folder
+  ls                List a space root or a directory path/folder (defaults to your personal space)
   stat              Show metadata for a file or folder
-  mkdir             Create a folder (supports multi-level paths with --parents)
+  mkdir             Create folders; missing parent folders are created automatically
   rename            Rename a file or folder
   move              Move a file or folder to another folder in the same space
   copy              Copy a file or folder. Folders use the asynchronous copy-job API
@@ -103,3 +103,13 @@ Options:
 
   -V, --version
           Print version
+
+Examples:
+  cloudfile-cli ls
+  cloudfile-cli ls default:docs
+  cloudfile-cli upload ./report.pdf docs/2026/
+  cloudfile-cli upload ./report.pdf --to work:docs
+  cloudfile-cli download a.png d:/tmp/1
+  cloudfile-cli download a.png d:/tmp/1/a.png
+  cloudfile-cli mkdir -p t2/cq2/yy/2
+  cloudfile-cli stat default:a.png
