@@ -1175,7 +1175,7 @@ async fn cmd_mkdir(
             output.info(format!("dry-run: would create folder /{trimmed}"));
             continue;
         }
-        let mut current = parent.clone();
+        let mut current = parent;
         let mut final_folder = Value::Null;
         let mut final_id: Option<Uuid> = None;
         let mut created = false;
