@@ -6,7 +6,7 @@
     "license": {
       "name": ""
     },
-    "version": "0.10.2"
+    "version": "0.10.3"
   },
   "paths": {
     "/api/v1/activity": {

@@ -1,8 +1,18 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.10.2`（Web 文件交互/缩略图/标签引导/共享信息与共享者资料页/回收站详情/设置修复；无新增迁移；Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.10.3`（CLI 默认空间/路径解析、上传位置目标、目录语义下载、自动父目录 mkdir 与命令体验修复；无 API/迁移变更；发布验证待回填；历史 `0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
 > **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
+
+## 0.24 v0.10.3 发布：CLI 路径语义、默认空间与命令体验修复（发布准备）
+
+- **版本策略**：补丁版本 `v0.10.3`；无 API 与数据库迁移变更（保持 `0001`–`0028` 不可变）；保留独立分支/PR/merge commit；仅正式发布打 `v0.10.3` tag。PR #80（merge `b7f5839`，CI run `53012471798`）全量 CI 通过；Release 验证待回填。
+- **默认空间与 `default:` 别名**：未显式指定空间时按 `--space` / `space:` > profile `default_space` > 当前用户个人空间 > 唯一空间解析；`default:` / `personal:` / `@default` 作为保留别名解析到默认/个人空间；修复 `stat default:a.png` 的 `space not found: default`。
+- **`download` 目录语义**：位置输出默认按目录处理并自动创建（`download a.png d:/tmp/1` -> `d:/tmp/1/a.png`）；末尾 `/`、`\`、`/.`、`\.` 或已存在目录按目录容器；目标末段与源文件/文件夹同名时按精确路径处理（`.../b.png`、`.../b` 不重复嵌套）；其他情况创建目录并放入源条目；`--output-file <PATH>` 用于单文件精确路径/改名；创建目录提示与 JSON `createdDirectories` / dry-run `createDirectories`。
+- **`upload` 位置目标与跨平台路径**：保留 `upload <local...> --to <space>:<dir>`，支持末尾位置目标（本地不存在且前面本地路径存在时识别，如 `upload D:\Tmp\dmit1.png t2/qa/`、`upload d:/Tmp/dmit1.png t2/cq1/2/`）；Windows 盘符不被误判为 `space:`；shell 未加引号的反斜杠路径保留；shell 与非 shell 共用解析；`mkdir` 自动创建父目录、`-p/--parents` 兼容、`--parent-id` 替代 `--parent`；`ls` 无参数默认空间根。
+- **帮助与文档**：顶层 `--help` 增加示例，`ls/mkdir/upload/download` 描述与参数更新，错误提示补充推荐写法；更新 CLI 指南/架构与 help golden；shell lexer 保留 Windows 路径反斜杠仅转义空白/引号等特殊字符。
+- **验证**：新增/更新单元测试、mock/golden、真实 API 集成测试覆盖默认空间/`stat default:`/自动父目录/位置上传/目录下载/同名与 `/.`/`--output-file`/resume/文件夹精确同名；全量 CI 通过，无 Web 运行时依赖变化。验收见 [v0.10.3 验收](../v0.10.3-acceptance.md)。
+- **升级与边界**：无 API/迁移变更，可从 `v0.10.2` 直接升级；位置目标仅当末尾参数不存在于本地时识别，歧义时用 `--to`；`download` 位置参数改为目录语义后精确改名使用 `--output-file`；`v0.10.2` Web 增强保持不变。
 
 ## 0.23 v0.10.2 发布：Web 交互、共享信息与回收站详情增强（已发布）
 

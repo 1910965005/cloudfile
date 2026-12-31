@@ -1,6 +1,6 @@
 [package]
 name = "cloudfile-sync"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2024"
 publish = false
 description = "Synchronization engine for the shared cloudfile client kernel"
