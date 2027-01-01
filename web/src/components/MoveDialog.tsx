@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronRight, Folder, X } from "lucide-react";
+import {ChevronRight, X} from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -10,6 +10,7 @@ import {
   moveEntry,
 } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import { FolderIcon } from "./FolderIcon";
 
 interface MoveDialogProps {
   entry: EntryDto;
@@ -115,7 +116,7 @@ export function MoveDialog({ entry, spaceId, onClose, onDone }: MoveDialogProps)
                     title={isSelf ? "不能移动到自身" : "进入文件夹"}
                     onClick={() => setBrowsingFolderId(folder.id)}
                   >
-                    <Folder size={17} />
+                    <FolderIcon size={18} />
                     <span>{folder.name}</span>
                     {isSelf ? <span className="side-badge">自身</span> : null}
                   </button>

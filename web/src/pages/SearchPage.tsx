@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Folder, Search, Star, X } from "lucide-react";
+import { Search, Star, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { listPersonalTags, listSpaceTags } from "../api/f3";
@@ -8,6 +8,8 @@ import { searchFiles, type SearchHit } from "../api/extras";
 import { fetchSpaces } from "../api/workspace";
 import { SectionError } from "../components/AsyncState";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { FolderIcon } from "../components/FolderIcon";
+import { TagMultiSelect, type TagOption } from "../components/TagMultiSelect";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
 import { useFileViewMode } from "../features/files/view-mode";
@@ -23,7 +25,7 @@ interface SearchFilterState {
   scope: SearchScope;
   favorite: FavoriteFilter;
   hasCommentsOnly: boolean;
-  tagId: string;
+  tagIds: string[];
 }
 
 function readInitialFilters(): SearchFilterState {
@@ -35,6 +37,8 @@ function readInitialFilters(): SearchFilterState {
   const scopeParam = params.get("scope");
   const favoriteParam = params.get("favorite");
   const hasCommentsParam = params.get("hasComments");
+  const tagIdsParam = params.get("tagIds");
+  const legacyTagId = params.get("tagId");
   return {
     q: params.get("q") ?? "",
     kind: kindParam === "file" || kindParam === "folder" ? kindParam : "all",
@@ -48,7 +52,11 @@ function readInitialFilters(): SearchFilterState {
     favorite:
       favoriteParam === "true" || favoriteParam === "false" ? favoriteParam : "any",
     hasCommentsOnly: hasCommentsParam === "true",
-    tagId: params.get("tagId") ?? "",
+    tagIds: tagIdsParam
+      ? tagIdsParam.split(",").map((id) => id.trim()).filter(Boolean)
+      : legacyTagId
+        ? [legacyTagId]
+        : [],
   };
 }
 
@@ -68,7 +76,7 @@ export function SearchPage() {
   const [scope, setScope] = useState<SearchScope>(initial.scope);
   const [favorite, setFavorite] = useState<FavoriteFilter>(initial.favorite);
   const [hasCommentsOnly, setHasCommentsOnly] = useState(initial.hasCommentsOnly);
-  const [tagId, setTagId] = useState(initial.tagId);
+  const [tagIds, setTagIds] = useState<string[]>(initial.tagIds);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [view, setView] = useFileViewMode();
@@ -80,11 +88,11 @@ export function SearchPage() {
     if (scope !== "all") params.set("scope", scope);
     if (favorite !== "any") params.set("favorite", favorite);
     if (hasCommentsOnly) params.set("hasComments", "true");
-    if (tagId) params.set("tagId", tagId);
+    if (tagIds.length > 0) params.set("tagIds", tagIds.join(","));
     const suffix = params.toString();
     const next = `${window.location.pathname}${suffix ? `?${suffix}` : ""}`;
     window.history.replaceState(window.history.state, "", next);
-  }, [query, kind, scope, favorite, hasCommentsOnly, tagId]);
+  }, [query, kind, scope, favorite, hasCommentsOnly, tagIds]);
 
   const tagsQuery = useQuery({
     queryKey: ["search-tags"],
@@ -123,7 +131,7 @@ export function SearchPage() {
   });
 
   const resultsQuery = useQuery({
-    queryKey: ["search", query, kind, scope, favorite, hasCommentsOnly, tagId, page, pageSize],
+    queryKey: ["search", query, kind, scope, favorite, hasCommentsOnly, tagIds.join(","), page, pageSize],
     queryFn: () =>
       searchFiles({
         q: query,
@@ -131,7 +139,7 @@ export function SearchPage() {
         scope: scope === "all" ? null : scope,
         favorite: favorite === "any" ? null : favorite === "true",
         hasComments: hasCommentsOnly ? true : null,
-        tagIds: tagId ? [tagId] : null,
+        tagIds: tagIds.length > 0 ? tagIds : null,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
@@ -161,7 +169,7 @@ export function SearchPage() {
     setScope("all");
     setFavorite("any");
     setHasCommentsOnly(false);
-    setTagId("");
+    setTagIds([]);
     setPage(1);
   }
 
@@ -201,7 +209,7 @@ export function SearchPage() {
     scope !== "all" ||
     favorite !== "any" ||
     hasCommentsOnly ||
-    tagId !== "";
+    tagIds.length > 0;
 
   return (
     <section className="page-stack" aria-labelledby="search-title">
@@ -266,22 +274,16 @@ export function SearchPage() {
           <option value="true">仅已收藏</option>
           <option value="false">仅未收藏</option>
         </select>
-        <select
-          aria-label="标签筛选"
-          value={tagId}
+        <TagMultiSelect
+          options={(tagsQuery.data ?? []) as TagOption[]}
+          selectedIds={tagIds}
+          loading={tagsQuery.isPending}
           disabled={tagsQuery.isPending}
-          onChange={(event) => {
-            setTagId(event.target.value);
+          onChange={(next) => {
+            setTagIds(next);
             setPage(1);
           }}
-        >
-          <option value="">{tagsQuery.isPending ? "正在加载标签…" : "标签不限"}</option>
-          {(tagsQuery.data ?? []).map((tag) => (
-            <option key={tag.id} value={tag.id}>
-              {tag.personal ? "个人" : (tag.spaceName ?? "空间")} · {tag.name}
-            </option>
-          ))}
-        </select>
+        />
         <label className="search-page-input compact-check">
           <input
             aria-label="仅显示有评论"
@@ -305,6 +307,29 @@ export function SearchPage() {
           搜索
         </button>
       </form>
+
+      {tagIds.length > 0 ? (
+        <div className="search-selected-tags" aria-label="已选标签">
+          {tagsQuery.data
+            ?.filter((tag) => tagIds.includes(tag.id))
+            .map((tag) => (
+              <span key={tag.id} className="tag-chip">
+                #{tag.name}
+                <button
+                  type="button"
+                  className="tag-chip-remove"
+                  aria-label={`移除标签 ${tag.name}`}
+                  onClick={() => {
+                    setTagIds((current) => current.filter((id) => id !== tag.id));
+                    setPage(1);
+                  }}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+        </div>
+      ) : null}
 
       {tagsQuery.isError ? (
         <SectionError
@@ -359,9 +384,7 @@ export function SearchPage() {
                 >
                   <div className="file-name-cell">
                     {hit.kind === "folder" ? (
-                      <span className="entry-icon folder" aria-hidden="true">
-                        <Folder size={20} />
-                      </span>
+                      <FolderIcon size={21} />
                     ) : (
                       <FileThumbnail
                         fileId={hit.nodeId}
@@ -436,14 +459,13 @@ export function SearchPage() {
                 >
                   <div className="file-card-preview">
                     {hit.kind === "folder" ? (
-                      <span className="entry-icon folder large" aria-hidden="true">
-                        <Folder size={28} />
-                      </span>
+                      <FolderIcon size={76} className="file-card-folder-icon" />
                     ) : (
                       <FileThumbnail
                         fileId={hit.nodeId}
                         name={hit.name}
                         contentType={hit.contentType}
+                        variant="md"
                       />
                     )}
                   </div>

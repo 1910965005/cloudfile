@@ -2,7 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, RefreshCw, X } from "lucide-react";
 import { useEffect } from "react";
 
-import { fetchPreviewStatus, previewContentUrl, type EntryDto } from "../api/workspace";
+import {
+  fetchPreviewStatus,
+  fetchTrashPreviewStatus,
+  previewContentUrl,
+  trashPreviewContentUrl,
+  type EntryDto,
+} from "../api/workspace";
 import { isPreviewableImage } from "../preview-utils";
 
 interface PreviewDialogProps {
@@ -11,6 +17,7 @@ interface PreviewDialogProps {
   onIndexChange: (index: number) => void;
   onClose: () => void;
   onDownload?: (entry: EntryDto) => void;
+  trash?: boolean;
 }
 
 export function PreviewDialog({
@@ -19,6 +26,7 @@ export function PreviewDialog({
   onIndexChange,
   onClose,
   onDownload,
+  trash = false,
 }: PreviewDialogProps) {
   const entry = entries[index];
   const previewable = Boolean(
@@ -40,8 +48,11 @@ export function PreviewDialog({
   }, [entries.length, index, onClose, onIndexChange]);
 
   const statusQuery = useQuery({
-    queryKey: ["preview", entry?.id, "md"],
-    queryFn: () => fetchPreviewStatus(entry!.id, "md"),
+    queryKey: ["preview", trash ? "trash" : "file", entry?.id, "md"],
+    queryFn: () =>
+      trash
+        ? fetchTrashPreviewStatus(entry!.id, "md")
+        : fetchPreviewStatus(entry!.id, "md"),
     enabled: previewable,
     retry: false,
     refetchInterval: (query) => {
@@ -53,7 +64,11 @@ export function PreviewDialog({
   async function handleRetry() {
     if (!entry) return;
     try {
-      await fetchPreviewStatus(entry.id, "md", true);
+      if (trash) {
+        await fetchTrashPreviewStatus(entry.id, "md", true);
+      } else {
+        await fetchPreviewStatus(entry.id, "md", true);
+      }
       await statusQuery.refetch();
     } catch {
       // The query error state is rendered below.
@@ -143,7 +158,11 @@ export function PreviewDialog({
         ) : status === "ready" && statusQuery.data ? (
           <img
             className="preview-image"
-            src={previewContentUrl(entry.id, "md", statusQuery.data.updatedAt)}
+            src={
+              trash
+                ? trashPreviewContentUrl(entry.id, "md", statusQuery.data.updatedAt)
+                : previewContentUrl(entry.id, "md", statusQuery.data.updatedAt)
+            }
             alt={entry.name}
           />
         ) : (

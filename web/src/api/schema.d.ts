@@ -1851,6 +1851,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trash/{node_id}/preview/{variant}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return a ready preview/thumbnail image for a trashed file. */
+        get: operations["getTrashPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/{node_id}/preview/{variant}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return read-only preview status for a trashed file. */
+        get: operations["getTrashPreviewStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trash/{node_id}/restore": {
         parameters: {
             query?: never;
@@ -3466,6 +3500,7 @@ export interface components {
             entries: components["schemas"]["TrashEntryRef"][];
         };
         TrashDetailDto: {
+            ancestors: components["schemas"]["TrashPathNodeDto"][];
             contentType?: string | null;
             /** Format: date-time */
             deletedAt: string;
@@ -3507,6 +3542,12 @@ export interface components {
         };
         TrashEntryRef: {
             kind: string;
+            /** Format: uuid */
+            nodeId: string;
+        };
+        TrashPathNodeDto: {
+            kind: string;
+            name: string;
             /** Format: uuid */
             nodeId: string;
         };
@@ -3610,10 +3651,13 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             displayName: string;
+            email?: string | null;
             /** Format: uuid */
             id: string;
+            status: string;
             statusEmoji?: string | null;
             statusText?: string | null;
+            username?: string | null;
         };
         VersionDto: {
             /** Format: uuid */
@@ -8905,6 +8949,95 @@ export interface operations {
                 };
             };
             /** @description Trash folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTrashPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Trashed file ID */
+                node_id: string;
+                /** @description Preview variant: sm or md */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trash preview image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description Invalid variant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Trashed file not found, unsupported or preview not ready */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTrashPreviewStatus: {
+        parameters: {
+            query?: {
+                /** @description Reset failed/stale preview to pending */
+                retry?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Trashed file ID */
+                node_id: string;
+                /** @description Preview variant: sm or md */
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trash preview status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewStatusDto"];
+                };
+            };
+            /** @description Invalid variant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Trashed file not found or preview unsupported */
             404: {
                 headers: {
                     [name: string]: unknown;

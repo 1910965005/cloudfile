@@ -2,26 +2,42 @@ import { useQuery } from "@tanstack/react-query";
 import { File, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { fetchPreviewStatus, previewContentUrl } from "../api/workspace";
+import {
+  fetchPreviewStatus,
+  fetchTrashPreviewStatus,
+  previewContentUrl,
+  trashPreviewContentUrl,
+} from "../api/workspace";
 import { isPreviewableImage } from "../preview-utils";
 
 interface FileThumbnailProps {
   fileId: string;
   name: string;
   contentType?: string | null;
+  variant?: "sm" | "md";
+  trash?: boolean;
 }
 
-export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps) {
+export function FileThumbnail({
+  fileId,
+  name,
+  contentType,
+  variant = "sm",
+  trash = false,
+}: FileThumbnailProps) {
   const previewable = isPreviewableImage(contentType, name);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
-  }, [fileId]);
+  }, [fileId, variant, trash]);
 
   const statusQuery = useQuery({
-    queryKey: ["preview", fileId, "sm"],
-    queryFn: () => fetchPreviewStatus(fileId, "sm"),
+    queryKey: ["preview", trash ? "trash" : "file", fileId, variant],
+    queryFn: () =>
+      trash
+        ? fetchTrashPreviewStatus(fileId, variant)
+        : fetchPreviewStatus(fileId, variant),
     enabled: previewable,
     retry: false,
     refetchInterval: (query) => {
@@ -57,7 +73,11 @@ export function FileThumbnail({ fileId, name, contentType }: FileThumbnailProps)
     return (
       <img
         className="entry-thumb"
-        src={previewContentUrl(fileId, "sm", statusQuery.data.updatedAt)}
+        src={
+          trash
+            ? trashPreviewContentUrl(fileId, variant, statusQuery.data.updatedAt)
+            : previewContentUrl(fileId, variant, statusQuery.data.updatedAt)
+        }
         alt=""
         loading="lazy"
         onError={() => setFailed(true)}

@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Download,
   Eye,
-  Folder,
   FolderPlus,
   RefreshCw,
   Search,
@@ -49,6 +48,7 @@ import { FileActionMenu } from "../components/FileActionMenu";
 import { CopyDialog } from "../components/CopyDialog";
 import { FileDetailsDrawer } from "../components/FileDetailsDrawer";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { FolderIcon } from "../components/FolderIcon";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { BatchMoveDialog } from "../components/BatchMoveDialog";
 import { MoveDialog } from "../components/MoveDialog";
@@ -598,7 +598,7 @@ export function FilesPage() {
 
   return (
     <section
-      className={`files-page${dragActive ? " drag-active" : ""}`}
+      className={`files-page${dragActive ? " drag-active" : ""}${selectedEntries.length > 0 ? " selecting" : ""}`}
       aria-labelledby="files-title"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -734,43 +734,45 @@ export function FilesPage() {
       ) : null}
 
 
-      {selectedEntries.length > 0 ? (
-        <div className="batch-bar" role="region" aria-label="批量操作">
-          <span>已选择 {selectedEntries.length} 项</span>
-          <div className="batch-actions">
-            {canEdit ? (
+      <div className={`files-commandbar${selectedEntries.length > 0 ? " selection-mode" : ""}`}>
+        {selectedEntries.length > 0 ? (
+          <>
+            <div className="commandbar-left selection-summary">
+              <span aria-live="polite">已选择 {selectedEntries.length} 项</span>
+            </div>
+            <div className="commandbar-right batch-actions" role="region" aria-label="批量操作">
+              {canEdit ? (
+                <button
+                  className="button secondary compact"
+                  type="button"
+                  onClick={() => setBatchMoveOpen(true)}
+                >
+                  批量移动
+                </button>
+              ) : null}
+              {canEdit ? (
+                <button
+                  className="button secondary compact"
+                  type="button"
+                  onClick={() => {
+                    batchDeleteMutation.reset();
+                    setBatchDeleteOpen(true);
+                  }}
+                >
+                  移入回收站
+                </button>
+              ) : null}
               <button
-                className="button secondary compact"
+                className="button ghost compact"
                 type="button"
-                onClick={() => setBatchMoveOpen(true)}
+                onClick={() => setSelectedIds(new Set())}
               >
-                批量移动
+                取消选择
               </button>
-            ) : null}
-            {canEdit ? (
-              <button
-                className="button secondary compact"
-                type="button"
-                onClick={() => {
-                  batchDeleteMutation.reset();
-                  setBatchDeleteOpen(true);
-                }}
-              >
-                移入回收站
-              </button>
-            ) : null}
-            <button
-              className="button ghost compact"
-              type="button"
-              onClick={() => setSelectedIds(new Set())}
-            >
-              取消选择
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="files-commandbar">
+            </div>
+          </>
+        ) : (
+          <>
         <div className="commandbar-left">
           <label className="search-field">
             <Search size={16} aria-hidden="true" />
@@ -871,6 +873,8 @@ export function FilesPage() {
           </button>
           <FileViewToggle value={view} onChange={handleSelectView} />
         </div>
+          </>
+        )}
       </div>
 
       {entriesQuery.isPending || (folderId && pathQuery.isPending) ? (
@@ -893,7 +897,7 @@ export function FilesPage() {
       ) : visibleEntries.length === 0 ? (
         <div className="empty-state">
           <div className="empty-icon" aria-hidden="true">
-            <Folder size={30} />
+            <FolderIcon size={34} />
           </div>
           <h2>{query.trim() ? "没有匹配的文件" : "此目录为空"}</h2>
           <p>{query.trim() ? "尝试换一个关键词。" : "上传文件或新建文件夹开始整理内容。"}</p>
@@ -950,9 +954,7 @@ export function FilesPage() {
               </span>
               <div className="file-name-cell">
                 {entry.kind === "folder" ? (
-                  <span className="entry-icon folder" aria-hidden="true">
-                    <Folder size={20} />
-                  </span>
+                  <FolderIcon size={21} />
                 ) : (
                   <FileThumbnail
                     fileId={entry.id}
@@ -1075,14 +1077,13 @@ export function FilesPage() {
               </label>
               <div className="file-card-preview">
                 {entry.kind === "folder" ? (
-                  <span className="entry-icon folder large" aria-hidden="true">
-                    <Folder size={28} />
-                  </span>
+                  <FolderIcon size={76} className="file-card-folder-icon" />
                 ) : (
                   <FileThumbnail
                     fileId={entry.id}
                     name={entry.name}
                     contentType={entry.contentType}
+                    variant="md"
                   />
                 )}
               </div>

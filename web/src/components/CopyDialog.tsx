@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronRight, Copy, Folder, X } from "lucide-react";
+import {ChevronRight, Copy, X} from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
   listEntries,
 } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import { FolderIcon } from "./FolderIcon";
 import { formatBytes } from "../format";
 
 interface CopyDialogProps {
@@ -234,7 +235,7 @@ export function CopyDialog({ entry, spaceId, onClose, onDone }: CopyDialogProps)
                       type="button"
                       onClick={() => setBrowsingFolderId(folder.id)}
                     >
-                      <Folder size={17} />
+                      <FolderIcon size={18} />
                       <span>{folder.name}</span>
                     </button>
                   ))

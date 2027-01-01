@@ -33,6 +33,7 @@ import { SettingsPage } from "../pages/SettingsPage";
 import { TokensSettingsPage } from "../pages/TokensSettingsPage";
 import { UploadSettingsPage } from "../pages/UploadSettingsPage";
 import { SharesPage } from "../pages/SharesPage";
+import { TrashFolderPage } from "../pages/TrashFolderPage";
 import { TrashPage } from "../pages/TrashPage";
 import { UserProfilePage } from "../pages/UserProfilePage";
 import { WebdavSettingsPage } from "../pages/WebdavSettingsPage";
@@ -285,6 +286,12 @@ const trashRoute = createRoute({
   component: TrashPage,
 });
 
+const trashFolderRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "trash/folder/$nodeId",
+  component: TrashFolderPage,
+});
+
 const userProfileRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "users/$userId",
@@ -344,6 +351,7 @@ const routeTree = rootRoute.addChildren([
     activityRoute,
     sharesRoute,
     trashRoute,
+    trashFolderRoute,
     userProfileRoute,
     adminRoute,
     adminOverviewRoute,

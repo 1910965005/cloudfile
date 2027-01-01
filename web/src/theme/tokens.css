@@ -45,6 +45,7 @@
   --color-success-soft: rgba(15, 123, 15, 0.1);
   --color-warning: #9d5d00;
   --color-warning-soft: rgba(157, 93, 0, 0.12);
+  --color-folder: #d9920a;
   --color-focus: #0f6cbd;
 
   /* Typography scale */
@@ -134,6 +135,7 @@
   --color-success-soft: rgba(108, 203, 95, 0.12);
   --color-warning: #fce100;
   --color-warning-soft: rgba(252, 225, 0, 0.12);
+  --color-folder: #f2b84b;
   --color-focus: #62abf5;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
