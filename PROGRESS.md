@@ -1,12 +1,12 @@
 # PROGRESS
 
-> 当前阶段：`v0.11.4` Web 版本发布准备（悬停复选框/网格 md 预览/实心文件夹图标/回收站子页面/公开资料/设置布局与导航）
-> 版本状态：`v0.11.4` 发布准备完成（Release 验证待回填）；历史 `v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
+> 当前阶段：`v0.11.4` Web 版本已发布（悬停复选框/网格 md 预览/实心文件夹图标/回收站子页面/公开资料/设置布局与导航）
+> 版本状态：`v0.11.4` 已发布（Release run `53144577097`，tag `2f36a95`）；历史 `v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `v0.11.4` tag。
 
-## v0.11.4 Web 体验、回收站与公开资料（发布准备，Release 验证待回填）
+## v0.11.4 Web 体验、回收站与公开资料（已发布）
 
 > 分支：`fix/web-v0.11.4`；PR #85，CI run `53141974724` 全绿，merge `662a39a`；验收记录：[docs/v0.11.4-acceptance.md](docs/v0.11.4-acceptance.md)。
 
@@ -18,7 +18,7 @@
 - [x] 搜索标签可搜索多选 + tagIds URL/AND 过滤 + 已选 chips
 - [x] 设置概览 3 列核心卡片 + 紧凑快捷入口；设置导航统一字重防位移
 - [x] OpenAPI/TS schema、Vitest/Playwright 新测试、视觉基线更新；全量 CI 通过
-- [ ] `v0.11.4` release PR 全量 CI 绿 → merge → tag `v0.11.4` → Release workflow/资产/镜像/Compose 冒烟/本地容器与文档回填
+- [x] release PR #86（merge `2f36a95`，CI run `53142885482`）全量 CI 全绿；tag `v0.11.4` 指向 `2f36a95`；Release run `53144577097` 成功（三平台 CLI+`SHA256SUMS`、GHCR 镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟）；本地容器已切换 `v0.11.4` 并验证 healthz version 0.11.4、readyz ok、Web 200、CLI 0.11.4、迁移 28、`db check` clean
 
 ## v0.10.3 CLI 路径语义、默认空间与命令体验（已发布）
 
