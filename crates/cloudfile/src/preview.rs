@@ -504,15 +504,48 @@ pub async fn get_preview_for_file(
     Ok((file, asset))
 }
 
-pub async fn preview_bytes(
+/// Resolve a trashed file for read-only preview access, limited to active
+/// members of the owning space.
+pub async fn get_trash_preview_for_file(
     pool: &PgPool,
-    storage: &S3Storage,
-    cache: Option<&PreviewCache>,
     actor_id: Uuid,
     file_id: Uuid,
     variant: PreviewVariant,
+    allow_retry: bool,
+) -> Result<(File, PreviewAsset), PreviewError> {
+    let file = sqlx::query_as::<_, File>(
+        "SELECT n.id, n.tenant_id, n.space_id, n.parent_id, n.name, \
+                COALESCE(n.size_bytes, 0) AS size_bytes, n.content_type, n.blob_id, \
+                n.created_by, n.created_at, n.updated_at \
+         FROM node n \
+         JOIN space_member sm ON sm.space_id = n.space_id AND sm.tenant_id = n.tenant_id \
+         JOIN app_user u ON u.id = sm.user_id AND u.tenant_id = sm.tenant_id \
+         WHERE n.id = $1 AND n.kind = 'file' AND n.deleted_at IS NOT NULL \
+           AND sm.user_id = $2 AND u.status = 'active'",
+    )
+    .bind(file_id)
+    .bind(actor_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(PreviewError::NotFound)?;
+    let blob_id = file.blob_id.ok_or(PreviewError::Unsupported)?;
+    if !is_previewable_content_type(file.content_type.as_deref(), &file.name) {
+        return Err(PreviewError::Unsupported);
+    }
+    let mut tx = pool.begin().await?;
+    let asset =
+        ensure_generation_task(&mut tx, file.tenant_id, blob_id, variant, allow_retry).await?;
+    tx.commit().await?;
+    Ok((file, asset))
+}
+
+async fn read_preview_bytes(
+    pool: &PgPool,
+    storage: &S3Storage,
+    cache: Option<&PreviewCache>,
+    file: File,
+    asset: PreviewAsset,
 ) -> Result<PreviewContent, PreviewError> {
-    let (file, asset) = get_preview_for_file(pool, actor_id, file_id, variant, false).await?;
     if asset.status != "ready" {
         return Err(PreviewError::NotReady);
     }
@@ -578,6 +611,30 @@ pub async fn preview_bytes(
         cache.insert(cache_key, bytes.clone());
     }
     Ok(PreviewContent { file, asset, bytes })
+}
+
+pub async fn trash_preview_bytes(
+    pool: &PgPool,
+    storage: &S3Storage,
+    cache: Option<&PreviewCache>,
+    actor_id: Uuid,
+    file_id: Uuid,
+    variant: PreviewVariant,
+) -> Result<PreviewContent, PreviewError> {
+    let (file, asset) = get_trash_preview_for_file(pool, actor_id, file_id, variant, false).await?;
+    read_preview_bytes(pool, storage, cache, file, asset).await
+}
+
+pub async fn preview_bytes(
+    pool: &PgPool,
+    storage: &S3Storage,
+    cache: Option<&PreviewCache>,
+    actor_id: Uuid,
+    file_id: Uuid,
+    variant: PreviewVariant,
+) -> Result<PreviewContent, PreviewError> {
+    let (file, asset) = get_preview_for_file(pool, actor_id, file_id, variant, false).await?;
+    read_preview_bytes(pool, storage, cache, file, asset).await
 }
 
 /// When a source blob is deleted, mark all derived preview rows stale and

@@ -18,8 +18,9 @@ use crate::{
         error::ApiError,
         session::{
             authenticate, clear_session_cookie, extract_session_token, require_browser_session,
-            require_platform_admin, session_cookie, session_ttl,
+            require_platform_admin, require_scope, session_cookie, session_ttl,
         },
+        spaces::SCOPE_SPACES_READ,
     },
     identity::{
         self, ApiToken, AuthContext, EmergencyMode, User, activate_emergency_mode,
@@ -997,7 +998,10 @@ pub async fn delete_avatar(
 #[serde(rename_all = "camelCase")]
 pub struct UserProfileDto {
     pub id: Uuid,
+    pub username: Option<String>,
     pub display_name: String,
+    pub email: Option<String>,
+    pub status: String,
     pub avatar_url: Option<String>,
     pub status_emoji: Option<String>,
     pub status_text: Option<String>,
@@ -1023,17 +1027,21 @@ pub async fn get_user_profile(
 ) -> Result<Json<UserProfileDto>, ApiError> {
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
     let profile = identity::get_public_user_profile(db, context.user.tenant_id, user_id)
         .await?
         .ok_or_else(|| ApiError::not_found("user not found"))?;
     Ok(Json(UserProfileDto {
         id: profile.id,
+        username: profile.username,
+        display_name: profile.display_name,
+        email: profile.email,
+        status: profile.status,
         avatar_url: identity::avatar_url(
             profile.id,
             profile.avatar_object_key.is_some(),
             profile.avatar_updated_at,
         ),
-        display_name: profile.display_name,
         status_emoji: profile.status_emoji,
         status_text: profile.status_text,
         created_at: profile.created_at,

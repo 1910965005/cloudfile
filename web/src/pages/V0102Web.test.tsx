@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -115,7 +115,7 @@ describe("v0.10.2 file interactions", () => {
           entry({ id: imageFileId, kind: "file", name: "photo.png", contentType: "image/png" }),
         ]);
       }
-      if (method === "GET" && url.pathname.includes("/preview/sm/status")) {
+      if (method === "GET" && url.pathname.includes("/preview/md/status")) {
         return jsonResponse({ status: "ready", updatedAt: now, variant: "sm" });
       }
       if (method === "GET" && url.pathname === `/api/v1/spaces/${mockSpace.id}/tags`) {
@@ -139,13 +139,15 @@ describe("v0.10.2 file interactions", () => {
 });
 
 describe("v0.10.2 trash read-only details", () => {
-  it("shows details, browses trashed folders and shows child details", async () => {
+  it("opens a trashed folder as a dedicated read-only page and browses child folders", async () => {
     installF4Fetch(({ url, method }) => {
       if (method === "GET" && url.pathname === "/api/v1/trash") {
         return jsonResponse([trashEntry()]);
       }
       if (method === "GET" && url.pathname === `/api/v1/trash/${folderId}`) {
-        return jsonResponse(trashDetail());
+        return jsonResponse(trashDetail({
+          ancestors: [{ nodeId: folderId, name: "根目录", kind: "folder" }],
+        }));
       }
       if (method === "GET" && url.pathname === `/api/v1/trash/${folderId}/entries`) {
         return jsonResponse([
@@ -167,6 +169,10 @@ describe("v0.10.2 trash read-only details", () => {
             nodeId: childFolderId,
             name: "子目录",
             originalPath: "/根目录/子目录",
+            ancestors: [
+              { nodeId: folderId, name: "根目录", kind: "folder" },
+              { nodeId: childFolderId, name: "子目录", kind: "folder" },
+            ],
           }),
         );
       }
@@ -182,34 +188,27 @@ describe("v0.10.2 trash read-only details", () => {
           }),
         ]);
       }
-      if (method === "GET" && url.pathname === `/api/v1/trash/${textFileId}`) {
-        return jsonResponse(
-          trashDetail({
-            kind: "file",
-            nodeId: textFileId,
-            name: "子文件.txt",
-            originalPath: "/根目录/子文件.txt",
-            sizeBytes: 42,
-            contentType: "text/plain",
-          }),
-        );
-      }
       return undefined;
     });
 
     renderAppAt("/trash");
     expect(await screen.findByText("根目录")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "详情 根目录" }));
+    fireEvent.click(screen.getByRole("link", { name: "打开 根目录" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/trash/folder/${folderId}`);
+    });
+    expect(await screen.findByRole("heading", { name: "根目录" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "回收站目录内容" })).toBeInTheDocument();
+    expect(screen.getByText("子目录")).toBeInTheDocument();
+    expect(screen.getByText("子文件.txt")).toBeInTheDocument();
 
-    const dialog = await screen.findByRole("dialog", { name: "回收站详情" });
-    expect(await within(dialog).findByText("/根目录")).toBeInTheDocument();
-    expect(await within(dialog).findByText("子目录")).toBeInTheDocument();
-    expect(within(dialog).getByText("子文件.txt")).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "进入" }));
-    expect(await within(dialog).findByText("深层文件.txt")).toBeInTheDocument();
-
-    const breadcrumb = within(dialog).getByRole("navigation", { name: "回收站目录路径" });
+    fireEvent.click(screen.getByRole("button", { name: "进入目录 子目录" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe(`/trash/folder/${childFolderId}`);
+    });
+    expect(await screen.findByText("深层文件.txt")).toBeInTheDocument();
+    const breadcrumb = screen.getByRole("navigation", { name: "回收站目录路径" });
+    expect(breadcrumb).toHaveTextContent("回收站");
     expect(breadcrumb).toHaveTextContent("根目录");
     expect(breadcrumb).toHaveTextContent("子目录");
   });

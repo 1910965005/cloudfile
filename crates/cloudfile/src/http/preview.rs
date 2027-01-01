@@ -156,3 +156,100 @@ pub async fn get_file_preview(
         .body(Body::from(content.bytes))
         .map_err(|_| ApiError::internal("failed to build preview response"))
 }
+
+/// Return read-only preview status for a trashed file.
+#[utoipa::path(
+    get,
+    path = "/api/v1/trash/{node_id}/preview/{variant}/status",
+    tag = "trash",
+    operation_id = "getTrashPreviewStatus",
+    params(
+        ("node_id" = Uuid, Path, description = "Trashed file ID"),
+        ("variant" = String, Path, description = "Preview variant: sm or md"),
+        ("retry" = Option<bool>, Query, description = "Reset failed/stale preview to pending")
+    ),
+    responses(
+        (status = 200, description = "Trash preview status", body = PreviewStatusDto),
+        (status = 400, description = "Invalid variant", body = ErrorResponse),
+        (status = 404, description = "Trashed file not found or preview unsupported", body = ErrorResponse)
+    )
+)]
+pub async fn get_trash_preview_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((node_id, variant)): Path<(Uuid, String)>,
+    Query(query): Query<PreviewStatusQuery>,
+) -> Result<Json<PreviewStatusDto>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let variant = PreviewVariant::parse(&variant)?;
+    let (file, asset) = preview::get_trash_preview_for_file(
+        db,
+        context.user.id,
+        node_id,
+        variant,
+        query.retry.unwrap_or(false),
+    )
+    .await?;
+    Ok(Json(PreviewStatusDto::from((file.id, asset))))
+}
+
+/// Return a ready preview/thumbnail image for a trashed file.
+#[utoipa::path(
+    get,
+    path = "/api/v1/trash/{node_id}/preview/{variant}",
+    tag = "trash",
+    operation_id = "getTrashPreview",
+    params(
+        ("node_id" = Uuid, Path, description = "Trashed file ID"),
+        ("variant" = String, Path, description = "Preview variant: sm or md")
+    ),
+    responses(
+        (status = 200, description = "Trash preview image bytes", body = Vec<u8>, content_type = "image/webp"),
+        (status = 400, description = "Invalid variant", body = ErrorResponse),
+        (status = 404, description = "Trashed file not found, unsupported or preview not ready", body = ErrorResponse)
+    )
+)]
+pub async fn get_trash_preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((node_id, variant)): Path<(Uuid, String)>,
+) -> Result<Response, ApiError> {
+    let db = database(&state)?;
+    let storage = state
+        .storage()
+        .ok_or_else(|| ApiError::service_unavailable("object storage is not configured"))?;
+    let context = authenticate(&state, &headers).await?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    let variant = PreviewVariant::parse(&variant)?;
+    let content = preview::trash_preview_bytes(
+        db,
+        storage,
+        Some(state.preview_cache()),
+        context.user.id,
+        node_id,
+        variant,
+    )
+    .await?;
+    let content_type = content
+        .asset
+        .content_type
+        .clone()
+        .unwrap_or_else(|| "image/webp".to_owned());
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, content.bytes.len().to_string())
+        .header(
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        )
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if let Some(checksum) = content.asset.checksum_value.as_deref() {
+        builder = builder.header(header::ETAG, format!("\"preview-{checksum}\""));
+    }
+    builder
+        .body(Body::from(content.bytes))
+        .map_err(|_| ApiError::internal("failed to build preview response"))
+}

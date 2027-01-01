@@ -1396,7 +1396,10 @@ pub async fn clear_user_avatar(
 #[derive(Debug, Clone, FromRow)]
 pub struct PublicUserProfile {
     pub id: Uuid,
+    pub username: Option<String>,
     pub display_name: String,
+    pub email: Option<String>,
+    pub status: String,
     pub avatar_object_key: Option<String>,
     pub avatar_updated_at: Option<DateTime<Utc>>,
     pub status_emoji: Option<String>,
@@ -1411,10 +1414,13 @@ pub async fn get_public_user_profile(
     target_user_id: Uuid,
 ) -> Result<Option<PublicUserProfile>, IdentityError> {
     let row = sqlx::query_as::<_, PublicUserProfile>(
-        "SELECT id, display_name, avatar_object_key, avatar_updated_at, \
-                status_emoji, status_text, created_at \
-         FROM app_user \
-         WHERE id = $1 AND tenant_id = $2 AND status = 'active'",
+        "SELECT u.id, lc.username, u.display_name, u.email, u.status, \
+                u.avatar_object_key, u.avatar_updated_at, \
+                u.status_emoji, u.status_text, u.created_at \
+         FROM app_user u \
+         LEFT JOIN local_credential lc \
+           ON lc.user_id = u.id AND lc.disabled_at IS NULL \
+         WHERE u.id = $1 AND u.tenant_id = $2 AND u.status = 'active'",
     )
     .bind(target_user_id)
     .bind(actor_tenant_id)

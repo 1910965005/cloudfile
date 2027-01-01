@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, UserRound } from "lucide-react";
+import { ArrowLeft, AtSign, Mail, ShieldCheck, UserRound } from "lucide-react";
 
 import { fetchUserProfile } from "../api/auth";
 import { SectionError, SectionSkeleton } from "../components/AsyncState";
@@ -57,23 +57,74 @@ export function UserProfilePage() {
             />
             <div className="profile-hero-info">
               <h2>{profileQuery.data.displayName}</h2>
+              <span className="profile-public-username">
+                <AtSign size={14} aria-hidden="true" />
+                {profileQuery.data.username
+                  ? profileQuery.data.username
+                  : "未设置本地用户名（OIDC 或无本地账号）"}
+              </span>
               <UserStatus
                 emoji={profileQuery.data.statusEmoji}
                 text={profileQuery.data.statusText}
               />
-              <span className="cell-muted">
-                <UserRound size={14} aria-hidden="true" /> 用户 ID：{profileQuery.data.id}
+              <span className="profile-public-email">
+                <Mail size={14} aria-hidden="true" />
+                {profileQuery.data.email ?? "未绑定邮箱"}
               </span>
             </div>
           </div>
-          <dl className="detail-list">
+          <dl className="detail-list user-profile-details">
+            <div>
+              <dt>显示名称 / 称呼</dt>
+              <dd>{profileQuery.data.displayName}</dd>
+            </div>
+            <div>
+              <dt>用户名</dt>
+              <dd>{profileQuery.data.username ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>邮箱</dt>
+              <dd>{profileQuery.data.email ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>账号状态</dt>
+              <dd>
+                <span className="role-pill">
+                  {profileQuery.data.status === "disabled" ? "已停用" : "活跃"}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>自定义状态</dt>
+              <dd>
+                {profileQuery.data.statusEmoji || profileQuery.data.statusText ? (
+                  <UserStatus
+                    emoji={profileQuery.data.statusEmoji}
+                    text={profileQuery.data.statusText}
+                  />
+                ) : (
+                  "未设置"
+                )}
+              </dd>
+            </div>
             <div>
               <dt>加入时间</dt>
               <dd>{formatDate(profileQuery.data.createdAt)}</dd>
             </div>
             <div>
+              <dt>用户 ID</dt>
+              <dd className="detail-id">
+                <UserRound size={14} aria-hidden="true" /> {profileQuery.data.id}
+              </dd>
+            </div>
+            <div>
               <dt>资料范围</dt>
-              <dd>仅展示当前租户内可见的公开资料，不含邮箱、令牌等敏感信息。</dd>
+              <dd>
+                <span className="profile-scope-note">
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  仅当前 cloudfile 租户内的登录用户可查看；匿名用户无法访问，不展示令牌等敏感信息。
+                </span>
+              </dd>
             </div>
           </dl>
         </article>

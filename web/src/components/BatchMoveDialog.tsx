@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronRight, Folder, X } from "lucide-react";
+import {ChevronRight, X} from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -10,6 +10,7 @@ import {
   moveEntry,
 } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import { FolderIcon } from "./FolderIcon";
 
 interface BatchMoveDialogProps {
   entries: EntryDto[];
@@ -117,7 +118,7 @@ export function BatchMoveDialog({ entries, spaceId, onClose, onDone }: BatchMove
                   type="button"
                   onClick={() => setBrowsingFolderId(folder.id)}
                 >
-                  <Folder size={17} />
+                  <FolderIcon size={18} />
                   <span>{folder.name}</span>
                 </button>
               ))

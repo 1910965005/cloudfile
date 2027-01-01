@@ -401,6 +401,8 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
     assert_eq!(detail["originalPath"], "/Docs");
     assert_eq!(detail["deletedBy"], alice.to_string());
     assert_eq!(detail["deletedByName"], "alice");
+    assert_eq!(detail["ancestors"][0]["nodeId"], folder.id.to_string());
+    assert_eq!(detail["ancestors"][0]["name"], "Docs");
 
     let response = send(
         &app,
@@ -433,6 +435,28 @@ async fn trash_restores_purges_permissions_and_retention(pool: PgPool) {
         grandchildren.as_array().expect("grandchildren")[0]["name"],
         "inside.txt"
     );
+
+    // Trash read-only preview endpoint is routed and enforces membership.
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}/preview/sm/status", child_file.id),
+            &alice_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let response = send(
+        &app,
+        api_request(
+            Method::GET,
+            &format!("/api/v1/trash/{}/preview/sm/status", child_file.id),
+            &bob_token,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     let response = send(
         &app,

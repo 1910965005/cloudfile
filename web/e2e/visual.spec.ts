@@ -480,3 +480,62 @@ test("account profile and status desktop", async ({ page }) => {
   await page.evaluate(() => document.fonts?.ready);
   await expect(page).toHaveScreenshot("account-profile-light.png", { fullPage: true });
 });
+
+test("files page grid desktop", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("cloudfile.files.view", "grid"));
+  await page.goto(`/files/space/${spaceId}`);
+  await expect(page.getByText("report.txt")).toBeVisible();
+  await page.locator(".file-card").first().hover();
+  await page.evaluate(() => document.fonts?.ready);
+  await expect(page).toHaveScreenshot("files-grid-light.png", { fullPage: true });
+});
+
+test("settings navigation tabs do not shift when the active page changes", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "设置分类" });
+  const labels = ["概览", "账户", "账号安全", "活跃会话", "API Token", "WebDAV", "上传偏好"];
+  const readX = async () =>
+    Promise.all(
+      labels.map(async (label) => {
+        const box = await nav.getByRole("link", { name: label }).boundingBox();
+        expect(box).not.toBeNull();
+        return box!.x;
+      }),
+    );
+  const before = await readX();
+  await nav.getByRole("link", { name: "API Token" }).click();
+  await expect(page.getByRole("heading", { name: "API Token", level: 1 })).toBeVisible();
+  const after = await readX();
+  before.forEach((x, index) => {
+    expect(Math.abs(after[index]! - x)).toBeLessThan(0.5);
+  });
+});
+
+test("selecting a file keeps the file list from jumping", async ({ page }) => {
+  await page.goto(`/files/space/${spaceId}`);
+  await expect(page.getByText("report.txt")).toBeVisible();
+  const table = page.getByRole("table", { name: "目录内容" });
+  const before = await table.boundingBox();
+  expect(before).not.toBeNull();
+  await page.locator(".file-row", { hasText: "report.txt" }).click();
+  await expect(page.locator(".files-commandbar")).toHaveClass(/selection-mode/);
+  const after = await table.boundingBox();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after!.y - before!.y)).toBeLessThan(0.5);
+});
+
+test("upload queue toggles and closes on outside click", async ({ page }) => {
+  await page.goto(`/files/space/${spaceId}`);
+  await expect(page.getByText("report.txt")).toBeVisible();
+  const drawer = page.locator(".upload-drawer");
+  const topUpload = page.getByRole("button", { name: /^上传$/ });
+  await topUpload.click();
+  await expect(drawer).toBeVisible();
+  await topUpload.click();
+  await expect(drawer).toBeHidden();
+  await page.getByRole("button", { name: "打开上传队列" }).click();
+  await expect(drawer).toBeVisible();
+  await page.locator(".app-content").click({ position: { x: 8, y: 8 } });
+  await expect(drawer).toBeHidden();
+});

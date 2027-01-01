@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRight, Download, FileText, Folder, Link2, LockKeyhole, RefreshCw } from "lucide-react";
+import { ChevronRight, Download, FileText, Link2, LockKeyhole, RefreshCw } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { FolderIcon } from "../components/FolderIcon";
 import { PublicTopbar } from "../components/PublicTopbar";
 import {
   PublicShareError,
@@ -121,7 +122,7 @@ export function PublicSharePage({ token }: { token: string }) {
           <section className="public-share-card" aria-labelledby="public-share-title">
             <div className="public-share-head">
               <div className="settings-icon">
-                {isFolder ? <Folder size={22} /> : <FileText size={22} />}
+                {isFolder ? <FolderIcon size={24} /> : <FileText size={22} />}
               </div>
               <div>
                 <p className="eyebrow">{isFolder ? "Shared folder" : "Shared file"}</p>
@@ -214,9 +215,7 @@ export function PublicSharePage({ token }: { token: string }) {
                     {(entriesQuery.data ?? []).map((entry) =>
                       entry.kind === "folder" ? (
                         <div className="public-share-row" key={entry.id}>
-                          <span className="entry-icon folder" aria-hidden="true">
-                            <Folder size={18} />
-                          </span>
+                          <FolderIcon size={20} />
                           <button
                             className="folder-link"
                             type="button"

@@ -120,6 +120,7 @@ export function UploadManager({
   const [preparing, setPreparing] = useState(false);
   const [preparationError, setPreparationError] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   const controllers = useRef(new Map<string, AbortController>());
 
   const updateTask = useCallback(
@@ -214,8 +215,19 @@ export function UploadManager({
         onClose();
       }
     };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-upload-toggle]")) return;
+      if (drawerRef.current?.contains(target)) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [open, onClose]);
 
   useEffect(() => {
@@ -385,6 +397,7 @@ export function UploadManager({
 
   return (
     <aside
+      ref={drawerRef}
       className={`upload-drawer${open ? " open" : ""}`}
       aria-labelledby="upload-title"
       aria-hidden={!open}

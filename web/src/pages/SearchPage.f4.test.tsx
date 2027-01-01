@@ -86,7 +86,9 @@ describe("SearchPage F4", () => {
     expect(screen.getByLabelText("匹配范围")).toHaveValue("tag");
     expect(screen.getByLabelText("收藏筛选")).toHaveValue("true");
     expect(screen.getByLabelText("仅显示有评论")).toBeChecked();
-    await waitFor(() => expect(screen.getByLabelText("标签筛选")).toHaveValue(tagId));
+    await waitFor(() =>
+      expect(screen.getByLabelText("标签筛选")).toHaveTextContent("alpha"),
+    );
 
     await waitFor(() => expect(searchCalls(calls).length).toBeGreaterThan(0));
     const first = searchCalls(calls)[0]!;
@@ -100,7 +102,7 @@ describe("SearchPage F4", () => {
 
     expect(await screen.findByText("report.txt")).toBeInTheDocument();
     expect(screen.getByText(/名称\/评论/)).toBeInTheDocument();
-    expect(screen.getByText("#alpha")).toBeInTheDocument();
+    expect(screen.getAllByText("#alpha").length).toBeGreaterThan(0);
     expect(screen.getByText("评论匹配：needle in comment")).toBeInTheDocument();
     expect(screen.getByText("找到 60 个结果")).toBeInTheDocument();
 
@@ -181,5 +183,82 @@ describe("SearchPage F4", () => {
     fireEvent.click(screen.getByRole("button", { name: "列表视图" }));
     expect(screen.getByRole("table", { name: "搜索结果" })).toBeInTheDocument();
     expect(window.localStorage.getItem("cloudfile.files.view")).toBe("list");
+  });
+
+  it("searches and multi-selects tags, persists tagIds in URL and sends comma-separated filters", async () => {
+    const secondTagId = "019b0000-0000-7000-8000-000000000502";
+    const calls = installF4Fetch(({ url, method }) => {
+      if (method === "GET" && url.pathname === `/api/v1/spaces/${mockSpace.id}/tags`) {
+        return jsonResponse([
+          {
+            id: tagId,
+            tenantId: mockSpace.tenantId,
+            spaceId: mockSpace.id,
+            ownerUserId: null,
+            name: "alpha",
+            color: null,
+            createdBy: mockUser.id,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: secondTagId,
+            tenantId: mockSpace.tenantId,
+            spaceId: mockSpace.id,
+            ownerUserId: null,
+            name: "beta",
+            color: null,
+            createdBy: mockUser.id,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/tags/personal") {
+        return jsonResponse([
+          {
+            id: "tag-personal",
+            tenantId: mockSpace.tenantId,
+            spaceId: null,
+            ownerUserId: mockUser.id,
+            name: "mine",
+            color: null,
+            createdBy: mockUser.id,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/search") {
+        return jsonResponse({ items: [searchHit()], total: 1, limit: 50, offset: 0 });
+      }
+      return undefined;
+    });
+
+    renderAppAt("/search?q=needle");
+    expect(await screen.findByText("report.txt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "标签筛选" }));
+    await screen.findByRole("dialog", { name: "选择标签" });
+    fireEvent.change(screen.getByLabelText("搜索标签"), { target: { value: "beta" } });
+    expect(screen.queryByText("Mock Space · alpha")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mock Space · beta/ }));
+    fireEvent.change(screen.getByLabelText("搜索标签"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mock Space · alpha/ }));
+
+    await waitFor(() => {
+      const last = searchCalls(calls).at(-1)!;
+      expect(last.url.searchParams.get("tagIds")).toBe(`${tagId},${secondTagId}`);
+    });
+    expect(window.location.search).toContain(`tagIds=${tagId}%2C${secondTagId}`);
+    expect(screen.getByRole("button", { name: "标签筛选" })).toHaveTextContent("alpha、beta");
+    expect(screen.getByLabelText("已选标签")).toHaveTextContent("#alpha");
+    expect(screen.getByLabelText("已选标签")).toHaveTextContent("#beta");
+
+    fireEvent.click(screen.getByRole("button", { name: "移除标签 alpha" }));
+    await waitFor(() => {
+      const last = searchCalls(calls).at(-1)!;
+      expect(last.url.searchParams.get("tagIds")).toBe(secondTagId);
+    });
+    expect(window.location.search).toContain(`tagIds=${secondTagId}`);
   });
 });

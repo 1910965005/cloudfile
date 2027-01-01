@@ -52,7 +52,10 @@ describe("share origin navigation", () => {
       if (method === "GET" && url.pathname === `/api/v1/users/${mockUser.id}/profile`) {
         return jsonResponse({
           id: mockUser.id,
+          username: "mock",
           displayName: mockUser.displayName,
+          email: mockUser.email,
+          status: "active",
           avatarUrl: null,
           statusEmoji: null,
           statusText: null,
@@ -145,7 +148,10 @@ describe("share origin navigation", () => {
       if (method === "GET" && url.pathname === `/api/v1/users/${mockUser.id}/profile`) {
         return jsonResponse({
           id: mockUser.id,
+          username: "mock",
           displayName: mockUser.displayName,
+          email: mockUser.email,
+          status: "active",
           avatarUrl: null,
           statusEmoji: "📅",
           statusText: "会议中",
@@ -203,7 +209,10 @@ describe("share origin navigation", () => {
       if (method === "GET" && url.pathname === `/api/v1/users/${mockUser.id}/profile`) {
         return jsonResponse({
           id: mockUser.id,
+          username: "mock",
           displayName: mockUser.displayName,
+          email: mockUser.email,
+          status: "active",
           avatarUrl: null,
           statusEmoji: "📅",
           statusText: "会议中",
@@ -221,6 +230,9 @@ describe("share origin navigation", () => {
     });
     expect(await screen.findByRole("heading", { name: "共享者资料" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Mock User" })).toBeInTheDocument();
-    expect(screen.getByText("会议中")).toBeInTheDocument();
+    expect(screen.getAllByText(/会议中/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("mock").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(mockUser.email).length).toBeGreaterThan(0);
+    expect(screen.getByText("活跃")).toBeInTheDocument();
   });
 });

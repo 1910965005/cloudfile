@@ -267,6 +267,14 @@ pub fn router(state: AppState) -> Router {
             get(trash::list_trash_children),
         )
         .route(
+            "/api/v1/trash/{node_id}/preview/{variant}",
+            get(preview::get_trash_preview),
+        )
+        .route(
+            "/api/v1/trash/{node_id}/preview/{variant}/status",
+            get(preview::get_trash_preview_status),
+        )
+        .route(
             "/api/v1/trash/{node_id}",
             get(trash::get_trash_entry).delete(trash::purge_trash_entry),
         )

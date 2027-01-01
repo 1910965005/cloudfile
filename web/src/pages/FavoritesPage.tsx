@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Folder, RefreshCw, Star } from "lucide-react";
+import { RefreshCw, Star } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import { useToast } from "../app/ToastProvider";
 import { SectionError } from "../components/AsyncState";
 import { FavoriteToggle } from "../components/FavoriteToggle";
 import { FileThumbnail } from "../components/FileThumbnail";
+import { FolderIcon } from "../components/FolderIcon";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
 import { useFileViewMode } from "../features/files/view-mode";
@@ -170,9 +171,7 @@ export function FavoritesPage() {
                   >
                     <div className="file-name-cell">
                       {item.kind === "folder" ? (
-                        <span className="entry-icon folder" aria-hidden="true">
-                          <Folder size={20} />
-                        </span>
+                        <FolderIcon size={21} />
                       ) : (
                         <FileThumbnail
                           fileId={item.nodeId}
@@ -228,14 +227,13 @@ export function FavoritesPage() {
                   >
                     <div className="file-card-preview">
                       {item.kind === "folder" ? (
-                        <span className="entry-icon folder large" aria-hidden="true">
-                          <Folder size={28} />
-                        </span>
+                        <FolderIcon size={76} className="file-card-folder-icon" />
                       ) : (
                         <FileThumbnail
                           fileId={item.nodeId}
                           name={item.name}
                           contentType={item.contentType}
+                          variant="md"
                         />
                       )}
                     </div>

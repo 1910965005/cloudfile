@@ -51,6 +51,7 @@ export function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const uploadQueueRef = useRef<((items: UploadQueueItem[]) => void) | null>(null);
+  const toggleUpload = useCallback(() => setUploadOpen((current) => !current), []);
   const registerUploadEnqueue = useCallback(
     (handler: ((items: UploadQueueItem[]) => void) | null) => {
       uploadQueueRef.current = handler;
@@ -288,7 +289,9 @@ export function AppShell() {
               <button
                 className="side-link subtle"
                 type="button"
-                onClick={() => setUploadOpen(true)}
+                data-upload-toggle
+                aria-expanded={uploadOpen}
+                onClick={toggleUpload}
               >
                 <FolderPlus size={17} />
                 <span>打开上传队列</span>
@@ -382,7 +385,9 @@ export function AppShell() {
                 <button
                   className="button primary"
                   type="button"
-                  onClick={() => setUploadOpen(true)}
+                  data-upload-toggle
+                  aria-expanded={uploadOpen}
+                  onClick={toggleUpload}
                   disabled={!canEdit}
                   title={canEdit ? "上传文件" : "当前空间为只读"}
                 >

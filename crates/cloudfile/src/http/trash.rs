@@ -15,7 +15,7 @@ use crate::{
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
     },
     state::AppState,
-    trash::{self, TrashDetail, TrashEntry},
+    trash::{self, TrashDetail, TrashEntry, TrashPathNode},
     trash_batch::{self, TrashBatch, TrashBatchItem},
 };
 
@@ -76,6 +76,24 @@ pub async fn list_trash(
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct TrashPathNodeDto {
+    pub node_id: Uuid,
+    pub name: String,
+    pub kind: String,
+}
+
+impl From<TrashPathNode> for TrashPathNodeDto {
+    fn from(node: TrashPathNode) -> Self {
+        Self {
+            node_id: node.node_id,
+            name: node.name,
+            kind: node.kind,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TrashDetailDto {
     pub kind: String,
     pub node_id: Uuid,
@@ -90,6 +108,7 @@ pub struct TrashDetailDto {
     pub original_path: Option<String>,
     pub deleted_by: Option<Uuid>,
     pub deleted_by_name: Option<String>,
+    pub ancestors: Vec<TrashPathNodeDto>,
 }
 
 impl From<TrashDetail> for TrashDetailDto {
@@ -108,6 +127,11 @@ impl From<TrashDetail> for TrashDetailDto {
             original_path: entry.original_path,
             deleted_by: entry.deleted_by,
             deleted_by_name: entry.deleted_by_name,
+            ancestors: entry
+                .ancestors
+                .into_iter()
+                .map(TrashPathNodeDto::from)
+                .collect(),
         }
     }
 }

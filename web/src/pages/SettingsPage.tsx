@@ -11,7 +11,6 @@ import {
   Sun,
   UploadCloud,
   UserRound,
-  Users,
 } from "lucide-react";
 
 import { fetchAuthMe } from "../api/auth";
@@ -33,6 +32,44 @@ const methodLabels: Record<string, string> = {
   api_token: "API Token",
 };
 
+const shortcuts = [
+  {
+    to: "/settings/security",
+    icon: ShieldCheck,
+    title: "账号安全",
+    description: "两步验证（TOTP）、恢复码与登录保护",
+    action: "打开账号安全",
+  },
+  {
+    to: "/settings/sessions",
+    icon: Monitor,
+    title: "活跃会话",
+    description: "查看登录设备并撤销其他浏览器会话",
+    action: "管理活跃会话",
+  },
+  {
+    to: "/settings/tokens",
+    icon: KeyRound,
+    title: "API Token",
+    description: "用于 CLI、脚本与第三方客户端",
+    action: "管理 API Token",
+  },
+  {
+    to: "/settings/webdav",
+    icon: Server,
+    title: "WebDAV 连接",
+    description: "在 Windows、macOS、rclone 等客户端挂载空间",
+    action: "打开 WebDAV 配置引导",
+  },
+  {
+    to: "/settings/uploads",
+    icon: UploadCloud,
+    title: "上传偏好",
+    description: "默认上传方式与分片并发数",
+    action: "配置上传偏好",
+  },
+] as const;
+
 export function SettingsPage() {
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe });
   const { mode, resolvedMode, setMode } = useTheme();
@@ -49,7 +86,7 @@ export function SettingsPage() {
         </div>
       </header>
 
-      <div className="settings-grid">
+      <div className="settings-grid settings-core-grid">
         <article className="settings-card">
           <div className="settings-card-head">
             <div className="settings-icon">
@@ -154,112 +191,35 @@ export function SettingsPage() {
             <span className="cell-muted">外观偏好自动保存</span>
           </div>
         </article>
-
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <ShieldCheck size={20} />
-            </div>
-            <div>
-              <h2>账号安全</h2>
-              <p>启用两步验证（TOTP），查看恢复码剩余数量</p>
-            </div>
-          </div>
-          <p className="settings-note">
-            使用身份验证器应用或恢复码保护本地密码及 OIDC 登录后的二次验证。
-          </p>
-          <div className="settings-card-footer">
-            <Link className="button secondary" to="/settings/security">
-              <ShieldCheck size={16} />
-              打开账号安全
-            </Link>
-          </div>
-        </article>
-
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <Users size={20} />
-            </div>
-            <div>
-              <h2>活跃会话</h2>
-              <p>查看登录设备并撤销其他浏览器会话</p>
-            </div>
-          </div>
-          <p className="settings-note">
-            会话列表会根据当前账户动态增长；撤销后对应设备需要重新登录。
-          </p>
-          <div className="settings-card-footer">
-            <Link className="button secondary" to="/settings/sessions">
-              <Monitor size={16} />
-              管理活跃会话
-            </Link>
-          </div>
-        </article>
-
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <KeyRound size={20} />
-            </div>
-            <div>
-              <h2>API Token</h2>
-              <p>用于 CLI、脚本与第三方客户端</p>
-            </div>
-          </div>
-          <p className="settings-note">
-            明文仅在创建后显示一次；可创建、查看状态并撤销 API Token。
-          </p>
-          <div className="settings-card-footer">
-            <Link className="button secondary" to="/settings/tokens">
-              <KeyRound size={16} />
-              管理 API Token
-            </Link>
-          </div>
-        </article>
-
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <Server size={20} />
-            </div>
-            <div>
-              <h2>WebDAV 连接</h2>
-              <p>使用 API Token 在 Windows、macOS、rclone 等客户端挂载空间</p>
-            </div>
-          </div>
-          <p className="settings-note">
-            查看当前部署是否启用 WebDAV 网关、复制真实端点、创建专用 Token 并检查连接。
-          </p>
-          <div className="settings-card-footer">
-            <Link className="button secondary" to="/settings/webdav">
-              <Server size={16} />
-              打开 WebDAV 配置引导
-            </Link>
-          </div>
-        </article>
-
-        <article className="settings-card">
-          <div className="settings-card-head">
-            <div className="settings-icon">
-              <UploadCloud size={20} />
-            </div>
-            <div>
-              <h2>上传偏好</h2>
-              <p>保存在当前浏览器，作为上传队列的默认设置</p>
-            </div>
-          </div>
-          <p className="settings-note">
-            配置默认上传方式和分片并发数，调整后可在上传队列中立即生效。
-          </p>
-          <div className="settings-card-footer">
-            <Link className="button secondary" to="/settings/uploads">
-              <UploadCloud size={16} />
-              配置上传偏好
-            </Link>
-          </div>
-        </article>
       </div>
+
+      <section className="settings-shortcuts" aria-labelledby="settings-shortcuts-title">
+        <div className="settings-shortcuts-head">
+          <div>
+            <h2 id="settings-shortcuts-title">安全与连接</h2>
+            <p className="settings-note">常用设置快捷入口</p>
+          </div>
+        </div>
+        <div className="settings-shortcut-list">
+          {shortcuts.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article className="settings-shortcut-row" key={item.to}>
+                <div className="settings-icon">
+                  <Icon size={18} />
+                </div>
+                <div className="settings-shortcut-body">
+                  <h3>{item.title}</h3>
+                  <p>{item.description}</p>
+                </div>
+                <Link className="button secondary compact" to={item.to}>
+                  {item.action}
+                </Link>
+              </article>
+            );
+          })}
+        </div>
+      </section>
     </section>
   );
 }

@@ -255,6 +255,35 @@ export function previewContentUrl(
   return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
+export async function fetchTrashPreviewStatus(
+  nodeId: string,
+  variant: "sm" | "md",
+  retry = false,
+): Promise<PreviewStatusDto> {
+  const { data, error, response } = await api.GET(
+    "/api/v1/trash/{node_id}/preview/{variant}/status",
+    {
+      params: {
+        path: { node_id: nodeId, variant },
+        query: retry ? { retry: true } : {},
+      },
+    },
+  );
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "回收站预览状态请求失败"));
+  }
+  return data;
+}
+
+export function trashPreviewContentUrl(
+  nodeId: string,
+  variant: "sm" | "md",
+  version?: string | null,
+): string {
+  const base = `/api/v1/trash/${encodeURIComponent(nodeId)}/preview/${variant}`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
+}
+
 
 export async function fetchTrash(): Promise<TrashEntryDto[]> {
   const { data, error, response } = await api.GET("/api/v1/trash");

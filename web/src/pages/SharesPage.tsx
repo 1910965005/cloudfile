@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Download,
-  Folder,
   RefreshCw,
   Share2,
   Trash2,
@@ -34,6 +33,7 @@ import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DirectoryPicker, type DirectorySelection } from "../components/DirectoryPicker";
 import { PublicLinksManager } from "../components/PublicLinksManager";
+import { FolderIcon } from "../components/FolderIcon";
 import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { formatDate } from "../format";
 
@@ -336,7 +336,7 @@ export function SharesPage() {
                     params={{ spaceId: space.id }}
                     search={{ from: "shares" }}
                   >
-                    <Folder size={20} />
+                    <FolderIcon size={22} />
                     <span className="cell-stack">
                       <strong>{space.name}</strong>
                       <span className="cell-muted">
@@ -418,9 +418,11 @@ export function SharesPage() {
                         >
                           <td>
                             <div className="file-name-cell shares-name-cell">
-                              <span className={`entry-icon ${item.kind === "folder" ? "folder" : "file"}`} aria-hidden="true">
-                                {item.kind === "folder" ? <Folder size={17} /> : "FILE"}
-                              </span>
+                              {item.kind === "folder" ? (
+                                <FolderIcon size={20} />
+                              ) : (
+                                <span className="entry-icon file" aria-hidden="true">FILE</span>
+                              )}
                               <span className="cell-stack">
                                 <button
                                   className="file-name folder-link file-name-button"
