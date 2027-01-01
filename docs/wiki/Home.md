@@ -1,5 +1,5 @@
 # cloudfile Wiki · 操作手册首页
-> **v0.11.4 发布准备**：Web 悬停复选框/网格 md 预览/实心文件夹图标/完整公开资料/回收站子页面/上传队列 toggle/标签多选/设置布局与导航修复已合并并通过全量 CI；详见 [v0.11.4 验收](../v0.11.4-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。历史 `v0.10.3` 已发布（Release run `53016782533`）、`v0.10.2` 已发布（Release run `53011779415`）。
+> **v0.11.4 已发布**：Web 悬停复选框/网格 md 预览/实心文件夹图标/完整公开资料/回收站子页面/上传队列 toggle/标签多选/设置布局与导航修复已完成全量 CI 与 Release workflow（run `53144577097`）；详见 [v0.11.4 验收](../v0.11.4-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。历史 `v0.10.3` 已发布（Release run `53016782533`）、`v0.10.2` 已发布（Release run `53011779415`）。
 >
 > **v0.10.0 已发布（历史版本）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）。
 
@@ -20,9 +20,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.11.4` 发布准备（Web 体验/回收站/公开资料增强，无新增迁移；PR #85 merge `662a39a`）**；历史 `v0.10.3` 已发布（CLI 路径/命令体验，tag `52021f9`）、 `v0.10.2` 已发布（Web 交互/共享/回收站增强，tag `f53cff7`）、 `v0.10.1` 已发布（P0-1，迁移 `0028`，tag `227a6f0`）、 `v0.10.0` 已发布（方向 1 基础批次）、`v0.9.0`（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.11.4` 已发布（Web 体验/回收站/公开资料增强，无新增迁移；tag `2f36a95`，Release run `53144577097`）**；历史 `v0.10.3` 已发布（CLI 路径/命令体验，tag `52021f9`）、 `v0.10.2` 已发布（Web 交互/共享/回收站增强，tag `f53cff7`）、 `v0.10.1` 已发布（P0-1，迁移 `0028`，tag `227a6f0`）、 `v0.10.0` 已发布（方向 1 基础批次）、`v0.9.0`（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.10.3`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.3)（CLI 路径/命令体验修复；Release run `53016782533` 成功；`v0.11.4` Web 增强发布准备中）；历史 [`v0.10.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.2)；历史 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1，迁移 `0028`）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次 + v0.9.0 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.11.4`](https://github.com/1910965005/cloudfile/releases/tag/v0.11.4)（Web 体验/回收站/公开资料增强；Release run `53144577097` 成功）；历史 [`v0.10.3`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.3)（CLI 路径/命令体验修复）、[`v0.10.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.2)；历史 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1，迁移 `0028`）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次 + v0.9.0 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.10.1（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA + 共享 Rust 客户端内核/CLI 拆分 + Web PlatformProvider + P0-1 上传控制/数据面分离） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
