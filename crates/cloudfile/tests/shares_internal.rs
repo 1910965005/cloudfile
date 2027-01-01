@@ -4,7 +4,7 @@ use axum::{
     http::{Method, Request, StatusCode, header},
 };
 use cloudfile::{
-    identity::{bootstrap_local_admin, create_api_token},
+    identity::{bootstrap_local_admin, create_api_token, ensure_tenant},
     metadata, router,
     spaces::ensure_personal_space,
     state::AppState,
@@ -208,7 +208,17 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     assert_eq!(items[0]["sharedBy"]["displayName"], "alice");
     assert_eq!(items[0]["sharedBy"]["userId"], alice.to_string());
 
-    // Tenant-scoped public profile endpoint is available to other users.
+    // Tenant-scoped public profile endpoint returns full public fields to
+    // authenticated users in the same tenant, and never to anonymous callers.
+    sqlx::query(
+        "INSERT INTO local_credential (id, user_id, username, password_hash) \
+         VALUES ($1, $2, 'alice', 'test-hash')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .expect("local credential");
     let response = send(
         &app,
         request(
@@ -222,8 +232,32 @@ async fn internal_shares_lists_boundary_path_and_permissions(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let profile = json_body(response).await;
     assert_eq!(profile["id"], alice.to_string());
+    assert_eq!(profile["username"], "alice");
     assert_eq!(profile["displayName"], "alice");
-    assert!(profile.get("email").is_none());
+    assert_eq!(profile["email"], "alice@example.test");
+    assert_eq!(profile["status"], "active");
+    let anonymous = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/v1/users/{alice}/profile"))
+        .body(Body::empty())
+        .expect("request");
+    let response = send(&app, anonymous).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let other_tenant = ensure_tenant(&pool, "other", "Other tenant")
+        .await
+        .expect("other tenant");
+    let carol = create_user(&pool, other_tenant, "carol").await;
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            &format!("/api/v1/users/{carol}/profile"),
+            &bob_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     // Outgoing list is visible to the grantor/admin; Bob has none.
     let response = send(

@@ -197,6 +197,13 @@ pub async fn list_trash(
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub struct TrashPathNode {
+    pub node_id: Uuid,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct TrashDetail {
     pub kind: String,
     pub node_id: Uuid,
@@ -211,6 +218,24 @@ pub struct TrashDetail {
     pub original_path: Option<String>,
     pub deleted_by: Option<Uuid>,
     pub deleted_by_name: Option<String>,
+    pub ancestors: Vec<TrashPathNode>,
+}
+
+#[derive(Debug, FromRow)]
+struct TrashDetailRow {
+    kind: String,
+    node_id: Uuid,
+    name: String,
+    space_id: Uuid,
+    space_name: String,
+    parent_id: Option<Uuid>,
+    size_bytes: Option<i64>,
+    content_type: Option<String>,
+    deleted_at: DateTime<Utc>,
+    purge_after: DateTime<Utc>,
+    original_path: Option<String>,
+    deleted_by: Option<Uuid>,
+    deleted_by_name: Option<String>,
 }
 
 /// Fetch read-only details for a trashed node visible to the actor.
@@ -221,7 +246,7 @@ pub async fn get_trash_detail(
     retention_days: i64,
 ) -> Result<TrashDetail, TrashError> {
     let retention_days = i32::try_from(retention_days.clamp(1, 3650)).unwrap_or(30);
-    let row = sqlx::query_as::<_, TrashDetail>(
+    let row = sqlx::query_as::<_, TrashDetailRow>(
         "SELECT n.kind, n.id AS node_id, n.name, n.space_id, s.name AS space_name, \
                 n.parent_id, n.size_bytes, n.content_type, n.deleted_at, \
                 n.deleted_at + make_interval(days => $3::int) AS purge_after, \
@@ -253,7 +278,41 @@ pub async fn get_trash_detail(
     .bind(retention_days)
     .fetch_optional(pool)
     .await?;
-    row.ok_or(TrashError::NotFound)
+    let Some(row) = row else {
+        return Err(TrashError::NotFound);
+    };
+    let ancestors = sqlx::query_as::<_, TrashPathNode>(
+        "WITH RECURSIVE chain(id, tenant_id, parent_id, name, kind, deleted_at, depth) AS ( \
+             SELECT id, tenant_id, parent_id, name, kind, deleted_at, 0 \
+             FROM node WHERE id = $1 \
+             UNION ALL \
+             SELECT p.id, p.tenant_id, p.parent_id, p.name, p.kind, p.deleted_at, chain.depth + 1 \
+             FROM node p \
+             JOIN chain ON p.id = chain.parent_id AND p.tenant_id = chain.tenant_id \
+         ) \
+         SELECT id AS node_id, name, kind FROM chain \
+         WHERE deleted_at IS NOT NULL \
+         ORDER BY depth DESC",
+    )
+    .bind(node_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(TrashDetail {
+        kind: row.kind,
+        node_id: row.node_id,
+        name: row.name,
+        space_id: row.space_id,
+        space_name: row.space_name,
+        parent_id: row.parent_id,
+        size_bytes: row.size_bytes,
+        content_type: row.content_type,
+        deleted_at: row.deleted_at,
+        purge_after: row.purge_after,
+        original_path: row.original_path,
+        deleted_by: row.deleted_by,
+        deleted_by_name: row.deleted_by_name,
+        ancestors,
+    })
 }
 
 /// List direct trashed children of a trashed folder for read-only browsing.

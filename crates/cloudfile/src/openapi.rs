@@ -66,7 +66,7 @@ use crate::http::{
     tags::{CreateTagRequest, NodeTagsDto, SetNodeTagsRequest, TagDto, UpdateTagRequest},
     trash::{
         TrashBatchDto, TrashBatchItemDto, TrashBatchRequest, TrashDetailDto, TrashEntryDto,
-        TrashEntryRef,
+        TrashEntryRef, TrashPathNodeDto,
     },
     upload::{
         CompleteUploadResponse, CreateUploadRequest, PresignContentRequest, PresignPartRequest,
@@ -214,6 +214,8 @@ use crate::http::{
         crate::http::quota::get_my_storage,
         crate::http::preview::get_file_preview,
         crate::http::preview::get_file_preview_status,
+        crate::http::preview::get_trash_preview,
+        crate::http::preview::get_trash_preview_status,
         crate::http::sync::get_sync_snapshot,
         crate::http::sync::get_sync_changes,
         crate::http::sync::stream_sync_events,
@@ -338,6 +340,7 @@ use crate::http::{
         SyncChangesResponse,
         TrashEntryDto,
         TrashDetailDto,
+        TrashPathNodeDto,
         TrashEntryRef,
         TrashBatchRequest,
         TrashBatchDto,
