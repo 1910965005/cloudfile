@@ -250,7 +250,7 @@ describe("SearchPage F4", () => {
       expect(last.url.searchParams.get("tagIds")).toBe(`${tagId},${secondTagId}`);
     });
     expect(window.location.search).toContain(`tagIds=${tagId}%2C${secondTagId}`);
-    expect(screen.getByRole("button", { name: "标签筛选" })).toHaveTextContent("已选 2 个标签");
+    expect(screen.getByRole("button", { name: "标签筛选" })).toHaveTextContent("alpha、beta");
     expect(screen.getByLabelText("已选标签")).toHaveTextContent("#alpha");
     expect(screen.getByLabelText("已选标签")).toHaveTextContent("#beta");
 
