@@ -1,6 +1,6 @@
 [package]
 name = "cloudfile-transfer"
-version = "0.10.3"
+version = "0.11.4"
 edition = "2024"
 publish = false
 description = "Upload and download engine for the shared cloudfile client kernel"

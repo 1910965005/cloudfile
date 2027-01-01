@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前生产支持发布：[`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1 上传控制面/数据面分离与安全/一致性修复，含迁移 `0028`；Release run `52857119699` 成功）；`v0.10.2` Web 交互/共享/回收站增强已发布（无新增迁移；tag `f53cff7`，Release run `53011779415` 成功）；`v0.10.3` CLI 路径/命令体验修复已发布（无 API/迁移变更；tag `52021f9`，Release run `53016782533` 成功）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前生产支持发布：[`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1 上传控制面/数据面分离与安全/一致性修复，含迁移 `0028`；Release run `52857119699` 成功）；`v0.10.2` Web 交互/共享/回收站增强已发布（无新增迁移；tag `f53cff7`，Release run `53011779415` 成功）；`v0.10.3` CLI 路径/命令体验修复已发布（无 API/迁移变更；tag `52021f9`，Release run `53016782533` 成功）；`v0.11.4` Web 体验/回收站/公开资料增强发布准备中（无新增迁移）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -35,9 +35,9 @@
 
 1. 更新 `Cargo.toml`/各 crate 版本与 tag 一致，更新 [发布说明](wiki/Release-Notes.md)；
 2. main 分支全量 CI 通过；
-3. 打 tag 并推送：`git tag v0.10.3 && git push origin v0.10.3`；
-4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.10.3`/`latest` 镜像可拉取；
-5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.10.3`（由配置 schema 生成/检查）。
+3. 打 tag 并推送：`git tag v0.11.4 && git push origin v0.11.4`；
+4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.11.4`/`latest` 镜像可拉取；
+5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.11.4`（由配置 schema 生成/检查）。
 
 ## 2. 生产 Compose 组（`deploy/compose/`）
 
@@ -132,7 +132,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.10.3`；与 GHCR 镜像一致 |
+| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.11.4`；与 GHCR 镜像一致 |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 凭据；`POSTGRES_PASSWORD` 必填，脚本随机生成 |
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |

@@ -1,6 +1,6 @@
 {
   "name": "@cloudfile/web",
-  "version": "0.10.3",
+  "version": "0.11.4",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.30.1",
