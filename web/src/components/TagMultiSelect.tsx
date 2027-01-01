@@ -79,7 +79,12 @@ export function TagMultiSelect({
       return;
     }
     if (selectedIds.length >= MAX_TAGS) return;
-    onChange([...selectedIds, id]);
+    const nextIds = [...selectedIds, id];
+    onChange(
+      options
+        .filter((option) => nextIds.includes(option.id))
+        .map((option) => option.id),
+    );
   }
 
   function renderGroup(label: string, tags: TagOption[]) {
