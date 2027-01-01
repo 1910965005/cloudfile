@@ -529,7 +529,7 @@ test("upload queue toggles and closes on outside click", async ({ page }) => {
   await page.goto(`/files/space/${spaceId}`);
   await expect(page.getByText("report.txt")).toBeVisible();
   const drawer = page.locator(".upload-drawer");
-  const topUpload = page.getByRole("button", { name: "上传", exact: true });
+  const topUpload = page.getByRole("button", { name: /^上传$/ });
   await topUpload.click();
   await expect(drawer).toBeVisible();
   await topUpload.click();

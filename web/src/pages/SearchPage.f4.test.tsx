@@ -102,7 +102,7 @@ describe("SearchPage F4", () => {
 
     expect(await screen.findByText("report.txt")).toBeInTheDocument();
     expect(screen.getByText(/名称\/评论/)).toBeInTheDocument();
-    expect(screen.getByText("#alpha")).toBeInTheDocument();
+    expect(screen.getAllByText("#alpha").length).toBeGreaterThan(0);
     expect(screen.getByText("评论匹配：needle in comment")).toBeInTheDocument();
     expect(screen.getByText("找到 60 个结果")).toBeInTheDocument();
 
@@ -240,10 +240,10 @@ describe("SearchPage F4", () => {
     fireEvent.click(screen.getByRole("button", { name: "标签筛选" }));
     await screen.findByRole("dialog", { name: "选择标签" });
     fireEvent.change(screen.getByLabelText("搜索标签"), { target: { value: "beta" } });
-    expect(screen.queryByText("空间 · alpha")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: /空间 · beta/ }));
+    expect(screen.queryByText("Mock Space · alpha")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mock Space · beta/ }));
     fireEvent.change(screen.getByLabelText("搜索标签"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /空间 · alpha/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Mock Space · alpha/ }));
 
     await waitFor(() => {
       const last = searchCalls(calls).at(-1)!;

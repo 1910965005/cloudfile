@@ -118,7 +118,7 @@ describe("v0.11.4 files and settings refinements", () => {
     const drawer = document.querySelector(".upload-drawer")!;
     expect(drawer).not.toHaveClass("open");
 
-    const topUpload = screen.getByRole("button", { name: "上传", exact: true });
+    const topUpload = screen.getByRole("button", { name: /^上传$/ });
     fireEvent.click(topUpload);
     expect(drawer).toHaveClass("open");
     fireEvent.click(topUpload);

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -202,7 +202,7 @@ describe("v0.10.2 trash read-only details", () => {
     expect(screen.getByText("子目录")).toBeInTheDocument();
     expect(screen.getByText("子文件.txt")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "进入目录 子目录" }));
+    fireEvent.click(screen.getByRole("button", { name: "进入目录 子目录" }));
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/trash/folder/${childFolderId}`);
     });
