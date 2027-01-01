@@ -637,6 +637,44 @@ pub async fn preview_bytes(
     read_preview_bytes(pool, storage, cache, file, asset).await
 }
 
+/// When a source blob is deleted, mark all derived preview rows stale and
+/// enqueue a cleanup task in the same transaction.
+pub async fn mark_blob_previews_stale(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    blob_id: Uuid,
+) -> Result<(), PreviewError> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM preview_asset \
+         WHERE tenant_id = $1 AND source_blob_id = $2)",
+    )
+    .bind(tenant_id)
+    .bind(blob_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !exists {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE preview_asset \
+         SET status = 'stale', error = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND source_blob_id = $2 AND status <> 'stale'",
+    )
+    .bind(tenant_id)
+    .bind(blob_id)
+    .execute(&mut *conn)
+    .await?;
+    task::enqueue(
+        &mut *conn,
+        NewTask::new("preview.cleanup", json!({ "blobId": blob_id }))
+            .queue("preview")
+            .reference("blob", blob_id)
+            .idempotency_key(format!("preview.cleanup.{blob_id}")),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Claim a preview asset for generation. Returns `None` when the task is
 /// already satisfied or the asset no longer exists.
 pub async fn claim_preview_generation(
