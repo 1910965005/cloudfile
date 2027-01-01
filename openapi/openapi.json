@@ -7029,6 +7029,144 @@
         }
       }
     },
+    "/api/v1/trash/{node_id}/preview/{variant}": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Return a ready preview/thumbnail image for a trashed file.",
+        "operationId": "getTrashPreview",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed file ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "Preview variant: sm or md",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trash preview image bytes",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Trashed file not found, unsupported or preview not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{node_id}/preview/{variant}/status": {
+      "get": {
+        "tags": [
+          "trash"
+        ],
+        "summary": "Return read-only preview status for a trashed file.",
+        "operationId": "getTrashPreviewStatus",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Trashed file ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "Preview variant: sm or md",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "retry",
+            "in": "query",
+            "description": "Reset failed/stale preview to pending",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trash preview status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Trashed file not found or preview unsupported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/trash/{node_id}/restore": {
       "post": {
         "tags": [
@@ -12378,9 +12516,16 @@
           "spaceId",
           "spaceName",
           "deletedAt",
-          "purgeAfter"
+          "purgeAfter",
+          "ancestors"
         ],
         "properties": {
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrashPathNodeDto"
+            }
+          },
           "contentType": {
             "type": [
               "string",
@@ -12514,6 +12659,26 @@
         ],
         "properties": {
           "kind": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TrashPathNodeDto": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           },
           "nodeId": {
@@ -12850,6 +13015,7 @@
         "required": [
           "id",
           "displayName",
+          "status",
           "createdAt"
         ],
         "properties": {
@@ -12866,9 +13032,18 @@
           "displayName": {
             "type": "string"
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "status": {
+            "type": "string"
           },
           "statusEmoji": {
             "type": [
@@ -12877,6 +13052,12 @@
             ]
           },
           "statusText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
             "type": [
               "string",
               "null"
