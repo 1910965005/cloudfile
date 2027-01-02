@@ -27,7 +27,7 @@ function makeWebhook(overrides: Partial<WebhookDto> = {}): WebhookDto {
     id: "019b0000-0000-7000-8000-000000000701",
     name: "审计同步",
     url: "https://hooks.example.test/cloudfile",
-    events: ["file.*", "share.created"],
+    events: ["file.*", "share_link.created"],
     enabled: true,
     createdBy: adminUser.id,
     createdAt: "2026-01-01T00:00:00Z",
@@ -95,7 +95,7 @@ describe("AB-4 /admin/webhooks", () => {
       makeDelivery(),
       makeDelivery({
         id: "019b0000-0000-7000-8000-000000000752",
-        eventAction: "share.created",
+        eventAction: "share_link.created",
         status: "failed",
         attempts: 3,
         lastStatusCode: 502,
@@ -155,7 +155,7 @@ describe("AB-4 /admin/webhooks", () => {
     const table = (await screen.findByText("审计同步")).closest("table")!;
     expect(within(table).getByText("https://hooks.example.test/cloudfile")).toBeInTheDocument();
     expect(within(table).getByText("file.*")).toBeInTheDocument();
-    expect(within(table).getByText("share.created")).toBeInTheDocument();
+    expect(within(table).getByText("share_link.created")).toBeInTheDocument();
 
     // Create webhook
     fireEvent.click(screen.getByRole("button", { name: "新建 Webhook" }));
@@ -234,7 +234,7 @@ describe("AB-4 /admin/audit", () => {
             items: [
               makeAuditEvent({
                 id: "019b0000-0000-7000-8000-000000000902",
-                action: "share.revoked",
+                action: "share_link.revoked",
                 metadata: { tokenPrefix: "tok_2" },
               }),
             ],
@@ -270,7 +270,7 @@ describe("AB-4 /admin/audit", () => {
     // Paginate to page 2 (offset=50)
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await waitFor(() => {
-      expect(within(screen.getByRole("table")).getByText("share.revoked")).toBeInTheDocument();
+      expect(within(screen.getByRole("table")).getByText("share_link.revoked")).toBeInTheDocument();
     });
     expect(
       calls.some(
@@ -299,7 +299,7 @@ describe("AB-4 /admin/audit", () => {
       target: { value: "2027-02-01T00:00" },
     });
     fireEvent.change(screen.getByLabelText("操作类型 Action"), {
-      target: { value: "share.created" },
+      target: { value: "share_link.created" },
     });
     fireEvent.click(screen.getByRole("button", { name: "筛选" }));
 
@@ -308,7 +308,7 @@ describe("AB-4 /admin/audit", () => {
         calls.some(
           (call) =>
             call.url.pathname === "/api/v1/admin/audit" &&
-            call.url.searchParams.get("action") === "share.created" &&
+            call.url.searchParams.get("action") === "share_link.created" &&
             call.url.searchParams.get("offset") === "0",
         ),
       ).toBe(true);
@@ -317,8 +317,8 @@ describe("AB-4 /admin/audit", () => {
     const jsonExport = screen.getByRole("link", { name: "导出 JSON" });
     const csvExport = screen.getByRole("link", { name: "导出 CSV" });
     expect(jsonExport.getAttribute("href")).toContain("format=json");
-    expect(jsonExport.getAttribute("href")).toContain("action=share.created");
+    expect(jsonExport.getAttribute("href")).toContain("action=share_link.created");
     expect(csvExport.getAttribute("href")).toContain("format=csv");
-    expect(csvExport.getAttribute("href")).toContain("action=share.created");
+    expect(csvExport.getAttribute("href")).toContain("action=share_link.created");
   });
 });

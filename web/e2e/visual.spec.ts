@@ -539,3 +539,72 @@ test("upload queue toggles and closes on outside click", async ({ page }) => {
   await page.locator(".app-content").click({ position: { x: 8, y: 8 } });
   await expect(drawer).toBeHidden();
 });
+
+test("webdav settings page has no horizontal overflow on 390px mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/v1/system/capabilities", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        webdav: {
+          enabled: true,
+          mountPath: "/dav",
+          maxUploadBytes: 5368709120,
+          tokenScopes: ["spaces:read", "spaces:write"],
+          endpoints: {
+            me: "/dav/me",
+            spaces: "/dav/spaces/{spaceId}",
+          },
+        },
+        rateLimitBackend: "memory",
+        multiInstance: false,
+        redisConfigured: false,
+        totpEnabled: false,
+        totpConfigured: false,
+      }),
+    }),
+  );
+  await page.goto("/settings/webdav");
+  await expect(page.getByRole("heading", { name: "WebDAV 连接", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("webdav-me-url")).toBeVisible();
+  await page.evaluate(() => document.fonts?.ready);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("settings nav preserves scroll position on 390px mobile when switching tabs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/settings");
+  const nav = page.getByRole("navigation", { name: "设置分类" });
+  await expect(nav).toBeVisible();
+  await nav.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const scrolledBefore = await nav.evaluate((el) => el.scrollLeft);
+  expect(scrolledBefore).toBeGreaterThan(0);
+
+  const webdavLink = nav.getByRole("link", { name: "WebDAV" });
+  await webdavLink.click();
+  await expect(page.getByRole("heading", { name: "WebDAV 连接", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("webdav-disabled")).toBeVisible();
+  await expect(webdavLink).toHaveAttribute("aria-current", "page");
+
+  const metrics = await nav.evaluate((navEl) => {
+    const activeEl = navEl.querySelector('[aria-current="page"]')!;
+    const navRect = navEl.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    return {
+      scrollLeft: navEl.scrollLeft,
+      activeLeft: activeRect.left,
+      activeRight: activeRect.right,
+      navLeft: navRect.left,
+      navRight: navRect.right,
+    };
+  });
+  expect(metrics.scrollLeft).toBeGreaterThan(0);
+  expect(metrics.activeLeft).toBeGreaterThanOrEqual(metrics.navLeft - 1);
+  expect(metrics.activeRight).toBeLessThanOrEqual(metrics.navRight + 1);
+});

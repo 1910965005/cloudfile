@@ -14,7 +14,6 @@ import {
 } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SettingsNav } from "../components/SettingsNav";
 import { formatDate } from "../format";
 
 const availableScopes = [
@@ -190,7 +189,6 @@ export function TokensSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="tokens-settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">API Tokens</p>

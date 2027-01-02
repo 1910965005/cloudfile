@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Search, Star, X } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { listPersonalTags, listSpaceTags } from "../api/f3";
 import { searchFiles, type SearchHit } from "../api/extras";
@@ -20,7 +20,7 @@ import { describeEntryType, formatBytes, formatDate } from "../format";
 import { isPreviewableFile } from "../preview-utils";
 
 type SearchKind = "all" | "file" | "folder";
-type SearchScope = "all" | "name" | "tag" | "comment" | "favorite";
+type SearchScope = "all" | "id" | "name" | "tag" | "comment" | "favorite";
 type FavoriteFilter = "any" | "true" | "false";
 
 interface SearchFilterState {
@@ -47,6 +47,7 @@ function readInitialFilters(): SearchFilterState {
     q: params.get("q") ?? "",
     kind: kindParam === "file" || kindParam === "folder" ? kindParam : "all",
     scope:
+      scopeParam === "id" ||
       scopeParam === "name" ||
       scopeParam === "tag" ||
       scopeParam === "comment" ||
@@ -65,6 +66,7 @@ function readInitialFilters(): SearchFilterState {
 }
 
 const matchedFieldLabels: Record<string, string> = {
+  id: "节点 ID",
   name: "名称",
   spaceTag: "空间标签",
   personalTag: "个人标签",
@@ -73,9 +75,12 @@ const matchedFieldLabels: Record<string, string> = {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const routeSearch = useSearch({ strict: false }) as { q?: string };
+  const lastRouteQ = useRef(routeSearch.q);
   const toast = useToast();
   const initial = readInitialFilters();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [draft, setDraft] = useState(initial.q);
   const [query, setQuery] = useState(initial.q);
   const [kind, setKind] = useState<SearchKind>(initial.kind);
@@ -86,6 +91,16 @@ export function SearchPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [view, setView] = useFileViewMode();
+
+  useEffect(() => {
+    if (routeSearch.q !== lastRouteQ.current) {
+      lastRouteQ.current = routeSearch.q;
+      const nextQ = routeSearch.q ?? "";
+      setDraft(nextQ);
+      setQuery(nextQ);
+      setPage(1);
+    }
+  }, [routeSearch.q]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -250,7 +265,7 @@ export function SearchPage() {
           <p className="eyebrow">Search</p>
           <h1 id="search-title">全局搜索</h1>
           <p className="page-desc">
-            跨你有权访问的空间搜索名称、标签、评论与收藏；不做文件内容全文检索。
+            跨你有权访问的空间按名称、节点 ID（UUID）、标签、评论与收藏检索；不做文件内容全文检索。
           </p>
         </div>
       </header>
@@ -261,7 +276,7 @@ export function SearchPage() {
           <input
             aria-label="搜索文件或文件夹"
             type="search"
-            placeholder="输入关键词，例如：报告 / 项目"
+            placeholder="输入关键词或文件 / 目录 ID（UUID）"
             value={draft}
             maxLength={200}
             onChange={(event) => setDraft(event.target.value)}
@@ -289,6 +304,7 @@ export function SearchPage() {
           }}
         >
           <option value="all">全部字段</option>
+          <option value="id">仅节点 ID</option>
           <option value="name">仅名称</option>
           <option value="tag">仅标签</option>
           <option value="comment">仅评论</option>
@@ -407,13 +423,51 @@ export function SearchPage() {
             <FileViewToggle value={view} onChange={setView} />
           </div>
           {view === "list" ? (
-            <div className="file-table" role="table" aria-label="搜索结果">
-              {items.map((hit) => (
+            <div
+              className="file-table"
+              role="table"
+              aria-label="搜索结果"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedKey(null);
+              }}
+            >
+              <div className="file-row search-hit-row file-row-head" role="row">
+                <span>名称</span>
+                <span>匹配与信息</span>
+                <span>空间</span>
+                <span>大小</span>
+                <span>更新时间</span>
+                <span className="actions-col">操作</span>
+              </div>
+              {items.map((hit) => {
+                const key = `${hit.kind}-${hit.nodeId}`;
+                const selected = selectedKey === key;
+                return (
                 <div
-                  className="file-row search-hit-row"
+                  className={`file-row search-hit-row${selected ? " selected" : ""}`}
                   role="row"
-                  key={`${hit.kind}-${hit.nodeId}`}
-                  onDoubleClick={() => openPreviewForHit(hit)}
+                  aria-selected={selected}
+                  tabIndex={0}
+                  key={key}
+                  onClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button, input, a, label")
+                    ) {
+                      return;
+                    }
+                    setSelectedKey(key);
+                  }}
+                  onDoubleClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button, input, a, label")
+                    ) {
+                      return;
+                    }
+                    if (hit.kind === "folder") openHit(hit);
+                    else openPreviewForHit(hit);
+                  }}
                 >
                   <div className="file-name-cell">
                     {hit.kind === "folder" ? (
@@ -481,15 +535,45 @@ export function SearchPage() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <div className="file-grid search-grid" aria-label="搜索结果">
-              {items.map((hit) => (
+            <div
+              className="file-grid search-grid"
+              aria-label="搜索结果"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedKey(null);
+              }}
+            >
+              {items.map((hit) => {
+                const key = `${hit.kind}-${hit.nodeId}`;
+                const selected = selectedKey === key;
+                return (
                 <article
-                  className="file-card search-card"
-                  key={`${hit.kind}-${hit.nodeId}`}
-                  onDoubleClick={() => openPreviewForHit(hit)}
+                  className={`file-card search-card${selected ? " selected" : ""}`}
+                  aria-selected={selected}
+                  tabIndex={0}
+                  key={key}
+                  onClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button, input, a, label")
+                    ) {
+                      return;
+                    }
+                    setSelectedKey(key);
+                  }}
+                  onDoubleClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button, input, a, label")
+                    ) {
+                      return;
+                    }
+                    if (hit.kind === "folder") openHit(hit);
+                    else openPreviewForHit(hit);
+                  }}
                 >
                   <div className="file-card-preview">
                     {hit.kind === "folder" ? (
@@ -567,7 +651,8 @@ export function SearchPage() {
                     </button>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
           <Pagination

@@ -5,26 +5,9 @@ import { type FormEvent, Fragment, useState } from "react";
 
 import { adminAuditExportUrl, fetchAdminAudit } from "../api/admin";
 import { fetchAuthMe } from "../api/auth";
-import { AdminNav } from "../components/AdminNav";
+import { COMMON_AUDIT_ACTIONS, describeAuditAction } from "../audit-actions";
 import { Pagination } from "../components/Pagination";
 import { formatDate } from "../format";
-
-const COMMON_AUDIT_ACTIONS = [
-  "file.created",
-  "file.updated",
-  "file.deleted",
-  "file.trashed",
-  "file.purged",
-  "file.downloaded",
-  "folder.created",
-  "share.created",
-  "share.revoked",
-  "file_request.created",
-  "quota.updated",
-  "admin.emergency_mode.activated",
-  "admin.emergency_mode.deactivated",
-  "audit.exported",
-] as const;
 
 function toIsoOrUndefined(value: string): string | undefined {
   if (!value) return undefined;
@@ -179,7 +162,6 @@ export function AdminAuditPage() {
           </a>
         </div>
       </header>
-      <AdminNav />
 
       <article className="settings-card">
         <div className="settings-card-head">
@@ -237,7 +219,7 @@ export function AdminAuditPage() {
                 <option value="">全部事件</option>
                 {COMMON_AUDIT_ACTIONS.map((action) => (
                   <option key={action} value={action}>
-                    {action}
+                    {describeAuditAction(action)}（{action}）
                   </option>
                 ))}
               </select>
@@ -248,7 +230,7 @@ export function AdminAuditPage() {
                 aria-label="操作类型 Action"
                 type="text"
                 value={actionInput}
-                placeholder="输入精确 Action，如 share.created"
+                placeholder="输入精确 Action，如 share_link.created"
                 onChange={(event) => {
                   setFilterError(null);
                   setActionInput(event.target.value);
@@ -319,7 +301,19 @@ export function AdminAuditPage() {
                                 {item.targetId ? (
                                   <>
                                     {" "}
-                                    <code title={item.targetId}>{item.targetId}</code>
+                                    {item.targetType === "file" ||
+                                    item.targetType === "folder" ? (
+                                      <Link
+                                        className="audit-target-link"
+                                        to="/search"
+                                        search={{ q: item.targetId }}
+                                        title="在全局搜索中定位此节点"
+                                      >
+                                        <code title={item.targetId}>{item.targetId}</code>
+                                      </Link>
+                                    ) : (
+                                      <code title={item.targetId}>{item.targetId}</code>
+                                    )}
                                   </>
                                 ) : null}
                               </span>

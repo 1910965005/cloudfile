@@ -6,7 +6,6 @@ import { type FormEvent, useState } from "react";
 import { fetchAuthMe, resetUserTotp } from "../api/auth";
 import { searchDirectoryUsers } from "../api/share";
 import { useToast } from "../app/ToastProvider";
-import { AdminNav } from "../components/AdminNav";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
 export function AdminSecurityPage() {
@@ -72,7 +71,6 @@ export function AdminSecurityPage() {
           <p className="page-desc">为丢失验证器或恢复码的本租户用户重置 TOTP。</p>
         </div>
       </header>
-      <AdminNav />
 
       <article className="settings-card">
         <div className="settings-card-head">

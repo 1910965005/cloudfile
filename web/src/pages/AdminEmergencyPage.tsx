@@ -10,7 +10,6 @@ import {
 } from "../api/admin";
 import { fetchAuthMe } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
-import { AdminNav } from "../components/AdminNav";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { formatDate } from "../format";
 
@@ -115,8 +114,6 @@ export function AdminEmergencyPage() {
           刷新
         </button>
       </header>
-
-      <AdminNav />
 
       {statusQuery.isPending ? (
         <div className="route-loading" aria-live="polite">

@@ -1,4 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 const links = [
   { to: "/settings", label: "概览", exact: true },
@@ -11,11 +12,22 @@ const links = [
 ] as const;
 
 export function SettingsNav() {
+  const navRef = useRef<HTMLElement>(null);
   const rawPathname = useRouterState({ select: (state) => state.location.pathname });
   const pathname =
     rawPathname.length > 1 ? rawPathname.replace(/\/+$/, "") : rawPathname;
+
+  useEffect(() => {
+    const activeEl = navRef.current?.querySelector<HTMLElement>(
+      '[aria-current="page"], .active',
+    );
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [pathname]);
+
   return (
-    <nav className="settings-nav" aria-label="设置分类">
+    <nav ref={navRef} className="settings-nav" aria-label="设置分类">
       {links.map((link) => {
         const active =
           "exact" in link && link.exact

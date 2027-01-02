@@ -24,7 +24,6 @@ import {
 } from "../api/admin";
 import { fetchAuthMe } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
-import { AdminNav } from "../components/AdminNav";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { formatDate } from "../format";
 
@@ -261,7 +260,6 @@ export function AdminWebhooksPage() {
           </button>
         </div>
       </header>
-      <AdminNav />
 
       {createdReveal ? (
         <article
@@ -463,7 +461,7 @@ export function AdminWebhooksPage() {
                 <textarea
                   aria-label="自定义订阅事件"
                   rows={2}
-                  placeholder="可选，逗号或换行分隔，例如 file.created, share.revoked"
+                  placeholder="可选，逗号或换行分隔，例如 file.created, share_link.revoked"
                   value={customEvents}
                   onChange={(event) => {
                     setFormError(null);

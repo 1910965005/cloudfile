@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   Webhook,
 } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 const links = [
   { to: "/admin/overview", label: "运维总览", icon: Gauge },
@@ -18,9 +19,22 @@ const links = [
 ] as const;
 
 export function AdminNav() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const navRef = useRef<HTMLElement>(null);
+  const rawPathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname =
+    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, "") : rawPathname;
+
+  useEffect(() => {
+    const activeEl = navRef.current?.querySelector<HTMLElement>(
+      '[aria-current="page"], .active',
+    );
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [pathname]);
+
   return (
-    <nav className="admin-nav" aria-label="管理后台导航">
+    <nav ref={navRef} className="admin-nav" aria-label="管理后台导航">
       {links.map((link) => {
         const Icon = link.icon;
         const active = pathname === link.to;
@@ -29,6 +43,7 @@ export function AdminNav() {
             key={link.to}
             to={link.to}
             className={`admin-tab${active ? " active" : ""}`}
+            aria-current={active ? "page" : undefined}
           >
             <Icon size={16} />
             {link.label}

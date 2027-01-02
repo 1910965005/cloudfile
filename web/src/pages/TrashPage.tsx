@@ -276,8 +276,27 @@ export function TrashPage() {
     else openFile(entry);
   }
 
+  function selectEntry(entry: TrashEntryDto, multi: boolean) {
+    const key = entryKey(entry);
+    setSelected((current) => {
+      if (multi) {
+        const next = new Set(current);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }
+      if (current.size === 1 && current.has(key)) {
+        return new Set();
+      }
+      return new Set([key]);
+    });
+  }
+
   return (
-    <section className="page-stack" aria-labelledby="trash-title">
+    <section
+      className={`page-stack trash-page${selectedEntries.length > 0 ? " selecting" : ""}`}
+      aria-labelledby="trash-title"
+    >
       <header className="page-header">
         <div>
           <p className="eyebrow">Trash</p>
@@ -350,53 +369,72 @@ export function TrashPage() {
         </div>
       ) : (
         <div className="file-table">
-          <div className="trash-bulk-toolbar">
-            <button
-              className="button secondary compact"
-              type="button"
-              onClick={toggleAll}
-              disabled={batchRunning}
-            >
-              <CheckSquare size={14} />
-              {allSelected ? "取消全选" : "全选"}
-            </button>
-            <span className="cell-muted">已选 {selectedEntries.length} 项</span>
-            <div className="trash-actions">
-              <button
-                className="button secondary compact"
-                type="button"
-                disabled={
-                  selectedEntries.length === 0 ||
-                  restoreBatchMutation.isPending ||
-                  batchRunning
-                }
-                onClick={() => restoreBatchMutation.mutate(selectedEntries)}
-              >
-                <RotateCcw size={14} />
-                恢复所选
-              </button>
-              <button
-                className="button danger compact"
-                type="button"
-                disabled={
-                  selectedEntries.length === 0 ||
-                  batchMutation.isPending ||
-                  batchRunning
-                }
-                onClick={() =>
-                  setConfirmBatch({ kind: "purge", entries: selectedEntries })
-                }
-              >
-                <Trash2 size={14} />
-                永久删除所选
-              </button>
-            </div>
+          <div
+            className={`files-commandbar trash-commandbar${selectedEntries.length > 0 ? " selection-mode" : ""}`}
+          >
+            {selectedEntries.length > 0 ? (
+              <>
+                <div className="commandbar-left selection-summary">
+                  <span aria-live="polite">已选 {selectedEntries.length} 项</span>
+                </div>
+                <div className="commandbar-right batch-actions" role="region" aria-label="批量操作">
+                  <button
+                    className="button secondary compact"
+                    type="button"
+                    disabled={restoreBatchMutation.isPending || batchRunning}
+                    onClick={() => restoreBatchMutation.mutate(selectedEntries)}
+                  >
+                    <RotateCcw size={14} />
+                    恢复所选
+                  </button>
+                  <button
+                    className="button danger compact"
+                    type="button"
+                    disabled={batchMutation.isPending || batchRunning}
+                    onClick={() =>
+                      setConfirmBatch({ kind: "purge", entries: selectedEntries })
+                    }
+                  >
+                    <Trash2 size={14} />
+                    永久删除所选
+                  </button>
+                  <button
+                    className="button ghost compact"
+                    type="button"
+                    onClick={() => setSelected(new Set())}
+                  >
+                    取消选择
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="cell-muted">共 {entries.length} 个回收站条目（单击选中，双击打开）</span>
+                <button
+                  className="button secondary compact"
+                  type="button"
+                  onClick={toggleAll}
+                  disabled={batchRunning}
+                >
+                  <CheckSquare size={14} />
+                  全选
+                </button>
+              </>
+            )}
           </div>
           <div className="trash-table-wrap">
             <table className="simple-table trash-table">
               <thead>
                 <tr>
-                  <th aria-label="选择" />
+                  <th className="file-select-cell">
+                    <input
+                      type="checkbox"
+                      aria-label={allSelected ? "取消全选" : "全选"}
+                      checked={allSelected}
+                      disabled={batchRunning}
+                      onChange={toggleAll}
+                    />
+                  </th>
                   <th>名称</th>
                   <th>类型</th>
                   <th>原空间</th>
@@ -407,28 +445,53 @@ export function TrashPage() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map((entry) => (
-                  <tr
-                    key={entryKey(entry)}
-                    onDoubleClick={(event) => {
-                      if (
-                        event.target instanceof Element &&
-                        event.target.closest("button, input, a, label")
-                      ) {
-                        return;
-                      }
-                      openEntry(entry);
-                    }}
-                  >
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`选择 ${entry.name}`}
-                        checked={selected.has(entryKey(entry))}
-                        disabled={batchRunning}
-                        onChange={() => toggleSelected(entry)}
-                      />
-                    </td>
+                {entries.map((entry) => {
+                  const key = entryKey(entry);
+                  const isSelected = selected.has(key);
+                  return (
+                    <tr
+                      key={key}
+                      className={isSelected ? "selected" : undefined}
+                      tabIndex={0}
+                      aria-selected={isSelected}
+                      onClick={(event) => {
+                        if (
+                          event.target instanceof Element &&
+                          event.target.closest("button, input, a, label")
+                        ) {
+                          return;
+                        }
+                        selectEntry(entry, event.ctrlKey || event.metaKey);
+                      }}
+                      onDoubleClick={(event) => {
+                        if (
+                          event.target instanceof Element &&
+                          event.target.closest("button, input, a, label")
+                        ) {
+                          return;
+                        }
+                        openEntry(entry);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          openEntry(entry);
+                        } else if (event.key === " ") {
+                          event.preventDefault();
+                          toggleSelected(entry);
+                        }
+                      }}
+                    >
+                      <td className="file-select-cell">
+                        <input
+                          type="checkbox"
+                          aria-label={`选择 ${entry.name}`}
+                          checked={isSelected}
+                          disabled={batchRunning}
+                          onChange={() => toggleSelected(entry)}
+                        />
+                      </td>
                     <td>
                       <div className="file-name-cell">
                         {entry.kind === "folder" ? (
@@ -513,7 +576,8 @@ export function TrashPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

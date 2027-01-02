@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { KeyRound, QrCode, ShieldCheck, ShieldOff, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -13,7 +12,6 @@ import {
   setupTotp,
 } from "../api/auth";
 import { fetchCapabilities } from "../api/system";
-import { SettingsNav } from "../components/SettingsNav";
 import { formatDate } from "../format";
 
 export function SecurityPage() {
@@ -74,16 +72,12 @@ export function SecurityPage() {
 
   return (
     <section className="page-stack" aria-labelledby="security-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Security</p>
           <h1 id="security-title">账号安全</h1>
           <p className="page-desc">管理两步验证与一次性恢复码。</p>
         </div>
-        <Link className="button secondary" to="/settings">
-          返回设置
-        </Link>
       </header>
 
       <article className="settings-card">

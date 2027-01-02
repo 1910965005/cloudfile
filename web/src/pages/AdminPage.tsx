@@ -4,7 +4,6 @@ import { Link } from "@tanstack/react-router";
 
 import { fetchAuthMe } from "../api/auth";
 import { fetchOpsSummary } from "../api/workspace";
-import { AdminNav } from "../components/AdminNav";
 
 const taskLabels: Array<{ key: "available" | "leased" | "completed" | "dead" | "cancelled"; label: string }> = [
   { key: "available", label: "待处理" },
@@ -59,8 +58,6 @@ export function AdminPage() {
           刷新
         </button>
       </header>
-
-      <AdminNav />
 
       {summary.isPending ? (
         <div className="route-loading" aria-live="polite">

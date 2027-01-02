@@ -5,7 +5,6 @@ import { useState } from "react";
 import { fetchAuthMe, fetchSessions, revokeOtherSessions, revokeSession, type SessionDto } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SettingsNav } from "../components/SettingsNav";
 import { formatDate } from "../format";
 
 const methodLabels: Record<string, string> = {
@@ -48,7 +47,6 @@ export function SessionsSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="sessions-settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Sessions</p>

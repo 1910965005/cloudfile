@@ -52,7 +52,7 @@ export async function searchFiles(input: {
   updatedBefore?: string | null;
   minSize?: number | null;
   maxSize?: number | null;
-  scope?: "all" | "name" | "tag" | "comment" | "favorite" | null;
+  scope?: "all" | "id" | "name" | "tag" | "comment" | "favorite" | null;
   tagIds?: string[] | null;
   favorite?: boolean | null;
   hasComments?: boolean | null;
