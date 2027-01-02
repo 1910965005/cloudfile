@@ -103,6 +103,9 @@ describe("AB-5 FilesPage virtual scrolling", () => {
     fireEvent.click(firstRow);
     expect(firstRow).toHaveClass("selected");
 
+    // Exit selection mode so the view toggle is visible again
+    fireEvent.click(screen.getByRole("button", { name: "取消选择" }));
+
     // Switch to grid view
     fireEvent.click(screen.getByRole("button", { name: "网格视图" }));
     const grid = await screen.findByRole("listbox", { name: "目录内容" });
