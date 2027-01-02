@@ -2,9 +2,9 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前版本**：`v0.12.0` 已发布（大 A+B：全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、大目录虚拟滚动与 IndexedDB 续传；零新增迁移；Release run `53255970541` 成功）；上一正式版本：`v0.11.4`（Release run `53144577097` 成功）
-- **代码基线**：`main`（`v0.12.0` tag `bd0b17e`，AB-0–AB-5 PR #88–#93 与 release PR #94 已合并，验收见 [v0.12.0 验收](v0.12.0-acceptance.md)；上一正式版本 `v0.11.4` tag `2f36a95`，PR #85 merge `662a39a`，验收见 [v0.11.4 验收](v0.11.4-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：`v0.12.0` 大 A+B 已完成发布验收；A2（后端 `ffmpeg`/`poppler` 缩略图）延后；M17 可观测性 A 已取消
+- **当前版本**：`v0.12.1` 发布准备中（访问审计去重、预览/下载拆分、节点 UUID 搜索、全站体感统一与安卓溢出/导航修复；零新增迁移；PR #96–#97 已合并，待 Release 验收）；上一正式版本：`v0.12.0`（Release run `53255970541` 成功）
+- **代码基线**：`main`（`v0.12.1` 发布准备中，验收见 [v0.12.1 验收](v0.12.1-acceptance.md)；上一正式版本 `v0.12.0` tag `bd0b17e`，验收见 [v0.12.0 验收](v0.12.0-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：`v0.12.1` 阶段 1 发布准备中；A2（后端 `ffmpeg`/`poppler` 缩略图）延后；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md) · [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md) · [P0-1 验收](p0-1-acceptance.md) · [v0.10 规划](v0.10-kernel-cli-web-plan.md)
 

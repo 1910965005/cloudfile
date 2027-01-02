@@ -35,9 +35,9 @@
 
 1. 更新 `Cargo.toml`/各 crate 版本与 tag 一致，更新 [发布说明](wiki/Release-Notes.md)；
 2. main 分支全量 CI 通过；
-3. 打 tag 并推送：`git tag v0.12.0 && git push origin v0.12.0`；
-4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.12.0`/`latest` 镜像可拉取；
-5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.12.0`（由配置 schema 生成/检查）。
+3. 打 tag 并推送：`git tag v0.12.1 && git push origin v0.12.1`；
+4. 等待 `Release` workflow 成功，确认 GitHub Release 附件 + `SHA256SUMS`、GHCR 上 `v0.12.1`/`latest` 镜像可拉取；
+5. 更新 `deploy/compose/.env.example` 的 `CLOUDFILE_VERSION=v0.12.1`（由配置 schema 生成/检查）。
 
 ## 2. 生产 Compose 组（`deploy/compose/`）
 
@@ -132,7 +132,7 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 | 变量 | 说明 |
 | --- | --- |
-| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.12.0`；与 GHCR 镜像一致 |
+| `CLOUDFILE_VERSION` | 发布版本 tag，例如 `v0.12.1`；与 GHCR 镜像一致 |
 | `CLOUDFILE_IMAGE_REPO` | 可选镜像仓库前缀，默认 `ghcr.io/1910965005` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL 凭据；`POSTGRES_PASSWORD` 必填，脚本随机生成 |
 | `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` | RustFS/S3 凭据；`RUSTFS_SECRET_KEY` 必填，脚本随机生成 |
@@ -204,11 +204,12 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
 
-## 8. 当前部署基线（v0.12.0）与历史边界
+## 8. 当前部署基线（v0.12.1 发布准备中 / v0.12.0）与历史边界
 
-状态以 [STATUS.md](STATUS.md) 为准，本次发布验收见 [v0.12.0 验收](v0.12.0-acceptance.md)，上一版验收见 [v0.11.4 验收](v0.11.4-acceptance.md)，历史验收见 [v0.10.0 验收](v0.10-acceptance.md) 与 [v0.5.0 规划与设计](v0.5.0-planning.md)。
+状态以 [STATUS.md](STATUS.md) 为准，本次发布验收见 [v0.12.1 验收](v0.12.1-acceptance.md)，上一版验收见 [v0.12.0 验收](v0.12.0-acceptance.md)，历史验收见 [v0.10.0 验收](v0.10-acceptance.md) 与 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **当前生产支持版本**：`v0.12.0`（大 A+B：全格式在线预览 A1、安全 `inline`/公开 `Range`/只读审计 API、文件请求中心与二维码、`/admin/webhooks` 与 `/admin/audit`、`>100` 虚拟滚动与 IndexedDB 断点续传；**零新增数据库迁移**，A2 延后，不向主 `cloudfile` 镜像引入 `ffmpeg`/`poppler`，部署形态与 `v0.11.4` 一致；tag `bd0b17e`，Release run `53255970541` 成功）。
+- **当前发布准备版本**：`v0.12.1`（访问审计去重、预览/下载语义拆分、节点 UUID 搜索、全站体感统一与安卓 WebDAV/导航修复；**零新增数据库迁移**，部署形态与 `v0.12.0` 一致；待打 tag 与 Release workflow 验收）。
+- **上一生产支持版本**：`v0.12.0`（Release run `53255970541` 成功）。
 - **历史生产版本**：`v0.11.4`（Release run `53144577097` 成功）、`v0.10.3`、`v0.10.2`、`v0.10.1`、`v0.10.0`、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
 - **v0.10.1 升级边界**：从 `v0.10.0` 应用 `0028` 增量迁移（上传 status/control token/lease 与预览 pack claim 字段；无数据回填）；升级前停止旧栈并备份 PostgreSQL/对象存储/TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟；回滚通过备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。
 - **v0.6.0 历史边界（F2 起）**：`v0.6.0` 为停机/协调升级的破坏性 schema/API 版本，包含 F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；下列 F2 迁移/API 边界说明保留为历史背景。
