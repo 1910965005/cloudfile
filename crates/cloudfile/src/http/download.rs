@@ -7,7 +7,7 @@ use std::{
 use axum::{
     Json,
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::Response,
 };
@@ -115,7 +115,14 @@ fn quote_etag(raw: &str) -> String {
     }
 }
 
-fn range_not_satisfiable(size: u64) -> Result<Response, ApiError> {
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContentQuery {
+    /// Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only).
+    pub disposition: Option<String>,
+}
+
+pub(crate) fn range_not_satisfiable(size: u64) -> Result<Response, ApiError> {
     Response::builder()
         .status(StatusCode::RANGE_NOT_SATISFIABLE)
         .header(header::ACCEPT_RANGES, "bytes")
@@ -198,12 +205,13 @@ pub async fn download_file(
     operation_id = "downloadFileContent",
     params(
         ("file_id" = Uuid, Path, description = "File ID"),
+        ("disposition" = Option<String>, Query, description = "Optional disposition: attachment (default) or inline (safe MIME allowlist only)"),
         ("range" = Option<String>, Header, description = "Optional bytes range, e.g. bytes=0-1023")
     ),
     responses(
         (status = 200, description = "File content stream", body = String, content_type = "application/octet-stream"),
         (status = 206, description = "Partial file content stream", body = String, content_type = "application/octet-stream"),
-        (status = 400, description = "Invalid Range header", body = ErrorResponse),
+        (status = 400, description = "Invalid Range header or disposition", body = ErrorResponse),
         (status = 404, description = "File not found", body = ErrorResponse),
         (status = 416, description = "Range not satisfiable")
     )
@@ -212,7 +220,9 @@ pub async fn download_file_content(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(file_id): Path<Uuid>,
+    Query(query): Query<FileContentQuery>,
 ) -> Result<Response, ApiError> {
+    let disposition_mode = download::parse_disposition_mode(query.disposition.as_deref())?;
     let db = database(&state)?;
     let storage = storage(&state)?;
     let context = authenticate(&state, &headers).await?;
@@ -238,12 +248,21 @@ pub async fn download_file_content(
         Some(range) => (StatusCode::PARTIAL_CONTENT, range.length()),
         None => (StatusCode::OK, prepared.size_bytes),
     };
+    let (content_disposition, is_inline) = download::content_disposition_for(
+        &prepared.file.name,
+        &prepared.content_type,
+        disposition_mode,
+    );
     let mut builder = Response::builder()
         .status(status)
         .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_TYPE, prepared.content_type)
-        .header(header::CONTENT_DISPOSITION, prepared.content_disposition)
+        .header(header::CONTENT_TYPE, &prepared.content_type)
+        .header(header::CONTENT_DISPOSITION, content_disposition)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::CONTENT_LENGTH, expected_length.to_string());
+    if is_inline && download::needs_inline_sandbox_csp(&prepared.content_type) {
+        builder = builder.header(header::CONTENT_SECURITY_POLICY, "sandbox");
+    }
     if let Some(range) = prepared.range {
         builder = builder.header(
             header::CONTENT_RANGE,

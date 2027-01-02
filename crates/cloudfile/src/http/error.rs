@@ -420,6 +420,11 @@ impl From<ShareError> for ApiError {
             ShareError::TooLarge(message) => {
                 Self::new(StatusCode::PAYLOAD_TOO_LARGE, "archive_too_large", message)
             }
+            ShareError::RangeNotSatisfiable(_) => Self::new(
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+                "range not satisfiable",
+            ),
         }
     }
 }

@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{self, AuditEntry},
+    download::{DownloadError, ResolvedRange, parse_range_header},
     identity,
     spaces::{self, SpaceError, SpaceRole},
 };
@@ -27,6 +28,7 @@ pub enum ShareError {
     InvalidPassword,
     Random(String),
     TooLarge(String),
+    RangeNotSatisfiable(u64),
 }
 
 impl From<sqlx::Error> for ShareError {
@@ -53,6 +55,7 @@ impl std::fmt::Display for ShareError {
             Self::InvalidPassword => f.write_str("invalid share password"),
             Self::Random(message) => f.write_str(message),
             Self::TooLarge(message) => f.write_str(message),
+            Self::RangeNotSatisfiable(_) => f.write_str("range not satisfiable"),
         }
     }
 }
@@ -813,7 +816,8 @@ async fn load_public_file(
     token: &str,
     access_token: Option<&str>,
     file_id: Option<Uuid>,
-) -> Result<PublicShareFile, ShareError> {
+    range_header: Option<&str>,
+) -> Result<(PublicShareFile, Option<ResolvedRange>), ShareError> {
     let link = authorize_public_link(pool, token, access_token).await?;
     let resolved_file_id = match (link.kind.as_str(), file_id) {
         ("file", None) => link.node_id,
@@ -884,26 +888,53 @@ async fn load_public_file(
     let Some((name, size_bytes, content_type, bucket, object_key)) = row else {
         return Err(ShareError::NotFound);
     };
-    consume_download(pool, &link).await?;
-    record_public_audit(
-        pool,
-        &link,
-        "share_link.downloaded",
-        json!({
-            "kind": link.kind,
-            "nodeId": resolved_file_id,
-            "pinnedVersionId": link.pinned_version_id,
-        }),
-    )
-    .await?;
-    Ok(PublicShareFile {
-        file_id: resolved_file_id,
-        name,
-        size_bytes,
-        content_type,
-        bucket,
-        object_key,
-    })
+    let size_u64 = u64::try_from(size_bytes)
+        .map_err(|_| ShareError::Validation("stored object size is invalid".to_owned()))?;
+    let range = match parse_range_header(range_header, size_u64) {
+        Ok(range) => range,
+        Err(DownloadError::RangeNotSatisfiable(size)) => {
+            return Err(ShareError::RangeNotSatisfiable(size));
+        }
+        Err(DownloadError::Validation(message)) => {
+            return Err(ShareError::Validation(message));
+        }
+        Err(other) => return Err(ShareError::Validation(other.to_string())),
+    };
+    let should_count = range.is_none_or(|r| r.start == 0)
+        || (link.max_downloads.is_some() && link.download_count == 0);
+    if should_count {
+        consume_download(pool, &link).await?;
+        let audit_meta = match range {
+            Some(r) => json!({
+                "kind": link.kind,
+                "nodeId": resolved_file_id,
+                "pinnedVersionId": link.pinned_version_id,
+                "range": { "start": r.start, "end": r.end },
+            }),
+            None => json!({
+                "kind": link.kind,
+                "nodeId": resolved_file_id,
+                "pinnedVersionId": link.pinned_version_id,
+            }),
+        };
+        record_public_audit(pool, &link, "share_link.downloaded", audit_meta).await?;
+    } else if link
+        .max_downloads
+        .is_some_and(|max| link.download_count > max)
+    {
+        return Err(ShareError::NotFound);
+    }
+    Ok((
+        PublicShareFile {
+            file_id: resolved_file_id,
+            name,
+            size_bytes,
+            content_type,
+            bucket,
+            object_key,
+        },
+        range,
+    ))
 }
 
 pub async fn public_file_share(
@@ -911,7 +942,18 @@ pub async fn public_file_share(
     token: &str,
     access_token: Option<&str>,
 ) -> Result<PublicShareFile, ShareError> {
-    load_public_file(pool, token, access_token, None).await
+    load_public_file(pool, token, access_token, None, None)
+        .await
+        .map(|(file, _)| file)
+}
+
+pub async fn public_file_share_with_range(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+    range_header: Option<&str>,
+) -> Result<(PublicShareFile, Option<ResolvedRange>), ShareError> {
+    load_public_file(pool, token, access_token, None, range_header).await
 }
 
 pub async fn public_folder_file_share(
@@ -920,7 +962,19 @@ pub async fn public_folder_file_share(
     access_token: Option<&str>,
     file_id: Uuid,
 ) -> Result<PublicShareFile, ShareError> {
-    load_public_file(pool, token, access_token, Some(file_id)).await
+    load_public_file(pool, token, access_token, Some(file_id), None)
+        .await
+        .map(|(file, _)| file)
+}
+
+pub async fn public_folder_file_share_with_range(
+    pool: &PgPool,
+    token: &str,
+    access_token: Option<&str>,
+    file_id: Uuid,
+    range_header: Option<&str>,
+) -> Result<(PublicShareFile, Option<ResolvedRange>), ShareError> {
+    load_public_file(pool, token, access_token, Some(file_id), range_header).await
 }
 
 fn validate_relative_path(path: &str) -> Result<Vec<String>, ShareError> {
