@@ -1,43 +1,58 @@
-import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, RefreshCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import { useEffect } from "react";
 
 import {
-  fetchPreviewStatus,
-  fetchTrashPreviewStatus,
-  previewContentUrl,
-  trashPreviewContentUrl,
-  type EntryDto,
-} from "../api/workspace";
-import { isPreviewableImage } from "../preview-utils";
+  MediaPreviewStage,
+  type PreviewItem,
+  type PreviewStageMode,
+} from "./MediaPreviewStage";
 
-interface PreviewDialogProps {
-  entries: EntryDto[];
+interface PreviewDialogProps<T extends PreviewItem = PreviewItem> {
+  entries: T[];
   index: number;
   onIndexChange: (index: number) => void;
   onClose: () => void;
-  onDownload?: (entry: EntryDto) => void;
+  onDownload?: (entry: T) => void;
   trash?: boolean;
+  publicShareToken?: string;
 }
 
-export function PreviewDialog({
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    tag === "VIDEO" ||
+    tag === "AUDIO" ||
+    target.isContentEditable
+  );
+}
+
+export function PreviewDialog<T extends PreviewItem>({
   entries,
   index,
   onIndexChange,
   onClose,
   onDownload,
   trash = false,
-}: PreviewDialogProps) {
+  publicShareToken,
+}: PreviewDialogProps<T>) {
   const entry = entries[index];
-  const previewable = Boolean(
-    entry && isPreviewableImage(entry.contentType, entry.name),
-  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
-      } else if (event.key === "ArrowLeft" && index > 0) {
+        return;
+      }
+      if (isInteractiveTarget(event.target)) {
+        return;
+      }
+      if (event.key === "ArrowLeft" && index > 0) {
         onIndexChange(index - 1);
       } else if (event.key === "ArrowRight" && index < entries.length - 1) {
         onIndexChange(index + 1);
@@ -47,39 +62,15 @@ export function PreviewDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [entries.length, index, onClose, onIndexChange]);
 
-  const statusQuery = useQuery({
-    queryKey: ["preview", trash ? "trash" : "file", entry?.id, "md"],
-    queryFn: () =>
-      trash
-        ? fetchTrashPreviewStatus(entry!.id, "md")
-        : fetchPreviewStatus(entry!.id, "md"),
-    enabled: previewable,
-    retry: false,
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "pending" || status === "generating" ? 1500 : false;
-    },
-  });
-
-  async function handleRetry() {
-    if (!entry) return;
-    try {
-      if (trash) {
-        await fetchTrashPreviewStatus(entry.id, "md", true);
-      } else {
-        await fetchPreviewStatus(entry.id, "md", true);
-      }
-      await statusQuery.refetch();
-    } catch {
-      // The query error state is rendered below.
-    }
-  }
-
   if (!entry) {
     return null;
   }
 
-  const status = statusQuery.data?.status;
+  const mode: PreviewStageMode = trash
+    ? "trash"
+    : publicShareToken
+      ? "public-folder-file"
+      : "authenticated";
 
   return (
     <div
@@ -145,29 +136,12 @@ export function PreviewDialog({
             </button>
           </div>
         </div>
-        {!previewable || status === "failed" || status === "stale" || statusQuery.isError ? (
-          <div className="preview-message">
-            <p className="form-error" role="alert">
-              预览生成失败或暂不可用。
-            </p>
-            <button className="button secondary compact" type="button" onClick={() => void handleRetry()}>
-              <RefreshCw size={15} />
-              重试生成
-            </button>
-          </div>
-        ) : status === "ready" && statusQuery.data ? (
-          <img
-            className="preview-image"
-            src={
-              trash
-                ? trashPreviewContentUrl(entry.id, "md", statusQuery.data.updatedAt)
-                : previewContentUrl(entry.id, "md", statusQuery.data.updatedAt)
-            }
-            alt={entry.name}
-          />
-        ) : (
-          <p className="workspace-notice preview-message">正在生成预览图…</p>
-        )}
+        <MediaPreviewStage
+          item={entry}
+          mode={mode}
+          publicToken={publicShareToken}
+          onDownload={onDownload ? () => onDownload(entry) : undefined}
+        />
       </div>
     </div>
   );

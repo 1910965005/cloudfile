@@ -255,6 +255,15 @@ export function previewContentUrl(
   return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
+export function fileContentUrl(
+  fileId: string,
+  options?: { disposition?: "attachment" | "inline" },
+): string {
+  const base = `/api/v1/files/${encodeURIComponent(fileId)}/content`;
+  const path = options?.disposition === "inline" ? `${base}?disposition=inline` : base;
+  return getPlatform().media.mediaUrl(path);
+}
+
 export async function fetchTrashPreviewStatus(
   nodeId: string,
   variant: "sm" | "md",

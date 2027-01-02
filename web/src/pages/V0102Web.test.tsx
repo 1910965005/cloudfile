@@ -106,12 +106,12 @@ describe("v0.10.2 file interactions", () => {
     });
   });
 
-  it("opens non-image files in the details drawer on double-click and fills grid thumbnails", async () => {
+  it("opens non-previewable files in the details drawer on double-click and fills grid thumbnails", async () => {
     window.localStorage.setItem("cloudfile.files.view", "grid");
     installF4Fetch(({ url, method }) => {
       if (method === "GET" && url.pathname === `/api/v1/spaces/${mockSpace.id}/entries`) {
         return jsonResponse([
-          entry({ id: textFileId, kind: "file", name: "notes.txt" }),
+          entry({ id: textFileId, kind: "file", name: "archive.bin", contentType: "application/octet-stream" }),
           entry({ id: imageFileId, kind: "file", name: "photo.png", contentType: "image/png" }),
         ]);
       }
@@ -129,11 +129,11 @@ describe("v0.10.2 file interactions", () => {
 
     renderAppAt(`/files/space/${mockSpace.id}`);
     expect(await screen.findByRole("listbox", { name: "目录内容" })).toHaveClass("file-grid");
-    const text = await screen.findByRole("button", { name: "notes.txt" });
-    const card = text.closest(".file-card")!;
+    const bin = await screen.findByRole("button", { name: "archive.bin" });
+    const card = bin.closest(".file-card")!;
     fireEvent.click(card);
     expect(card).toHaveAttribute("aria-selected", "true");
-    fireEvent.doubleClick(text);
+    fireEvent.doubleClick(bin);
     expect(await screen.findByRole("dialog", { name: "文件详情" })).toBeInTheDocument();
   });
 });
