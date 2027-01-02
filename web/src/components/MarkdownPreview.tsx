@@ -25,7 +25,7 @@ function safeHref(raw: string): string | null {
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\((?:[^()]|\([^)]*\))+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let part = 0;
@@ -44,7 +44,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push(<em key={key}>{renderInline(token.slice(1, -1), key)}</em>);
     } else if (token.startsWith("[")) {
-      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const linkMatch = token.match(/^\[([^\]]+)\]\(((?:[^()]|\([^)]*\))+)\)$/);
       if (linkMatch) {
         const label = linkMatch[1];
         const href = safeHref(linkMatch[2]);

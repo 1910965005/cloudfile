@@ -155,7 +155,7 @@ describe("AB-2 rich multi-format preview", () => {
       )
       .mockResolvedValueOnce(
         new Response(
-          "# Title\n\n[bad](javascript:alert(1)) [ok](https://example.com)\n\n<script>boom()</script>",
+          "# Title\n\n[bad](javascript:alert(1))\n\n[ok](https://example.com)\n\n<script>boom()</script>",
           { status: 200 },
         ),
       );
@@ -177,7 +177,7 @@ describe("AB-2 rich multi-format preview", () => {
     );
 
     expect(await screen.findByText("HTML (源码)")).toBeInTheDocument();
-    expect(screen.getByText("<script>window.__xss = true</script>")).toBeInTheDocument();
+    expect(await screen.findByText("<script>window.__xss = true</script>")).toBeInTheDocument();
     expect(document.querySelector(".preview-text-wrap script")).toBeNull();
     unmount();
 
