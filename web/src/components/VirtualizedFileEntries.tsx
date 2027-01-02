@@ -5,19 +5,19 @@ import type { EntryDto } from "../api/workspace";
 
 export const VIRTUAL_SCROLL_THRESHOLD = 100;
 
-interface VirtualizedFileListProps {
-  entries: EntryDto[];
+interface VirtualizedFileListProps<T extends EntryDto> {
+  entries: T[];
   header: ReactNode;
-  renderRow: (entry: EntryDto) => ReactNode;
+  renderRow: (entry: T) => ReactNode;
   onClearSelection: () => void;
 }
 
-export function VirtualizedFileList({
+export function VirtualizedFileList<T extends EntryDto>({
   entries,
   header,
   renderRow,
   onClearSelection,
-}: VirtualizedFileListProps) {
+}: VirtualizedFileListProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: entries.length,
@@ -76,17 +76,17 @@ export function VirtualizedFileList({
   );
 }
 
-interface VirtualizedFileGridProps {
-  entries: EntryDto[];
-  renderCard: (entry: EntryDto) => ReactNode;
+interface VirtualizedFileGridProps<T extends EntryDto> {
+  entries: T[];
+  renderCard: (entry: T) => ReactNode;
   onClearSelection: () => void;
 }
 
-export function VirtualizedFileGrid({
+export function VirtualizedFileGrid<T extends EntryDto>({
   entries,
   renderCard,
   onClearSelection,
-}: VirtualizedFileGridProps) {
+}: VirtualizedFileGridProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(1024);
 

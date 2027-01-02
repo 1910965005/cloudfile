@@ -931,7 +931,7 @@ export function FilesPage() {
               <span className="actions-col">操作</span>
             </div>
           );
-          const renderListRow = (entry: EntryDto) => (
+          const renderListRow = (entry: EntryWithMeta) => (
             <div
               className={`file-row${selectedIds.has(entry.id) ? " selected" : ""}`}
               role="row"
@@ -1072,7 +1072,7 @@ export function FilesPage() {
         })()
       ) : (
         (() => {
-          const renderGridCard = (entry: EntryDto) => (
+          const renderGridCard = (entry: EntryWithMeta) => (
             <article
               className={`file-card${selectedIds.has(entry.id) ? " selected" : ""}`}
               role="option"

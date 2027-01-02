@@ -182,7 +182,7 @@ describe("uploadFile", () => {
       strategy: "multipart",
       partSizeBytes: 4,
       partCount: 3,
-      savedAt: 1,
+      savedAt: Date.now(),
     });
     const presignedParts: number[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

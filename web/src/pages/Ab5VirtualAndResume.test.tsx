@@ -36,6 +36,7 @@ function makeEntries(count: number) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.localStorage.clear();
   window.history.replaceState({}, "", "/");
@@ -59,6 +60,26 @@ describe("AB-5 FilesPage virtual scrolling", () => {
   });
 
   it("virtualizes list and grid views when entries count > 100 (2000 items)", async () => {
+    const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("file-virtual-viewport")) {
+        return {
+          width: 1024,
+          height: 600,
+          top: 0,
+          left: 0,
+          right: 1024,
+          bottom: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      }
+      return originalGetBoundingClientRect.call(this);
+    });
+
     const entries = makeEntries(2000);
     installF4Fetch(({ method, url }: MockRequest) => {
       if (method === "GET" && url.pathname === `/api/v1/spaces/${mockSpace.id}/entries`) {

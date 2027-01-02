@@ -13,6 +13,8 @@ import { UploadManager } from "./UploadManager";
 vi.mock("@cloudfile/upload-core", () => ({
   UploadAbortError: class UploadAbortError extends Error {},
   uploadFile: vi.fn(() => new Promise(() => {})),
+  listResumableSessions: vi.fn(async () => []),
+  clearAllResumableSessions: vi.fn(async () => {}),
 }));
 
 function folderFile(name: string, relativePath: string): File {
