@@ -1,10 +1,20 @@
 export { crc64Nvme, crc64NvmeBase64 } from "./crc64";
 export {
+  DEFAULT_IDB_NAME,
+  DEFAULT_IDB_STORE,
+  IndexedDbUploadSessionStore,
   LocalStorageUploadSessionStore,
   MemoryUploadSessionStore,
+  UPLOAD_SESSION_TTL_MS,
+  clearAllResumableSessions,
+  clearResumableSession,
   defaultUploadSessionStore,
+  isUploadSessionExpired,
+  listResumableSessions,
   uploadSessionKey,
+  type IndexedDbStoreOptions,
   type StoredUploadSession,
+  type StoredUploadSessionRecord,
   type UploadFingerprint,
   type UploadSessionStore,
 } from "./session-store";

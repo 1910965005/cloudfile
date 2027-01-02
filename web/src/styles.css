@@ -4772,3 +4772,43 @@ label > span {
 .audit-metadata-row td {
   background: var(--color-surface-secondary);
 }
+
+/* ==========================================================================
+   AB-5: Resumable upload banner & virtualized file list/grid
+   ========================================================================== */
+.upload-resumable-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  font-size: var(--font-size-sm);
+}
+
+.upload-resumable-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.file-virtual-viewport {
+  max-height: min(70vh, 720px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+
+.file-virtual-grid-viewport {
+  padding: 4px 2px;
+}
+
+.file-grid-virtual-row {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 16px;
+  box-sizing: border-box;
+}
