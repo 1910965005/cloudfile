@@ -3240,7 +3240,7 @@ export interface components {
             /** Format: uuid */
             ownerId?: string | null;
             q?: string | null;
-            /** @description `all` (default), `name`, `tag`, `comment` or `favorite`. */
+            /** @description `all` (default), `id`, `name`, `tag`, `comment` or `favorite`. */
             scope?: string | null;
             /** Format: uuid */
             spaceId?: string | null;
@@ -7472,7 +7472,7 @@ export interface operations {
     searchFiles: {
         parameters: {
             query?: {
-                /** @description Keyword matched against visible names, tags and comments (required, 1-200 chars) */
+                /** @description Keyword or node UUID matched against visible IDs, names, tags and comments (required, 1-200 chars) */
                 q?: string;
                 /** @description Restrict to one space */
                 spaceId?: string;
@@ -7488,7 +7488,7 @@ export interface operations {
                 minSize?: number;
                 /** @description Maximum file size */
                 maxSize?: number;
-                /** @description all, name, tag, comment or favorite */
+                /** @description all, id, name, tag, comment or favorite */
                 scope?: string;
                 /** @description Comma-separated tag IDs; all must match */
                 tagIds?: string;
