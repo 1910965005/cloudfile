@@ -197,9 +197,9 @@ export function WebdavSettingsPage() {
 
   const origin = getPlatform().environment.origin();
   const webdav = capabilitiesQuery.data?.webdav;
-  const meUrl = webdav ? `${origin}${webdav.endpoints.me}` : "";
-  const spacesTemplate = webdav ? `${origin}${webdav.endpoints.spaces}` : "";
-  const curlExample = webdav
+  const meUrl = webdav?.endpoints ? `${origin}${webdav.endpoints.me}` : "";
+  const spacesTemplate = webdav?.endpoints ? `${origin}${webdav.endpoints.spaces}` : "";
+  const curlExample = meUrl
     ? `curl -fsS -u "用户名:API_TOKEN" -X PROPFIND \\\n  -H "Depth: 0" \\\n  --data '${PROPFIND_BODY}' \\\n  "${meUrl}/"`
     : "";
 

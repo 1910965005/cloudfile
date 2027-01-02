@@ -589,10 +589,10 @@ test("settings nav preserves scroll position on 390px mobile when switching tabs
   const webdavLink = nav.getByRole("link", { name: "WebDAV" });
   await webdavLink.click();
   await expect(page.getByRole("heading", { name: "WebDAV 连接", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("webdav-disabled")).toBeVisible();
   await expect(webdavLink).toHaveAttribute("aria-current", "page");
 
-  const metrics = await page.evaluate(() => {
-    const navEl = document.querySelector(".settings-nav")!;
+  const metrics = await nav.evaluate((navEl) => {
     const activeEl = navEl.querySelector('[aria-current="page"]')!;
     const navRect = navEl.getBoundingClientRect();
     const activeRect = activeEl.getBoundingClientRect();
