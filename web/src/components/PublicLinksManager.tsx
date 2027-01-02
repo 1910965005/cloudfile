@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, type FormEvent, useState } from "react";
 
 import {
@@ -15,6 +15,7 @@ import { getPlatform } from "../platform";
 import { useToast } from "../app/ToastProvider";
 import { formatDate } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { QrCodeDialog } from "./QrCodeDialog";
 
 function isExpired(expiresAt: string | null | undefined): boolean {
   return Boolean(expiresAt && new Date(expiresAt).getTime() <= Date.now());
@@ -89,6 +90,11 @@ export function PublicLinksManager() {
   const [formError, setFormError] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<PublicLinkItemDto | null>(null);
   const [rotateTarget, setRotateTarget] = useState<PublicLinkItemDto | null>(null);
+  const [qrTarget, setQrTarget] = useState<{
+    url: string;
+    name: string;
+    tokenPrefix: string;
+  } | null>(null);
 
   const publicQuery = useQuery({
     queryKey: ["shares", "public"],
@@ -274,6 +280,21 @@ export function PublicLinksManager() {
                                 onClick={() => void copyLink(item.token!)}
                               >
                                 <Copy size={14} />
+                              </button>
+                              <button
+                                className="icon-button compact"
+                                type="button"
+                                aria-label={`查看公开链接二维码 ${item.name}`}
+                                title="查看二维码"
+                                onClick={() =>
+                                  setQrTarget({
+                                    url: shareUrl(item.token!),
+                                    name: item.name,
+                                    tokenPrefix: item.tokenPrefix,
+                                  })
+                                }
+                              >
+                                <QrCode size={14} />
                               </button>
                             </>
                           ) : (
@@ -560,6 +581,14 @@ export function PublicLinksManager() {
         onClose={() => {
           if (!rotateMutation.isPending) setRotateTarget(null);
         }}
+      />
+      <QrCodeDialog
+        open={Boolean(qrTarget)}
+        url={qrTarget?.url ?? ""}
+        title="公开链接二维码"
+        subtitle={qrTarget?.name}
+        fileName={qrTarget ? `share-${qrTarget.tokenPrefix}.png` : "share-qr.png"}
+        onClose={() => setQrTarget(null)}
       />
     </article>
   );

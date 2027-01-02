@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Copy, FileUp, Link2, X } from "lucide-react";
+import { Check, Copy, FileUp, Link2, QrCode, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import {
@@ -11,8 +11,14 @@ import {
 } from "../api/extras";
 import type { EntryDto } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
+import {
+  FILE_REQUEST_MIME_PRESETS,
+  formatAllowedContentTypes,
+  resolveAllowedContentTypes,
+} from "../file-request-utils";
 import { getPlatform } from "../platform";
 import { formatBytes, formatDate } from "../format";
+import { QrCodeDialog } from "./QrCodeDialog";
 
 interface FileRequestDialogProps {
   entry: EntryDto;
@@ -29,8 +35,12 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
   const [maxFileMb, setMaxFileMb] = useState(100);
   const [maxTotalMb, setMaxTotalMb] = useState(1024);
   const [expires, setExpires] = useState("");
+  const [selectedPresets, setSelectedPresets] = useState<string[]>([]);
+  const [customMimeInput, setCustomMimeInput] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedFileRequest | null>(null);
   const [copied, setCopied] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const requestsQuery = useQuery({
     queryKey: ["file-requests", spaceId],
@@ -46,7 +56,20 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
         if (Number.isNaN(parsed.getTime())) throw new Error("有效期时间格式无效");
         expiresAt = parsed.toISOString();
       }
-      return createFileRequest(spaceId, {
+      const resolvedMime = resolveAllowedContentTypes(selectedPresets, customMimeInput);
+      if (resolvedMime.error) {
+        throw new Error(resolvedMime.error);
+      }
+      const payload: {
+        folderId: string;
+        title: string;
+        description: string;
+        expiresAt: string | null;
+        maxFiles: number;
+        maxFileBytes: number;
+        maxTotalBytes: number;
+        allowedContentTypes?: string[];
+      } = {
         folderId: entry.id,
         title: title.trim(),
         description: description.trim(),
@@ -54,12 +77,18 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
         maxFiles,
         maxFileBytes: maxFileMb * 1024 * 1024,
         maxTotalBytes: maxTotalMb * 1024 * 1024,
-      });
+      };
+      if (resolvedMime.values !== null) {
+        payload.allowedContentTypes = resolvedMime.values;
+      }
+      return createFileRequest(spaceId, payload);
     },
     onSuccess: async (result) => {
+      setValidationError(null);
       setCreated(result);
       toast.notify("文件请求已创建", "success");
       await queryClient.invalidateQueries({ queryKey: ["file-requests", spaceId] });
+      await queryClient.invalidateQueries({ queryKey: ["file-requests"] });
     },
     onError: (error) => toast.notify(error.message, "error"),
   });
@@ -89,13 +118,29 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
     }
   }
 
+  function togglePreset(presetId: string) {
+    setValidationError(null);
+    setSelectedPresets((current) =>
+      current.includes(presetId)
+        ? current.filter((id) => id !== presetId)
+        : [...current, presetId],
+    );
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim() || createMutation.isPending) return;
+    const resolvedMime = resolveAllowedContentTypes(selectedPresets, customMimeInput);
+    if (resolvedMime.error) {
+      setValidationError(resolvedMime.error);
+      return;
+    }
+    setValidationError(null);
     createMutation.mutate();
   }
 
   return (
+    <>
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
@@ -124,11 +169,24 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
                   {copied ? <Check size={16} /> : <Copy size={16} />}
                   复制
                 </button>
+                <button
+                  className="button secondary"
+                  type="button"
+                  aria-label="查看文件请求二维码"
+                  onClick={() => setQrOpen(true)}
+                >
+                  <QrCode size={16} />
+                  二维码
+                </button>
               </div>
               <p className="dialog-hint">
                 限制：最多 {created.request.maxFiles} 个文件，单文件 ≤{" "}
                 {formatBytes(created.request.maxFileBytes)}，总计 ≤{" "}
-                {formatBytes(created.request.maxTotalBytes)}。
+                {formatBytes(created.request.maxTotalBytes)}
+                {created.request.allowedContentTypes?.length
+                  ? `，允许类型：${formatAllowedContentTypes(created.request.allowedContentTypes)}`
+                  : ""}
+                。
               </p>
               <div className="dialog-actions">
                 <button className="button secondary" type="button" onClick={() => setCreated(null)}>
@@ -205,7 +263,40 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
                   onChange={(event) => setExpires(event.target.value)}
                 />
               </label>
-              {createMutation.isError ? (
+              <div className="file-request-mime-section">
+                <span className="field-label">允许的文件类型（可选，留空不限制）</span>
+                <div className="file-request-preset-grid" role="group" aria-label="允许的文件类型预设">
+                  {FILE_REQUEST_MIME_PRESETS.map((preset) => {
+                    const checked = selectedPresets.includes(preset.id);
+                    return (
+                      <label
+                        key={preset.id}
+                        className={`file-request-preset-chip${checked ? " active" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePreset(preset.id)}
+                        />
+                        <span>{preset.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <textarea
+                  aria-label="自定义允许的 MIME 类型"
+                  rows={2}
+                  placeholder="例如 application/json, text/csv（逗号或换行分隔，留空不限制）"
+                  value={customMimeInput}
+                  onChange={(event) => {
+                    setValidationError(null);
+                    setCustomMimeInput(event.target.value);
+                  }}
+                />
+              </div>
+              {validationError ? (
+                <p className="form-error" role="alert">{validationError}</p>
+              ) : createMutation.isError ? (
                 <p className="form-error" role="alert">{createMutation.error.message}</p>
               ) : null}
               <div className="dialog-actions">
@@ -256,5 +347,16 @@ export function FileRequestDialog({ entry, spaceId, onClose }: FileRequestDialog
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+    <QrCodeDialog
+      open={qrOpen && Boolean(shareUrl)}
+      url={shareUrl}
+      title="文件请求二维码"
+      subtitle={created?.request.title}
+      fileName={
+        created ? `file-request-${created.request.tokenPrefix}.png` : "file-request-qr.png"
+      }
+      onClose={() => setQrOpen(false)}
+    />
+    </>
   );
 }
