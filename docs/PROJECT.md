@@ -2,9 +2,9 @@
 
 基于对象存储的云盘体系，采用模块化架构，以 API 为第一设计对象，再基于 API 构建 SPA Web 端及其他客户端。
 
-- **当前版本**：`v0.11.4`（Web 悬停选择/网格 md 预览/实心文件夹图标/完整公开资料/回收站子页面与只读预览/上传队列 toggle/标签多选/设置布局与导航稳定；无新增迁移；Release run `53144577097` 成功；历史 `v0.10.3` CLI 路径/命令体验，Release run `53016782533` 成功；历史 `v0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `v0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `v0.10.0`、`v0.9.0`、`v0.8.1`、F4/F3/F2/F1/F0 与 M18/M19/M20；未创建 `v0.5.0` tag；更早版本为历史版本）
-- **代码基线**：`main`（`v0.11.4` 已发布，tag `2f36a95`，PR #85 merge `662a39a`，验收见 [v0.11.4 验收](v0.11.4-acceptance.md)；历史 `v0.10.3` tag `52021f9` 验收见 [v0.10.3 验收](v0.10.3-acceptance.md)；历史 `v0.10.2` tag `f53cff7` 验收见 [v0.10.2 验收](v0.10.2-acceptance.md)；历史 `v0.10.1` tag `227a6f0` 验收见 [P0-1 验收](p0-1-acceptance.md)；`v0.10.0` 验收见 [v0.10 验收](v0.10-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
-- **当前阶段**：`v0.11.4` Web 版本已发布（10 项 Web/API 交互与信息增强；全量 CI、Release workflow 与本地容器验收通过）；`v0.10.3` CLI 批次随后交付；M17 可观测性 A 已取消
+- **当前版本**：`v0.12.0` 发布准备中（大 A+B：全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、大目录虚拟滚动与 IndexedDB 续传；零新增迁移；AB-0–AB-5 已合并，待 Release 验收）；上一正式版本：`v0.11.4`（Release run `53144577097` 成功）
+- **代码基线**：`main`（`v0.12.0` 发布准备中，AB-0–AB-5 PR #88–#93 已合并，验收见 [v0.12.0 验收](v0.12.0-acceptance.md)；上一正式版本 `v0.11.4` tag `2f36a95`，PR #85 merge `662a39a`，验收见 [v0.11.4 验收](v0.11.4-acceptance.md)；M21-M23 保持冻结，不在发布声明中）
+- **当前阶段**：`v0.12.0` 大 A+B AB-0–AB-5 已完成合并，正准备 AB-6 正式发版；M17 可观测性 A 已取消
 - **唯一状态源**：[STATUS.md](STATUS.md)（记录各里程碑实际状态、已知阻断与解冻条件；本页不再维护最新 CI 提交）
 - **文档入口**：[文档中心](INDEX.md) · [Wiki 首页](wiki/Home.md) · [架构总览](wiki/Architecture-Overview.md) · [API 契约与接口规范](api-contract.md) · [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md) · [P0-1 验收](p0-1-acceptance.md) · [v0.10 规划](v0.10-kernel-cli-web-plan.md)
 
@@ -112,6 +112,7 @@ gh pr checks --watch
 ## 当前边界（未实现/后续讨论项）
 
 - **v0.12.0 大 A+B（规划中，AB-0 文档先行，尚未上线）**：已确认按 AB-1–AB-6 分批交付全格式在线预览（A1：音视频/PDF/文本/Markdown/代码，含公开分享）、文件请求中心、复用 `qrcode.react` 的二维码分享、`/admin/webhooks`、`/admin/audit`、大目录 `>100` 虚拟滚动与 IndexedDB 续传持久化（零新迁移；A2 后端 `ffmpeg`/`poppler` 缩略图延后）；详见 [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md)。
+- **v0.12.0 发布准备中（大 A+B）**：全格式在线预览（A1）、安全 `inline`/公开分享 `Range`/只读审计 API、文件请求中心与二维码、`/admin/webhooks` 与 `/admin/audit`、`>100` 虚拟滚动与 IndexedDB 断点续传；详见 [v0.12.0 验收](v0.12.0-acceptance.md)。
 - **v0.11.4 已发布（Web 体验/回收站/公开资料）**：悬停复选框、内联批量栏、网格 md 预览、实心文件夹图标、完整公开资料、回收站独立子页面/只读预览、上传队列 toggle、标签搜索多选、设置布局与导航稳定；详见 [v0.11.4 验收](v0.11.4-acceptance.md)。
 - **v0.10.3 已发布（CLI 路径/命令体验）**：默认个人空间与 `default:` 别名、位置目标 upload、目录语义 download/自动建目录/`--output-file`、自动父目录 mkdir/`--parent-id`、Windows shell 路径与帮助示例；详见 [v0.10.3 验收](v0.10.3-acceptance.md)。
 - **v0.10.2 已发布（Web 交互/共享/回收站增强）**：文件单击选中/双击打开、网格缩略图铺满、标签新建即应用、共享来源路径/共享者资料页、回收站只读详情、设置导航选中态修复；详见 [v0.10.2 验收](v0.10.2-acceptance.md)。

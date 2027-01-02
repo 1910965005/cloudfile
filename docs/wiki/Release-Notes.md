@@ -4,6 +4,16 @@
 
 > **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
 
+## 0.26 v0.12.0 发布：大 A+B 全格式在线预览、Web 能力闭环与大目录/续传增强（发布准备中）
+
+- **版本策略**：`v0.12.0`；**零新增数据库迁移**（保持 `0001`–`0028` 不可变）；AB-0–AB-5（PR #88–#93）已全部通过全量 CI 并保留 merge commit 合并；待 `release/v0.12.0` 合并、打 `v0.12.0` tag、Release workflow 与本地容器验收后回填。
+- **后端增量 API（AB-1，PR #89 / `84aea91`）**：文件内容与公开分享内容端点新增 `?disposition=inline` 安全白名单（默认 `attachment`），强制 `X-Content-Type-Options: nosniff`，对 PDF 与纯文本附加 `Content-Security-Policy: sandbox`，HTML/SVG/JS/XML 等永远强制 `attachment`；公开分享支持单字节 `Range` `206` 且仅无 `Range` 或 `start == 0` 计次；新增只读 `GET /api/v1/admin/audit`（不写 `audit.exported`，排除 `webhook.created`/`webhook.deleted`）；OpenAPI/TS schema 已同步。
+- **全格式在线预览（AB-2，PR #90 / `da16df0`）**：支持图片、视频、音频、PDF、纯 React 安全 Markdown（禁 raw HTML、链接括号平衡与协议白名单）、代码与纯文本（1 MiB `Range` 截断提示、空文件保护、换行/复制、HTML/SVG 源码模式）；打通文件页、详情抽屉、搜索页、收藏页及公开分享页（单文件与目录）；回收站保持只读图片预览边界。
+- **文件请求中心与二维码（AB-3，PR #91 / `9e5da94`）**：新增 `/shares?tab=requests`（空间切换、状态筛选、进度条、MIME 摘要、目标目录跳转、确认撤销、页内选目录新建）；`FileRequestDialog` 增加 MIME 预设与自定义校验（留空省略字段，严禁提交 `[]`）；新增 `QrCodeDialog`（复用既有 `qrcode.react`，白底高对比度、复制链接、导出 PNG）并接入 `FileRequestDialog`、`PublicLinksManager` 与 `ShareDialog`。
+- **管理后台补全（AB-4，PR #92 / `b98db98`）**：新增 `/admin/webhooks`（端点列表、通配事件预设、一次性 Secret 高亮复制与销毁、投递记录抽屉与可展开 Payload JSON、确认删除）与 `/admin/audit`（只读分页、时间范围校验、Action 预设与自由输入、可展开 Metadata JSON、导出 JSON/CSV）。
+- **大目录虚拟滚动与 IndexedDB 续传（AB-5，PR #93 / `95ee093`）**：`@cloudfile/upload-core` 新增 `IndexedDbUploadSessionStore`（`cloudfile-upload-sessions` / `sessions`、24h TTL 自动清理、旧 `localStorage` 迁移、`IndexedDB → LocalStorage → Memory` 三级降级），`UploadManager` 新增未完成会话提示条与清理记录；`FilesPage` 引入 `@tanstack/react-virtual`（`^3.15.7`），`<=100` 条保持原 DOM 零漂移，`>100` 条自动切换虚拟列表/虚拟网格。
+- **验收与兼容**：详见 [v0.12.0 验收](../v0.12.0-acceptance.md)。零新增迁移，可从 `v0.11.4` 直接升级；A2（后端 `ffmpeg`/`poppler` 缩略图）延后，M21–M23 继续冻结。
+
 ## 0.25 v0.11.4 发布：Web 体验、回收站与公开资料增强（已发布）
 
 - **版本策略**：`v0.11.4`；无新增数据库迁移（保持 `0001`–`0028`）；保留独立分支/PR/merge commit；仅正式发布打 `v0.11.4` tag。PR #85（merge `662a39a`，CI run `53141974724`）与 release PR #86（merge `2f36a95`，CI run `53142885482`）全量 CI 通过；`v0.11.4` tag 指向 `2f36a95`，Release workflow run `53144577097` 成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web:v0.11.4` 镜像、GitHub Release 4 assets、单实例 HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.11.4` 并验证 healthz/readyz/Web/CLI/迁移 28/`db check` clean。

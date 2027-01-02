@@ -20,7 +20,8 @@
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [v0.12 大 A+B：全格式在线预览与 Web 能力闭环规划](v0.12-preview-web-closure-plan.md) | 规划中（AB-0 已确认，AB-1–AB-5 待实施） | A1 多格式在线预览（音视频/PDF/文本/MD/代码）、安全 `inline`、只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、大目录虚拟滚动、IndexedDB 续传、AB-0~AB-6 PR 拆分（零新迁移，A2 延后） |
+| [v0.12 大 A+B：全格式在线预览与 Web 能力闭环规划](v0.12-preview-web-closure-plan.md) | AB-0–AB-5 已合并（待 AB-6 发布验收） | A1 多格式在线预览（音视频/PDF/文本/MD/代码）、安全 `inline`、只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、大目录虚拟滚动、IndexedDB 续传、AB-0~AB-6 PR 拆分（零新迁移，A2 延后） |
+| [v0.12.0 大 A+B 验收](v0.12.0-acceptance.md) | 发布准备中（AB-0–AB-5 已合并，待 Release 验收） | PR #88–#93 实现范围、安全红线、CI 门禁记录与升级回滚边界 |
 | [v0.10 方向 1：共享 Rust 内核/CLI 拆分/Web 平台边界规划](v0.10-kernel-cli-web-plan.md) | K0–K7 已实施并验收（见验收记录） | 目标/非目标、内核 crate 边界与依赖、域服务下沉、v2 同步状态格式、SQLite/内容缓存 DDL 预留、SSE watch、强类型契约、Web `PlatformProvider`、13 个 PR 拆分与验收、风险与后续交接 |
 | [架构设计](architecture.md) | 当前有效（v0.9.1 实现基线 + v0.10 规划第 34 节） | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛、v0.9 加固与 v0.10 客户端内核规划边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
@@ -55,7 +56,7 @@
 | [v0.10.2 Web 交互与共享/回收站增强验收](v0.10.2-acceptance.md) | 已完成发布验收（`v0.10.2` tag `f53cff7`，Release run `53011779415`） | 文件选择/双击、网格缩略图、标签自动应用、共享信息/资料页、回收站只读详情、设置导航
 | [v0.10.3 CLI 路径语义与命令体验验收](v0.10.3-acceptance.md) | 已完成发布验收（`v0.10.3` tag `52021f9`，Release run `53016782533`） | 默认空间/`default:` 别名、位置目标 upload、目录语义 download、自动父目录 mkdir、Windows shell 路径与帮助示例
 | [v0.11.4 Web 体验/回收站/公开资料验收](v0.11.4-acceptance.md) | 已完成发布验收（`v0.11.4` tag `2f36a95`，Release run `53144577097`） | 悬停复选框与内联批量栏、网格 md 预览、实心文件夹图标、完整公开资料、回收站子页面/只读预览、上传队列 toggle、标签搜索多选、设置布局与导航防位移
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.11.4` 已发布、`v0.10.3` CLI 修复已发布、`v0.10.2` Web 增强已发布、`v0.10.1` / `v0.10.0` / `v0.9.0` 历史基线、M21-M23 冻结、M17 取消与已知缺口 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.12.0` 发布准备中、`v0.11.4` 上一已发布基线、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维

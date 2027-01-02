@@ -1,5 +1,5 @@
 # cloudfile Wiki · 操作手册首页
-> **v0.11.4 已发布**：Web 悬停复选框/网格 md 预览/实心文件夹图标/完整公开资料/回收站子页面/上传队列 toggle/标签多选/设置布局与导航修复已完成全量 CI 与 Release workflow（run `53144577097`）；详见 [v0.11.4 验收](../v0.11.4-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。历史 `v0.10.3` 已发布（Release run `53016782533`）、`v0.10.2` 已发布（Release run `53011779415`）。
+> **v0.12.0 发布准备中**：大 A+B（全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、`>100` 虚拟滚动与 IndexedDB 续传，零新增迁移）AB-0–AB-5 已合并全绿，待 AB-6 打 tag 与 Release 验收；详见 [v0.12.0 验收](../v0.12.0-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。上一正式版本 `v0.11.4`（Release run `53144577097`）。
 >
 > **v0.10.0 已发布（历史版本）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）。
 
@@ -54,7 +54,7 @@
 | [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.9.0（第二阶段+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
 | [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
-| [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md) | 架构/开发/评审 | 全格式在线预览（A1）、安全 `inline`/只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、虚拟滚动与 IndexedDB 续传（AB-0 规划已确认，AB-1–AB-5 待实施） |
+| [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md) | 架构/开发/评审 | 全格式在线预览（A1）、安全 `inline`/只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、虚拟滚动与 IndexedDB 续传（AB-0–AB-5 已合并，待 AB-6 发布验收；详见 [v0.12.0 验收](../v0.12.0-acceptance.md)） |
 | [v0.10 内核/CLI/Web 规划](../v0.10-kernel-cli-web-plan.md) | 架构/开发/评审 | 共享 Rust 内核 crate/依赖、CLI 拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分、测试与验收（已完成并随 `v0.10.0` 发布） |
 | [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前阶段 v0.10 方向 1 的 13 个 PR 分步进度与历史阶段 v0.9.0/v0.8.1/F4 等目标、PR 与验证记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
