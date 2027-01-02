@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { FileRequestDto } from "../api/extras";
 import { ToastProvider } from "../app/ToastProvider";
 import { FileRequestDialog } from "../components/FileRequestDialog";
 import { ShareDialog } from "../components/ShareDialog";
@@ -40,7 +41,7 @@ const sampleFolder = {
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
-function makeFileRequest(overrides: Record<string, unknown> = {}) {
+function makeFileRequest(overrides: Partial<FileRequestDto> = {}): FileRequestDto {
   return {
     id: "019b0000-0000-7000-8000-000000000801",
     spaceId: mockSpace.id,
@@ -141,8 +142,10 @@ describe("AB-3 FileRequestDialog MIME presets and QR code", () => {
         return jsonResponse(
           {
             request: makeFileRequest({
-              title: payload.title,
-              allowedContentTypes: payload.allowedContentTypes ?? null,
+              title: String(payload.title ?? ""),
+              allowedContentTypes: Array.isArray(payload.allowedContentTypes)
+                ? (payload.allowedContentTypes as string[])
+                : null,
             }),
             token: "fr_secret_abc",
             path: "/r/fr_secret_abc",
@@ -269,12 +272,12 @@ describe("AB-3 /shares?tab=requests File Request Center", () => {
 
     renderAppAt("/shares?tab=requests");
 
-    expect(await screen.findByText("提交发票")).toBeInTheDocument();
-    expect(screen.getByText("生效中")).toBeInTheDocument();
-    expect(screen.getByText("已过期")).toBeInTheDocument();
-    expect(screen.getByText("已撤销")).toBeInTheDocument();
-    expect(screen.getByText("application/pdf、image/*")).toBeInTheDocument();
-    expect(screen.getByText("不限制")).toBeInTheDocument();
+    const table = (await screen.findByText("提交发票")).closest("table")!;
+    expect(within(table).getByText("生效中")).toBeInTheDocument();
+    expect(within(table).getByText("已过期")).toBeInTheDocument();
+    expect(within(table).getByText("已撤销")).toBeInTheDocument();
+    expect(within(table).getByText("application/pdf、image/*")).toBeInTheDocument();
+    expect(within(table).getByText("不限制")).toBeInTheDocument();
 
     // Revoke with confirmation
     fireEvent.click(screen.getByRole("button", { name: "撤销文件请求 提交发票" }));
