@@ -234,3 +234,76 @@ async fn audit_export_requires_platform_admin_and_supports_json_csv(pool: PgPool
         get_with_cookie(&app, "/api/v1/admin/audit/export?format=xml", &admin_cookie).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn admin_audit_list_is_read_only_paginated_and_admin_only(pool: PgPool) {
+    let admin = bootstrap_local_admin(&pool, "default", "Default tenant", USERNAME, PASSWORD)
+        .await
+        .expect("bootstrap succeeds");
+    let app = router(AppState::with_db(pool.clone()));
+    let admin_cookie = login(&app).await;
+
+    let user_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO app_user (id, tenant_id, display_name, email, status) \
+         VALUES ($1, $2, 'Regular User', 'regular-audit@example.test', 'active')",
+    )
+    .bind(user_id)
+    .bind(admin.tenant_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let regular = create_oidc_session(&pool, user_id, Duration::hours(1))
+        .await
+        .unwrap();
+    let regular_cookie = format!("cloudfile_session={}", regular.token);
+
+    // Regular users cannot access admin audit list.
+    let response = get_with_cookie(&app, "/api/v1/admin/audit", &regular_cookie).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Paginated read succeeds with exact shape.
+    let response =
+        get_with_cookie(&app, "/api/v1/admin/audit?limit=1&offset=0", &admin_cookie).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    assert_eq!(body["limit"], 1);
+    assert_eq!(body["offset"], 0);
+    assert_eq!(body["items"].as_array().expect("items").len(), 1);
+    assert!(body["total"].as_i64().expect("total") >= 1);
+
+    // Filter by action and actorUserId.
+    let response = get_with_cookie(
+        &app,
+        &format!(
+            "/api/v1/admin/audit?action=auth.session_created&actorUserId={}&limit=20",
+            admin.id
+        ),
+        &admin_cookie,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let filtered = json_body(response).await;
+    let items = filtered["items"].as_array().expect("filtered items");
+    assert!(!items.is_empty());
+    assert!(items.iter().all(|item| {
+        item["action"] == "auth.session_created" && item["actorUserId"] == admin.id.to_string()
+    }));
+
+    // Read-only listing must not write audit.exported records.
+    let exported_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'audit.exported'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(exported_count, 0);
+
+    // Invalid time range returns 400.
+    let response = get_with_cookie(
+        &app,
+        "/api/v1/admin/audit?from=2027-01-02T00:00:00Z&to=2027-01-01T00:00:00Z",
+        &admin_cookie,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

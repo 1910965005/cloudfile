@@ -20,9 +20,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    download::content_disposition,
+    download::{
+        ContentDispositionMode, ResolvedRange, content_disposition, content_disposition_for,
+        needs_inline_sandbox_csp, parse_disposition_mode,
+    },
     http::{
-        download::stream_body,
+        download::{range_not_satisfiable, stream_body},
         error::{ApiError, ErrorResponse},
         session::{authenticate, database, require_scope},
         spaces::{SCOPE_SPACES_READ, SCOPE_SPACES_WRITE},
@@ -34,6 +37,13 @@ use crate::{
     },
     state::AppState,
 };
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicShareContentQuery {
+    /// Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only).
+    pub disposition: Option<String>,
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -835,21 +845,49 @@ pub async fn list_public_share_entries(
     path = "/api/v1/public/shares/{token}/content",
     tag = "shares",
     operation_id = "getPublicShareContent",
-    params(("token" = String, Path, description = "Share token")),
+    params(
+        ("token" = String, Path, description = "Share token"),
+        ("disposition" = Option<String>, Query, description = "Optional disposition: attachment (default) or inline (safe MIME allowlist only)"),
+        ("range" = Option<String>, Header, description = "Optional bytes range, e.g. bytes=0-1023")
+    ),
     responses(
         (status = 200, description = "Shared file content stream", body = String, content_type = "application/octet-stream"),
-        (status = 404, description = "Share or file not found", body = ErrorResponse)
+        (status = 206, description = "Partial shared file content stream", body = String, content_type = "application/octet-stream"),
+        (status = 400, description = "Invalid Range header or disposition", body = ErrorResponse),
+        (status = 404, description = "Share or file not found", body = ErrorResponse),
+        (status = 416, description = "Range not satisfiable")
     )
 )]
 pub async fn get_public_share_content(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(token): Path<String>,
+    Query(query): Query<PublicShareContentQuery>,
 ) -> Result<Response, ApiError> {
+    let disposition_mode = parse_disposition_mode(query.disposition.as_deref())?;
+    let range_header = headers
+        .get(header::RANGE)
+        .map(|value| {
+            value
+                .to_str()
+                .map_err(|_| ApiError::bad_request("Range header is not valid ASCII"))
+        })
+        .transpose()?;
     let db = database(&state)?;
     let access = public_access_token(&headers, &token);
-    let file = share::public_file_share(db, &token, access.as_deref()).await?;
-    shared_file_response(&state, file).await
+    let (file, range) = match share::public_file_share_with_range(
+        db,
+        &token,
+        access.as_deref(),
+        range_header,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(ShareError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
+        Err(error) => return Err(error.into()),
+    };
+    shared_file_response(&state, file, range, disposition_mode).await
 }
 
 /// Download a file within a shared folder. No authentication.
@@ -860,22 +898,49 @@ pub async fn get_public_share_content(
     operation_id = "getPublicSharedFileContent",
     params(
         ("token" = String, Path, description = "Share token"),
-        ("file_id" = Uuid, Path, description = "File ID inside the shared folder")
+        ("file_id" = Uuid, Path, description = "File ID inside the shared folder"),
+        ("disposition" = Option<String>, Query, description = "Optional disposition: attachment (default) or inline (safe MIME allowlist only)"),
+        ("range" = Option<String>, Header, description = "Optional bytes range, e.g. bytes=0-1023")
     ),
     responses(
         (status = 200, description = "Shared file content stream", body = String, content_type = "application/octet-stream"),
-        (status = 404, description = "Share or file not found", body = ErrorResponse)
+        (status = 206, description = "Partial shared file content stream", body = String, content_type = "application/octet-stream"),
+        (status = 400, description = "Invalid Range header or disposition", body = ErrorResponse),
+        (status = 404, description = "Share or file not found", body = ErrorResponse),
+        (status = 416, description = "Range not satisfiable")
     )
 )]
 pub async fn get_public_shared_file_content(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((token, file_id)): Path<(String, Uuid)>,
+    Query(query): Query<PublicShareContentQuery>,
 ) -> Result<Response, ApiError> {
+    let disposition_mode = parse_disposition_mode(query.disposition.as_deref())?;
+    let range_header = headers
+        .get(header::RANGE)
+        .map(|value| {
+            value
+                .to_str()
+                .map_err(|_| ApiError::bad_request("Range header is not valid ASCII"))
+        })
+        .transpose()?;
     let db = database(&state)?;
     let access = public_access_token(&headers, &token);
-    let file = share::public_folder_file_share(db, &token, access.as_deref(), file_id).await?;
-    shared_file_response(&state, file).await
+    let (file, range) = match share::public_folder_file_share_with_range(
+        db,
+        &token,
+        access.as_deref(),
+        file_id,
+        range_header,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(ShareError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
+        Err(error) => return Err(error.into()),
+    };
+    shared_file_response(&state, file, range, disposition_mode).await
 }
 
 /// Download a public share. Files stream their bytes; folders stream a ZIP
@@ -920,7 +985,9 @@ pub async fn download_public_share(
     )
     .await?
     {
-        PublicDownload::File(file) => shared_file_response(&state, file).await,
+        PublicDownload::File(file) => {
+            shared_file_response(&state, file, None, ContentDispositionMode::Attachment).await
+        }
         PublicDownload::Folder {
             name,
             format,
@@ -1055,6 +1122,8 @@ pub async fn get_public_manifest(
 async fn shared_file_response(
     state: &AppState,
     file: PublicShareFile,
+    range: Option<ResolvedRange>,
+    disposition_mode: ContentDispositionMode,
 ) -> Result<Response, ApiError> {
     let storage = state
         .storage()
@@ -1064,35 +1133,48 @@ async fn shared_file_response(
             "shared file is stored in a different bucket",
         ));
     }
-    let builder = Response::builder()
-        .status(StatusCode::OK)
-        .header(
-            header::CONTENT_TYPE,
-            file.content_type
-                .unwrap_or_else(|| "application/octet-stream".to_owned()),
-        )
-        .header(header::CONTENT_LENGTH, file.size_bytes.to_string())
-        .header(header::CONTENT_DISPOSITION, content_disposition(&file.name))
+    let size_u64 = u64::try_from(file.size_bytes)
+        .map_err(|_| ApiError::internal("stored file size is invalid"))?;
+    let (status, expected_length) = match range {
+        Some(range) => (StatusCode::PARTIAL_CONTENT, range.length()),
+        None => (StatusCode::OK, size_u64),
+    };
+    let content_type = file
+        .content_type
+        .unwrap_or_else(|| "application/octet-stream".to_owned());
+    let (disposition_header, is_inline) =
+        content_disposition_for(&file.name, &content_type, disposition_mode);
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_TYPE, &content_type)
+        .header(header::CONTENT_LENGTH, expected_length.to_string())
+        .header(header::CONTENT_DISPOSITION, disposition_header)
         .header(header::CACHE_CONTROL, "private, no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if is_inline && needs_inline_sandbox_csp(&content_type) {
+        builder = builder.header(header::CONTENT_SECURITY_POLICY, "sandbox");
+    }
+    if let Some(range) = range {
+        builder = builder.header(header::CONTENT_RANGE, range.content_range(size_u64));
+    }
     let body = match file.object_key {
         None => Body::empty(),
         Some(key) => {
-            let stream =
-                storage
-                    .get_object_stream(&key, None)
-                    .await
-                    .map_err(|error| match error {
-                        cloudfile_storage::StorageError::NotFound(_) => {
-                            ApiError::not_found("file content not found")
-                        }
-                        cloudfile_storage::StorageError::InvalidConfig(message) => {
-                            tracing::error!(error = %message, "storage configuration is invalid");
-                            ApiError::internal("storage is not configured correctly")
-                        }
-                        _ => ApiError::bad_gateway("object storage request failed"),
-                    })?;
-            if i64::try_from(stream.content_length).unwrap_or(-1) != file.size_bytes {
+            let stream = storage
+                .get_object_stream(&key, range.map(|r| (r.start, r.end)))
+                .await
+                .map_err(|error| match error {
+                    cloudfile_storage::StorageError::NotFound(_) => {
+                        ApiError::not_found("file content not found")
+                    }
+                    cloudfile_storage::StorageError::InvalidConfig(message) => {
+                        tracing::error!(error = %message, "storage configuration is invalid");
+                        ApiError::internal("storage is not configured correctly")
+                    }
+                    _ => ApiError::bad_gateway("object storage request failed"),
+                })?;
+            if stream.content_length != expected_length {
                 return Err(ApiError::bad_gateway(
                     "object storage returned an unexpected content length",
                 ));

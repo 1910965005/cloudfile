@@ -77,6 +77,26 @@ pub struct AuditExportResponse {
     pub events: Vec<ActivityEventDto>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAuditListQuery {
+    pub from: Option<DateTime<Utc>>,
+    pub to: Option<DateTime<Utc>>,
+    pub action: Option<String>,
+    pub actor_user_id: Option<Uuid>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAuditListResponse {
+    pub items: Vec<ActivityEventDto>,
+    pub total: i64,
+    pub limit: i64,
+    pub offset: i64,
+}
+
 fn csv_escape(value: &str) -> String {
     // Neutralize spreadsheet formula injection (e.g. user display names).
     let mut value = value.to_owned();
@@ -92,6 +112,109 @@ fn csv_escape(value: &str) -> String {
     } else {
         value
     }
+}
+
+/// List tenant audit events for platform administrators (read-only; does not
+/// record `audit.exported`).
+#[utoipa::path(
+    get,
+    path = "/api/v1/admin/audit",
+    tag = "activity",
+    operation_id = "listAdminAudit",
+    params(
+        ("from" = Option<DateTime<Utc>>, Query, description = "Inclusive start time"),
+        ("to" = Option<DateTime<Utc>>, Query, description = "Inclusive end time"),
+        ("action" = Option<String>, Query, description = "Exact audit action filter"),
+        ("actorUserId" = Option<Uuid>, Query, description = "Exact actor user ID filter"),
+        ("limit" = Option<i64>, Query, description = "Limit (1-200, default 50)"),
+        ("offset" = Option<i64>, Query, description = "Offset (default 0)")
+    ),
+    responses(
+        (status = 200, description = "Paginated tenant audit events", body = AdminAuditListResponse),
+        (status = 400, description = "Invalid query", body = ErrorResponse),
+        (status = 403, description = "Platform administrator required", body = ErrorResponse)
+    )
+)]
+pub async fn list_admin_audit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AdminAuditListQuery>,
+) -> Result<Json<AdminAuditListResponse>, ApiError> {
+    let db = database(&state)?;
+    let context = authenticate(&state, &headers).await?;
+    require_platform_admin(&context)?;
+    require_scope(&context, SCOPE_SPACES_READ)?;
+    if let (Some(from), Some(to)) = (query.from, query.to)
+        && from > to
+    {
+        return Err(ApiError::bad_request("from must not be after to"));
+    }
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0).max(0);
+    let action = query
+        .action
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) \
+         FROM audit_log a \
+         WHERE a.tenant_id = $1 \
+           AND ($2::text IS NULL OR a.action = $2) \
+           AND ($3::timestamptz IS NULL OR a.created_at >= $3) \
+           AND ($4::timestamptz IS NULL OR a.created_at <= $4) \
+           AND ($5::uuid IS NULL OR a.actor_user_id = $5) \
+           AND a.action NOT IN ('webhook.created', 'webhook.deleted')",
+    )
+    .bind(context.user.tenant_id)
+    .bind(&action)
+    .bind(query.from)
+    .bind(query.to)
+    .bind(query.actor_user_id)
+    .fetch_one(db)
+    .await
+    .map_err(db_error)?;
+    let rows = sqlx::query_as::<_, ActivityRow>(
+        "SELECT a.id, a.action, a.actor_user_id, u.display_name AS actor_name, \
+                a.target_type, a.target_id, a.metadata, a.created_at \
+         FROM audit_log a \
+         LEFT JOIN app_user u ON u.id = a.actor_user_id AND u.tenant_id = a.tenant_id \
+         WHERE a.tenant_id = $1 \
+           AND ($2::text IS NULL OR a.action = $2) \
+           AND ($3::timestamptz IS NULL OR a.created_at >= $3) \
+           AND ($4::timestamptz IS NULL OR a.created_at <= $4) \
+           AND ($5::uuid IS NULL OR a.actor_user_id = $5) \
+           AND a.action NOT IN ('webhook.created', 'webhook.deleted') \
+         ORDER BY a.created_at DESC, a.id DESC LIMIT $6 OFFSET $7",
+    )
+    .bind(context.user.tenant_id)
+    .bind(&action)
+    .bind(query.from)
+    .bind(query.to)
+    .bind(query.actor_user_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+    .map_err(db_error)?;
+    let items = rows
+        .into_iter()
+        .map(|row| ActivityEventDto {
+            id: row.id,
+            action: row.action,
+            actor_user_id: row.actor_user_id,
+            actor_name: row.actor_name,
+            target_type: row.target_type,
+            target_id: row.target_id,
+            metadata: row.metadata,
+            created_at: row.created_at,
+        })
+        .collect();
+    Ok(Json(AdminAuditListResponse {
+        items,
+        total,
+        limit,
+        offset,
+    }))
 }
 
 /// Export tenant audit events for platform administrators (JSON or CSV).

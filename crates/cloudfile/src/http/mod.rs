@@ -121,6 +121,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(auth::deactivate_emergency),
         )
         .route("/api/v1/admin/ops/summary", get(ops::get_ops_summary))
+        .route("/api/v1/admin/audit", get(activity::list_admin_audit))
         .route("/api/v1/admin/audit/export", get(activity::export_audit))
         .route(
             "/api/v1/admin/users/{user_id}/totp/reset",

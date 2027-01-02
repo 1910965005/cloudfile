@@ -84,6 +84,108 @@
         }
       }
     },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "List tenant audit events for platform administrators (read-only; does not\nrecord `audit.exported`).",
+        "operationId": "listAdminAudit",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Inclusive start time",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Inclusive end time",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "Exact audit action filter",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorUserId",
+            "in": "query",
+            "description": "Exact actor user ID filter",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Limit (1-200, default 50)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset (default 0)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated tenant audit events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAuditListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Platform administrator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/audit/export": {
       "get": {
         "tags": [
@@ -2243,6 +2345,15 @@
             }
           },
           {
+            "name": "disposition",
+            "in": "query",
+            "description": "Optional disposition: attachment (default) or inline (safe MIME allowlist only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "range",
             "in": "header",
             "description": "Optional bytes range, e.g. bytes=0-1023",
@@ -2277,7 +2388,7 @@
             }
           },
           "400": {
-            "description": "Invalid Range header",
+            "description": "Invalid Range header or disposition",
             "content": {
               "application/json": {
                 "schema": {
@@ -4352,6 +4463,27 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
+            "description": "Optional disposition: attachment (default) or inline (safe MIME allowlist only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "header",
+            "description": "Optional bytes range, e.g. bytes=0-1023",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4365,6 +4497,26 @@
               }
             }
           },
+          "206": {
+            "description": "Partial shared file content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid Range header or disposition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Share or file not found",
             "content": {
@@ -4374,6 +4526,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range not satisfiable"
           }
         }
       }
@@ -4549,6 +4704,27 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "disposition",
+            "in": "query",
+            "description": "Optional disposition: attachment (default) or inline (safe MIME allowlist only)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "header",
+            "description": "Optional bytes range, e.g. bytes=0-1023",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -4562,6 +4738,26 @@
               }
             }
           },
+          "206": {
+            "description": "Partial shared file content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid Range header or disposition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Share or file not found",
             "content": {
@@ -4571,6 +4767,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "Range not satisfiable"
           }
         }
       }
@@ -8016,6 +8215,81 @@
           }
         }
       },
+      "AdminAuditListQuery": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminAuditListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityEventDto"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AdminSpaceListQuery": {
         "type": "object",
         "properties": {
@@ -9907,6 +10181,18 @@
           }
         }
       },
+      "FileContentQuery": {
+        "type": "object",
+        "properties": {
+          "disposition": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only)."
+          }
+        }
+      },
       "FileDto": {
         "type": "object",
         "required": [
@@ -11039,6 +11325,18 @@
               "null"
             ],
             "description": "json (default) or aria2."
+          }
+        }
+      },
+      "PublicShareContentQuery": {
+        "type": "object",
+        "properties": {
+          "disposition": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only)."
           }
         }
       },

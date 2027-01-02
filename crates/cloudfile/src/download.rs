@@ -180,7 +180,65 @@ fn choose_download_mode(
     }
 }
 
-pub(crate) fn content_disposition(name: &str) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentDispositionMode {
+    Attachment,
+    Inline,
+}
+
+pub(crate) fn parse_disposition_mode(
+    raw: Option<&str>,
+) -> Result<ContentDispositionMode, DownloadError> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(ContentDispositionMode::Attachment),
+        Some(value) if value.eq_ignore_ascii_case("attachment") => {
+            Ok(ContentDispositionMode::Attachment)
+        }
+        Some(value) if value.eq_ignore_ascii_case("inline") => Ok(ContentDispositionMode::Inline),
+        Some(other) => Err(DownloadError::Validation(format!(
+            "disposition must be attachment or inline, got {other}"
+        ))),
+    }
+}
+
+fn normalized_mime(content_type: &str) -> String {
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+}
+
+pub(crate) fn is_inline_allowed(content_type: &str) -> bool {
+    matches!(
+        normalized_mime(content_type).as_str(),
+        "application/pdf"
+            | "video/mp4"
+            | "video/webm"
+            | "video/ogg"
+            | "audio/mpeg"
+            | "audio/mp4"
+            | "audio/ogg"
+            | "audio/wav"
+            | "audio/webm"
+            | "audio/flac"
+            | "image/jpeg"
+            | "image/png"
+            | "image/webp"
+            | "image/gif"
+            | "text/plain"
+    )
+}
+
+pub(crate) fn needs_inline_sandbox_csp(content_type: &str) -> bool {
+    matches!(
+        normalized_mime(content_type).as_str(),
+        "application/pdf" | "text/plain"
+    )
+}
+
+fn format_content_disposition(kind: &str, name: &str) -> String {
     let fallback: String = name
         .chars()
         .map(|character| {
@@ -207,10 +265,25 @@ pub(crate) fn content_disposition(name: &str) -> String {
     if encoded.is_empty() {
         encoded.push_str("download");
     }
-    format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
+    format!("{kind}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
-fn parse_range_header(
+pub(crate) fn content_disposition(name: &str) -> String {
+    format_content_disposition("attachment", name)
+}
+
+pub(crate) fn content_disposition_for(
+    name: &str,
+    content_type: &str,
+    requested: ContentDispositionMode,
+) -> (String, bool) {
+    let inline =
+        matches!(requested, ContentDispositionMode::Inline) && is_inline_allowed(content_type);
+    let kind = if inline { "inline" } else { "attachment" };
+    (format_content_disposition(kind, name), inline)
+}
+
+pub(crate) fn parse_range_header(
     header: Option<&str>,
     size: u64,
 ) -> Result<Option<ResolvedRange>, DownloadError> {
@@ -538,5 +611,80 @@ mod tests {
         assert!(header.contains("attachment;"));
         assert!(header.contains("filename*=UTF-8''%E6%8A%A5%E5%91%8A%20final.txt"));
         assert!(!header.contains('\n'));
+    }
+
+    #[test]
+    fn parse_disposition_mode_accepts_known_values_only() {
+        assert_eq!(
+            parse_disposition_mode(None).expect("default attachment"),
+            ContentDispositionMode::Attachment
+        );
+        assert_eq!(
+            parse_disposition_mode(Some("")).expect("empty attachment"),
+            ContentDispositionMode::Attachment
+        );
+        assert_eq!(
+            parse_disposition_mode(Some("attachment")).expect("attachment"),
+            ContentDispositionMode::Attachment
+        );
+        assert_eq!(
+            parse_disposition_mode(Some("inline")).expect("inline"),
+            ContentDispositionMode::Inline
+        );
+        assert_eq!(
+            parse_disposition_mode(Some("INLINE")).expect("inline uppercase"),
+            ContentDispositionMode::Inline
+        );
+        assert!(matches!(
+            parse_disposition_mode(Some("bogus")),
+            Err(DownloadError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn content_disposition_for_enforces_inline_allowlist() {
+        let (pdf_header, pdf_inline) =
+            content_disposition_for("doc.pdf", "application/pdf", ContentDispositionMode::Inline);
+        assert!(pdf_inline);
+        assert!(pdf_header.starts_with("inline;"));
+        assert!(needs_inline_sandbox_csp("application/pdf"));
+
+        let (mp4_header, mp4_inline) =
+            content_disposition_for("clip.mp4", "video/mp4", ContentDispositionMode::Inline);
+        assert!(mp4_inline);
+        assert!(mp4_header.starts_with("inline;"));
+        assert!(!needs_inline_sandbox_csp("video/mp4"));
+
+        let (txt_header, txt_inline) = content_disposition_for(
+            "notes.txt",
+            "text/plain; charset=utf-8",
+            ContentDispositionMode::Inline,
+        );
+        assert!(txt_inline);
+        assert!(txt_header.starts_with("inline;"));
+        assert!(needs_inline_sandbox_csp("text/plain; charset=utf-8"));
+
+        for dangerous in [
+            "text/html",
+            "image/svg+xml",
+            "application/javascript",
+            "text/xml",
+        ] {
+            let (header, is_inline) =
+                content_disposition_for("payload", dangerous, ContentDispositionMode::Inline);
+            assert!(!is_inline, "{dangerous} must not be inline");
+            assert!(
+                header.starts_with("attachment;"),
+                "{dangerous} must fall back to attachment"
+            );
+        }
+
+        let (pdf_att, pdf_att_inline) = content_disposition_for(
+            "doc.pdf",
+            "application/pdf",
+            ContentDispositionMode::Attachment,
+        );
+        assert!(!pdf_att_inline);
+        assert!(pdf_att.starts_with("attachment;"));
     }
 }

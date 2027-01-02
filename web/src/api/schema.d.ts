@@ -25,6 +25,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tenant audit events for platform administrators (read-only; does not
+         *     record `audit.exported`).
+         */
+        get: operations["listAdminAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit/export": {
         parameters: {
             query?: never;
@@ -2160,6 +2180,28 @@ export interface components {
             targetId?: string | null;
             targetType?: string | null;
         };
+        AdminAuditListQuery: {
+            action?: string | null;
+            /** Format: uuid */
+            actorUserId?: string | null;
+            /** Format: date-time */
+            from?: string | null;
+            /** Format: int64 */
+            limit?: number | null;
+            /** Format: int64 */
+            offset?: number | null;
+            /** Format: date-time */
+            to?: string | null;
+        };
+        AdminAuditListResponse: {
+            items: components["schemas"]["ActivityEventDto"][];
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
+        };
         AdminSpaceListQuery: {
             /**
              * Format: int64
@@ -2713,6 +2755,10 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        FileContentQuery: {
+            /** @description Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only). */
+            disposition?: string | null;
+        };
         FileDto: {
             /** Format: uuid */
             blobId?: string | null;
@@ -3061,6 +3107,10 @@ export interface components {
         PublicManifestQuery: {
             /** @description json (default) or aria2. */
             format?: string | null;
+        };
+        PublicShareContentQuery: {
+            /** @description Optional disposition: `attachment` (default) or `inline` (safe MIME allowlist only). */
+            disposition?: string | null;
         };
         PublicShareDto: {
             contentType?: string | null;
@@ -3797,6 +3847,57 @@ export interface operations {
             };
             /** @description Invalid query */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listAdminAudit: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start time */
+                from?: string;
+                /** @description Inclusive end time */
+                to?: string;
+                /** @description Exact audit action filter */
+                action?: string;
+                /** @description Exact actor user ID filter */
+                actorUserId?: string;
+                /** @description Limit (1-200, default 50) */
+                limit?: number;
+                /** @description Offset (default 0) */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated tenant audit events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuditListResponse"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Platform administrator required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5501,7 +5602,10 @@ export interface operations {
     };
     downloadFileContent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Optional disposition: attachment (default) or inline (safe MIME allowlist only) */
+                disposition?: string;
+            };
             header?: {
                 /** @description Optional bytes range, e.g. bytes=0-1023 */
                 range?: string | null;
@@ -5532,7 +5636,7 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
-            /** @description Invalid Range header */
+            /** @description Invalid Range header or disposition */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7040,8 +7144,14 @@ export interface operations {
     };
     getPublicShareContent: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Optional disposition: attachment (default) or inline (safe MIME allowlist only) */
+                disposition?: string;
+            };
+            header?: {
+                /** @description Optional bytes range, e.g. bytes=0-1023 */
+                range?: string | null;
+            };
             path: {
                 /** @description Share token */
                 token: string;
@@ -7059,6 +7169,24 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            /** @description Partial shared file content stream */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Invalid Range header or disposition */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Share or file not found */
             404: {
                 headers: {
@@ -7067,6 +7195,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+            /** @description Range not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7164,8 +7299,14 @@ export interface operations {
     };
     getPublicSharedFileContent: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Optional disposition: attachment (default) or inline (safe MIME allowlist only) */
+                disposition?: string;
+            };
+            header?: {
+                /** @description Optional bytes range, e.g. bytes=0-1023 */
+                range?: string | null;
+            };
             path: {
                 /** @description Share token */
                 token: string;
@@ -7185,6 +7326,24 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            /** @description Partial shared file content stream */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Invalid Range header or disposition */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Share or file not found */
             404: {
                 headers: {
@@ -7193,6 +7352,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+            /** @description Range not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

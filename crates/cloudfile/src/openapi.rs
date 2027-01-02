@@ -2,7 +2,10 @@ use axum::Json;
 use utoipa::OpenApi;
 
 use crate::http::{
-    activity::{ActivityEventDto, AuditExportQuery, AuditExportResponse},
+    activity::{
+        ActivityEventDto, AdminAuditListQuery, AdminAuditListResponse, AuditExportQuery,
+        AuditExportResponse,
+    },
     auth::{
         AdminTotpResetRequest, ApiTokenCreateRequest, ApiTokenCreatedResponse, ApiTokenDto,
         ApiTokenUpdateRequest, AuthConfigResponse, AuthMeResponse, AvatarUploadRequest,
@@ -25,7 +28,7 @@ use crate::http::{
         DeviceAuthorizeRequest, DeviceAuthorizeResponse, DeviceDecisionRequest,
         DeviceDecisionResponse, DeviceLookupResponse, DeviceTokenRequest, DeviceTokenResponse,
     },
-    download::{DownloadRequest, DownloadTicketDto},
+    download::{DownloadRequest, DownloadTicketDto, FileContentQuery},
     error::{ErrorDetail, ErrorResponse},
     favorites::{FavoriteDto, FavoriteListQuery, FavoriteListResponse},
     file_request::{
@@ -47,9 +50,9 @@ use crate::http::{
     share::{
         CreateShareLinkRequest, CreatedShareLinkResponse, NodeGrantDto, OutgoingShareDto,
         PublicDownloadQuery, PublicLinkItemDto, PublicLinkListQuery, PublicManifestDto,
-        PublicManifestEntryDto, PublicManifestQuery, PublicShareDto, PublicShareEntryDto,
-        PublicShareUnlockResponse, PublicUnlockRequest, ReceivedShareDto, ShareLinkDto,
-        ShareListQuery, SharedByDto, UpdateShareLinkRequest,
+        PublicManifestEntryDto, PublicManifestQuery, PublicShareContentQuery, PublicShareDto,
+        PublicShareEntryDto, PublicShareUnlockResponse, PublicUnlockRequest, ReceivedShareDto,
+        ShareLinkDto, ShareListQuery, SharedByDto, UpdateShareLinkRequest,
     },
     spaces::{
         CreateTeamRequest, CreateTeamSpaceRequest, DirectoryQuery, DirectoryTeamDto,
@@ -97,6 +100,7 @@ use crate::http::{
         crate::http::system::capabilities,
         crate::http::search::search_metadata,
         crate::http::activity::list_activity,
+        crate::http::activity::list_admin_audit,
         crate::http::activity::export_audit,
         crate::http::webhook::create_webhook,
         crate::http::webhook::list_webhooks,
@@ -321,6 +325,7 @@ use crate::http::{
         PresignedUploadDto,
         DownloadRequest,
         DownloadTicketDto,
+        FileContentQuery,
         TaskStatusCounts,
         DeadTaskDto,
         OpsSummaryResponse,
@@ -351,6 +356,8 @@ use crate::http::{
         SearchHitDto,
         SearchResponse,
         ActivityEventDto,
+        AdminAuditListQuery,
+        AdminAuditListResponse,
         AuditExportQuery,
         AuditExportResponse,
         SessionDto,
@@ -378,6 +385,7 @@ use crate::http::{
         ShareLinkDto,
         PublicShareDto,
         PublicShareEntryDto,
+        PublicShareContentQuery,
         PublicDownloadQuery,
         PublicUnlockRequest,
         PublicShareUnlockResponse,

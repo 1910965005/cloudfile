@@ -917,3 +917,285 @@ async fn public_link_management_updates_rotates_and_lists_revoked(pool: PgPool) 
     .await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn public_share_content_supports_range_inline_and_download_count_protection(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "range.admin",
+        "range-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let storage = storage_from_env();
+    let alice = create_user(&pool, admin.tenant_id, "alice-range").await;
+    let space_id = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-rw", &["spaces:read", "spaces:write"]).await;
+    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+
+    let (mp4_file, mp4_blob) = create_file_with_blob(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        None,
+        "clip.mp4",
+        b"abcdefghijklmnopqrstuvwxyz",
+    )
+    .await;
+    sqlx::query("UPDATE node SET content_type = 'video/mp4' WHERE id = $1")
+        .bind(mp4_file.id)
+        .execute(&pool)
+        .await
+        .expect("node content type");
+    sqlx::query("UPDATE blob SET content_type = 'video/mp4' WHERE id = $1")
+        .bind(mp4_blob)
+        .execute(&pool)
+        .await
+        .expect("blob content type");
+
+    let created = json_body(
+        send(
+            &app,
+            json_request(
+                Method::POST,
+                &format!("/api/v1/nodes/{}/share-links", mp4_file.id),
+                Some(&alice_token),
+                Some(json!({ "maxDownloads": 1 })),
+            ),
+        )
+        .await,
+    )
+    .await;
+    let link_id = Uuid::parse_str(created["link"]["id"].as_str().expect("link id")).unwrap();
+    let share_token = created["token"].as_str().expect("share token").to_owned();
+
+    // First range request starting at byte 0 counts as download #1 and streams inline 206.
+    let res = send(
+        &app,
+        Request::builder()
+            .method(Method::GET)
+            .uri(format!(
+                "/api/v1/public/shares/{share_token}/content?disposition=inline"
+            ))
+            .header(header::RANGE, "bytes=0-4")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(res.headers().get(header::ACCEPT_RANGES).unwrap(), "bytes");
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 0-4/26"
+    );
+    assert!(
+        res.headers()
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("inline;")
+    );
+    assert_eq!(
+        res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    assert!(res.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+    assert_eq!(bytes_body(res).await, b"abcde");
+
+    // Mid-range continuation succeeds without consuming another download count.
+    let res = send(
+        &app,
+        Request::builder()
+            .method(Method::GET)
+            .uri(format!(
+                "/api/v1/public/shares/{share_token}/content?disposition=inline"
+            ))
+            .header(header::RANGE, "bytes=5-9")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes 5-9/26"
+    );
+    assert_eq!(bytes_body(res).await, b"fghij");
+
+    let count: i64 = sqlx::query_scalar("SELECT download_count FROM share_link WHERE id = $1")
+        .bind(link_id)
+        .fetch_one(&pool)
+        .await
+        .expect("download count");
+    assert_eq!(count, 1);
+
+    // Out-of-bounds range returns 416.
+    let res = send(
+        &app,
+        Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/public/shares/{share_token}/content"))
+            .header(header::RANGE, "bytes=99-")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(
+        res.headers().get(header::CONTENT_RANGE).unwrap(),
+        "bytes */26"
+    );
+
+    // Full download is now blocked because maxDownloads=1 is exhausted.
+    let res = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/public/shares/{share_token}/content"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+    // Folder share entries enforce inline allowlist, sandbox CSP and Range 206.
+    let folder = metadata::create_folder(&pool, alice, space_id, None, "docs")
+        .await
+        .expect("folder created");
+    let (pdf_file, pdf_blob) = create_file_with_blob(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(folder.id),
+        "spec.pdf",
+        b"%PDF-1.4-content",
+    )
+    .await;
+    sqlx::query("UPDATE node SET content_type = 'application/pdf' WHERE id = $1")
+        .bind(pdf_file.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE blob SET content_type = 'application/pdf' WHERE id = $1")
+        .bind(pdf_blob)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (html_file, html_blob) = create_file_with_blob(
+        &pool,
+        &storage,
+        alice,
+        space_id,
+        Some(folder.id),
+        "index.html",
+        b"<h1>hi</h1>",
+    )
+    .await;
+    sqlx::query("UPDATE node SET content_type = 'text/html' WHERE id = $1")
+        .bind(html_file.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE blob SET content_type = 'text/html' WHERE id = $1")
+        .bind(html_blob)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let folder_share = json_body(
+        send(
+            &app,
+            json_request(
+                Method::POST,
+                &format!("/api/v1/nodes/{}/share-links", folder.id),
+                Some(&alice_token),
+                Some(json!({})),
+            ),
+        )
+        .await,
+    )
+    .await;
+    let folder_token = folder_share["token"].as_str().expect("folder token");
+
+    let res = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!(
+                "/api/v1/public/shares/{folder_token}/entries/{}/content?disposition=inline",
+                pdf_file.id
+            ),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("inline;")
+    );
+    assert_eq!(
+        res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    assert_eq!(
+        res.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+        "sandbox"
+    );
+
+    let res = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!(
+                "/api/v1/public/shares/{folder_token}/entries/{}/content?disposition=inline",
+                html_file.id
+            ),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("attachment;")
+    );
+    assert_eq!(
+        res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    assert!(res.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+
+    let res = send(
+        &app,
+        Request::builder()
+            .method(Method::GET)
+            .uri(format!(
+                "/api/v1/public/shares/{folder_token}/entries/{}/content",
+                pdf_file.id
+            ))
+            .header(header::RANGE, "bytes=0-3")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes_body(res).await, b"%PDF");
+}

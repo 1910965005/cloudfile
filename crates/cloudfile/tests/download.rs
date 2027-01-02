@@ -626,3 +626,174 @@ async fn proxy_and_direct_downloads_support_range_permissions_and_audit(pool: Pg
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn content_disposition_inline_enforces_safe_allowlist_and_headers(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "inline.admin",
+        "inline-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice-inline").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let token = token_for(&pool, alice, "alice-rw", &["spaces:read", "spaces:write"]).await;
+    let app = router(AppState::with_dependencies(pool, storage_from_env()));
+
+    let pdf_id = upload_file(
+        &app,
+        &token,
+        alice_space,
+        "guide.pdf",
+        "application/pdf",
+        b"%PDF-1.4\n",
+    )
+    .await;
+    let mp4_id = upload_file(
+        &app,
+        &token,
+        alice_space,
+        "clip.mp4",
+        "video/mp4",
+        b"0123456789",
+    )
+    .await;
+    let txt_id = upload_file(
+        &app,
+        &token,
+        alice_space,
+        "notes.txt",
+        "text/plain",
+        b"hello inline",
+    )
+    .await;
+    let html_id = upload_file(
+        &app,
+        &token,
+        alice_space,
+        "page.html",
+        "text/html",
+        b"<script>alert(1)</script>",
+    )
+    .await;
+    let svg_id = upload_file(
+        &app,
+        &token,
+        alice_space,
+        "icon.svg",
+        "image/svg+xml",
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+    )
+    .await;
+
+    // Default remains attachment with nosniff and no sandbox CSP.
+    let res = capture(
+        send(
+            &app,
+            json_request(
+                Method::GET,
+                &format!("/api/v1/files/{pdf_id}/content"),
+                &token,
+                None,
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(header_text(&res.headers, header::CONTENT_DISPOSITION).starts_with("attachment;"));
+    assert_eq!(
+        header_text(&res.headers, header::X_CONTENT_TYPE_OPTIONS),
+        "nosniff"
+    );
+    assert!(res.headers.get(header::CONTENT_SECURITY_POLICY).is_none());
+
+    // PDF and text/plain inline responses include sandbox CSP.
+    for id in [&pdf_id, &txt_id] {
+        let res = capture(
+            send(
+                &app,
+                json_request(
+                    Method::GET,
+                    &format!("/api/v1/files/{id}/content?disposition=inline"),
+                    &token,
+                    None,
+                ),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert!(header_text(&res.headers, header::CONTENT_DISPOSITION).starts_with("inline;"));
+        assert_eq!(
+            header_text(&res.headers, header::X_CONTENT_TYPE_OPTIONS),
+            "nosniff"
+        );
+        assert_eq!(
+            header_text(&res.headers, header::CONTENT_SECURITY_POLICY),
+            "sandbox"
+        );
+    }
+
+    // Video inline response omits sandbox CSP so browser media players work.
+    let res = capture(
+        send(
+            &app,
+            json_request(
+                Method::GET,
+                &format!("/api/v1/files/{mp4_id}/content?disposition=inline"),
+                &token,
+                None,
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(header_text(&res.headers, header::CONTENT_DISPOSITION).starts_with("inline;"));
+    assert_eq!(
+        header_text(&res.headers, header::X_CONTENT_TYPE_OPTIONS),
+        "nosniff"
+    );
+    assert!(res.headers.get(header::CONTENT_SECURITY_POLICY).is_none());
+
+    // Dangerous MIME types are forced back to attachment even when inline is requested.
+    for id in [&html_id, &svg_id] {
+        let res = capture(
+            send(
+                &app,
+                json_request(
+                    Method::GET,
+                    &format!("/api/v1/files/{id}/content?disposition=inline"),
+                    &token,
+                    None,
+                ),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert!(header_text(&res.headers, header::CONTENT_DISPOSITION).starts_with("attachment;"));
+        assert_eq!(
+            header_text(&res.headers, header::X_CONTENT_TYPE_OPTIONS),
+            "nosniff"
+        );
+        assert!(res.headers.get(header::CONTENT_SECURITY_POLICY).is_none());
+    }
+
+    // Invalid disposition is rejected with 400.
+    let res = send(
+        &app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/files/{pdf_id}/content?disposition=bogus"),
+            &token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
