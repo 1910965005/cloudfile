@@ -269,7 +269,9 @@ describe("AB-4 /admin/audit", () => {
 
     // Paginate to page 2 (offset=50)
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    expect(await within(table).findByText("share.revoked")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(screen.getByRole("table")).getByText("share.revoked")).toBeInTheDocument();
+    });
     expect(
       calls.some(
         (call) =>
