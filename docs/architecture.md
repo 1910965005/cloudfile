@@ -981,3 +981,14 @@ F4 不新增业务功能/API/数据库迁移，聚焦交付质量与界面统一
 - **Web 平台边界**：`web/src/platform/` 定义 `PlatformProvider`（transport/auth/capabilities/files/media/environment），采用全局 runtime provider + React context/hook；浏览器 provider 保持现有 Cookie/CSRF、请求、路由、视觉与交互零变化；fake provider 供测试注入。本批次只收口 `api/client.ts`/`api/http.ts` transport、`auth.ts` 认证调用、base URL/origin、PWA/SW 开关、媒体/API URL、外部打开/下载与 capability；`upload-core` 传输/拖放/Canvas/剪贴板/localStorage/`matchMedia` 等登记后续，不新增运行时/Tauri 依赖，13 张视觉基线不更新。
 - **服务端/迁移**：默认零服务端 API/迁移变更；有明确收益时可做破坏性或非破坏性修正，但必须单列说明、同步全部消费者与文档/契约/测试；已发布迁移 `0001`–`0027` 不可改，新变更新增迁移并保持从 `v0.9.0` 升级可执行。
 - **实施与发布**：K0 规划 → K1 骨架与依赖门禁 → K2a/K2b/K2c sdk → K3a/K3b transfer + CLI → K4a/K4b store/sync + CLI → K5 CLI 收口与黄金测试 → K6a/K6b Web platform → K7 文档/验收/`v0.10.0`；共 13 个独立 PR，全部全量 CI 绿灯后合并，仅最终打 `v0.10.0` tag。
+
+## 35. v0.12 大 A+B：全格式在线预览、Web 能力闭环与大目录/续传增强（规划）
+
+> 状态：**规划中（AB-0 文档已确认，AB-1–AB-5 待实施，尚未上线）**。详细规格、安全规则、分 PR 拆分与验收见 [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md)，决策见 [decisions.md](decisions.md) `AB-D1`–`AB-D8`。
+
+- **基线与约束**：`v0.11.4`（`main` `831e2ba`，迁移 `0001`–`0028`）；本轮**零新增数据库迁移**，不污染主 `cloudfile` 生产镜像（A2 后端 `ffmpeg`/`poppler` 缩略图延后，保留极简 `debian:bookworm-slim` 镜像以控制体积与 Trivy 风险）。
+- **后端增量边界（AB-1）**：内容下载与公开分享单文件端点增加安全白名单 `?disposition=inline`（默认 `attachment`；`nosniff` + PDF/文本 `CSP: sandbox`；HTML/SVG 等永远 `attachment`）与公开单字节 `Range` 206（中段不计入下载次数）；新增只读 `GET /api/v1/admin/audit` 与 `/api/v1/admin/audit/export` 解耦，避免管理后台翻页写入 `audit.exported`。
+- **多格式前端预览（AB-2）**：统一 `getPreviewKind(contentType, name)` 与 `PreviewDialog`，支持图片（继续走后端 `cloudfile-preview` `md`）、音视频（原生 `<video>`/`<audio>` 直连 Range 流）、PDF（`<iframe>` + 移动端新标签/下载回退）、Markdown（安全 React 渲染 + 源码切换）、文本/代码（1 MiB Range 上限 + 行号/换行/复制）；`.html`/`.svg` 严格只作源码文本展示。覆盖文件/搜索/收藏/公开分享页；回收站继续保持只读图片预览。
+- **Web 能力闭环（AB-3 / AB-4）**：补齐 `/shares?tab=requests` 文件请求中心（含 `allowedContentTypes` 预设与 P0-6 非空校验）、通用 `QrCodeDialog`（复用已有 `qrcode.react`）、`/admin/webhooks`（CRUD/一次性 Secret/投递记录）与 `/admin/audit`（检索/分页/JSON·CSV 导出）。
+- **性能与续传深化（AB-5）**：`@cloudfile/upload-core` 引入 `IndexedDbUploadSessionStore`（24h 自动清理 + `IndexedDB → LocalStorage → Memory` 三级降级）与 `UploadManager` 续传提示；`FilesPage` 引入 `@tanstack/react-virtual`，仅在条目数 `>100` 时启用虚拟滚动，`<=100` 保持原渲染路径与既有视觉基线零漂移。
+- **平台边界衔接**：AB-2~AB-5 新增请求与媒体/下载/导出 URL 统一通过 `web/src/platform/`（`getPlatform().transport` / `getPlatform().media`）访问，保持未来 Tauri 桌面端可替换边界。

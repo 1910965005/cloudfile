@@ -611,3 +611,23 @@ web/src/
 - **本批次收口范围**：`api/client.ts`/`api/http.ts` 的 fetch transport；`api/auth.ts` 的会话/登录/登出/OIDC/设备授权调用；`window.location.origin`/base URL；PWA/SW 注册开关；媒体/API URL 生成；外部打开/下载入口；capability 查询。
 - **登记后续（不搬迁）**：`upload-core` 的 XHR/fetch、文件选择/拖拽/`webkitGetAsEntry`、Canvas/头像裁剪、`URL.createObjectURL`、剪贴板、拖拽、`localStorage` 偏好、主题 `matchMedia`、其它零散 `window`/`navigator` 调用；K6b 输出未收口清单与后续 Tauri provider 输入。
 - **扩展点与约束**：`transport` 支持 `RequestInit`（含 `AbortSignal`）；流式上传/progress、Range 本地媒体端点、IPC transport 仅写入待定决策清单，不塞空方法；不引入 Tauri 依赖、不新增 Web 运行时依赖；不改 `schema.d.ts`/`openapi.json`（除 KD12 明确收益契约修正）；浏览器 provider 行为逐项对照现有实现，Vitest/类型检查/构建/Playwright 13 张视觉基线全部无差异通过。
+
+## 12. v0.12 大 A+B：多格式在线预览、管理闭环与大目录/续传设计规范（规划）
+
+> 状态：**规划中（AB-0 文档已确认，AB-1–AB-5 待实施，尚未上线）**。详见 [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md)。
+
+- **新增路由与导航**：
+  - `/shares?tab=requests`：文件请求中心（空间选择、状态徽标、进度、允许类型摘要、目标目录跳转、撤销确认与新建入口）；
+  - `/admin/webhooks`：管理后台新增 Webhook tab（列表、创建弹窗与一次性 Secret 复制展示、删除确认、投递记录抽屉）；
+  - `/admin/audit`：管理后台新增审计日志 tab（时间范围/Action 筛选、`Pagination` 20/50/100/200 默认 50、Metadata JSON 展开、一键导出 JSON/CSV）。
+- **多格式 `PreviewDialog` 与公开分享预览**：
+  - 文件/搜索/收藏双击任意可预览文件（图片、视频、音频、PDF、Markdown、文本、代码）打开统一灯箱；公开分享单文件支持内嵌预览、文件夹分享行内增加“预览”按钮。
+  - 安全要求：`.html`/`.svg` 只进源码文本模式，禁用 `dangerouslySetInnerHTML`，Markdown 禁用 raw HTML；文本/代码限制 1 MiB 并显示截断提示与完整下载入口。
+  - 交互与无障碍：保持 `role="dialog"`/`aria-modal="true"`/`Escape` 关闭；`ArrowLeft`/`ArrowRight` 在输入框或音视频控件聚焦时不抢占；视频解码失败给出友好提示与下载按钮；PDF 提供新窗口打开/下载回退适配移动端。
+- **二维码与文件请求表单**：
+  - `QrCodeDialog` 复用已安装的 `qrcode.react`，固定白底高对比度渲染（适配 `light`/`dark`），支持复制链接与下载 PNG；接入公开链接管理、分享弹窗、文件请求创建结果页。
+  - `FileRequestDialog` 增加 `allowedContentTypes` 预设与自定义输入（留空传 `null`，禁止传 `[]`）。
+- **大目录虚拟滚动与续传提示**：
+  - `FilesPage` 仅在条目数 `>100` 时启用 `@tanstack/react-virtual` 虚拟列表/网格，`<=100` 保持原 DOM 与 14 张现有视觉基线零变化；
+  - `UploadManager` 展示 IndexedDB/localStorage 中因刷新中断的可续传上传会话提示与一键清理。
+- **视觉基线纪律**：涉及页面布局/导航新增的 PR 按流程使用 `update-visual` 标签从 CI `visual-snapshots` artifact 同步基线并去标签复测；所有新增页面须验证 360/390/768/桌面宽屏无横向溢出。

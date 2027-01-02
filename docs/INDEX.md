@@ -20,12 +20,13 @@
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
+| [v0.12 大 A+B：全格式在线预览与 Web 能力闭环规划](v0.12-preview-web-closure-plan.md) | 规划中（AB-0 已确认，AB-1–AB-5 待实施） | A1 多格式在线预览（音视频/PDF/文本/MD/代码）、安全 `inline`、只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、大目录虚拟滚动、IndexedDB 续传、AB-0~AB-6 PR 拆分（零新迁移，A2 延后） |
 | [v0.10 方向 1：共享 Rust 内核/CLI 拆分/Web 平台边界规划](v0.10-kernel-cli-web-plan.md) | K0–K7 已实施并验收（见验收记录） | 目标/非目标、内核 crate 边界与依赖、域服务下沉、v2 同步状态格式、SQLite/内容缓存 DDL 预留、SSE watch、强类型契约、Web `PlatformProvider`、13 个 PR 拆分与验收、风险与后续交接 |
 | [架构设计](architecture.md) | 当前有效（v0.9.1 实现基线 + v0.10 规划第 34 节） | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛、v0.9 加固与 v0.10 客户端内核规划边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
 | [API 契约与接口规范](api-contract.md) | 当前有效（v0.6.0 F2） | 认证/scope、错误码、分页、异步 job/batch、能力 Token、Webhook、端点目录与 v0.6.0 破坏性变更/升级步骤 |
 | [cloudfile-cli 架构与接口规范](cli-architecture.md) | 当前有效（CLI-1~CLI-9 + v0.10 规划第 17 节） | CLI 独立拆分与自动发现、配置/Token、命令/API 映射、传输/同步引擎、退出码、三平台构建与集成测试；v0.10 内核/外壳拆分、v2 状态与 SSE watch 规划 |
-| [决策记录](decisions.md) | 当前有效（D/O/T/P/W/S/SH/RV/GW/AJ/R、C1-C7 与 v0.10 KD1-KD14） | v0.10 基线、内核划分、域服务边界、DTO 策略、v2 同步状态、SQLite/缓存预留、新依赖、SSE、CLI/Web 边界与 13 PR 发布决策；含 M17 取消与 M21-M23 冻结 |
+| [决策记录](decisions.md) | 当前有效（含 v0.10 KD1–KD14 与 v0.12 AB-D1–AB-D8） | v0.12 大 A+B 规划决策（AB-D1–AB-D8）、v0.10 基线与内核/CLI/Web 决策、历史 D/O/T/P/W/S/SH/RV/GW/AJ/R、C1–C7 决策；含 M17 取消与 M21-M23 冻结 |
 | [设计与工程标准 v0.9](design-standards.md) | 当前有效 | 架构/URL/API/DB/存储/异步任务/安全/前端/部署/测试/文档标准与评审清单 |
 | [共享与 WebDAV 网关架构](sharing-webdav-architecture.md) | 首期已实现（含 7.1/7.2 M11） | 内部/公开共享分层与路由、`/s/{token}/download` 契约、WebDAV 独立网关、文件请求/搜索/活动/Webhook 衔接 |
 | [文件版本架构](file-versions-architecture.md) | 首期已实现 | `file_version`、恢复语义、配额口径、策略与清理、API/Web/迁移/验收 |

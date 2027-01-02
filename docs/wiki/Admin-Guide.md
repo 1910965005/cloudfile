@@ -134,7 +134,7 @@ sudo docker compose exec -T postgres psql -U cloudfile -d cloudfile -c \
 - **异步任务/队列**：`cleanup`（`worker`）、`copy`（`worker-copy`）、`scan`（`worker-scan`，Webhook 投递）、`preview`（`preview-worker`）；平台管理员在 `/admin/overview` 查看摘要与死信，`/metrics` 观察队列/复制/回收站指标；任务重放 UI 仍为后续项。
 - **v0.4 首批（D1/D2/B）**：活跃会话管理 API/设置页 UI；审计 JSON/CSV 导出与 `audit.exported` 审计；搜索启用 `pg_trgm` 索引（迁移 `0015_search_trgm.sql`）。
 - **TOTP 管理员重置（M20，v0.5.1）**：平台管理员在 `/admin/security` 搜索本租户活跃用户，填写 1–500 字符原因并确认后调用 `POST /api/v1/admin/users/{user_id}/totp/reset`；清除用户 TOTP、恢复码和未完成登录挑战，写 `user.totp_reset` 审计。跨租户/无权用户统一 404；服务器 break-glass 仅用于唯一管理员事故恢复，`source=break_glass` 且不伪造用户 actor。
-- **待后续**：文件请求管理 UI/审核、Webhook 管理 UI、邮件/IM/站内通知渠道、搜索全文/标签/收藏、审计高级检索页与任务重放。
+- **待后续**：文件请求管理 UI、Webhook 管理 UI 与审计日志检索/导出 UI 已进入 [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md)（AB-0 文档先行，**尚未上线**）；文件请求可选审核、邮件/IM/站内通知渠道、搜索全文与任务重放仍为后续项。
 
 ## 8. 管理操作检查清单
 

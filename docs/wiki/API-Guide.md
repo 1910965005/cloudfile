@@ -189,3 +189,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 - 评论：`GET/POST /api/v1/nodes/{node_id}/comments`、`PATCH/DELETE /api/v1/comments/{comment_id}`。
 - 搜索：`GET /api/v1/search` 追加 `scope/tagIds/favorite/hasComments`，响应追加 `tags/favorite/commentCount/matchedFields/commentSnippet`。
 - 聚合：文件/目录详情与列表支持 `include=tags,favorite,commentCount`。
+
+## v0.12.0 规划接口预告（未实现）
+
+> 状态：**规划中（未实现）**，将于 AB-1 实施并通过 CI `generated-api-contract` artifact 同步 OpenAPI/TS schema；完整契约见 [API 契约第 14 节](../api-contract.md#14-v0120-大-ab-api-增量规划规划中未实现) 与 [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md)。
+
+- 内容内联参数：`GET /api/v1/files/{file_id}/content`、`GET /api/v1/public/shares/{token}/content`、`GET /api/v1/public/shares/{token}/entries/{file_id}/content` 新增 `?disposition=inline`（仅安全 MIME 白名单生效，附 `nosniff` 与 PDF/文本 `CSP: sandbox`；HTML/SVG 等永远强制 `attachment`）。
+- 公开分享 Range 206：上述两个公开分享单文件端点补齐单字节 `Range` 支持，仅无 Range 或 `start == 0` 计入下载次数。
+- 只读管理员审计分页：`GET /api/v1/admin/audit`（平台管理员 + `spaces:read`，支持 `from`/`to`/`action`/`actorUserId`/`limit`/`offset`），**不写入 `audit.exported`**；文件导出继续使用 `GET /api/v1/admin/audit/export`。

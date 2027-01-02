@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档状态 | 当前有效；v0.10 方向 1 规划决策（KD1–KD14）已确认，实施按规划推进 |
+| 文档状态 | 当前有效；v0.10 方向 1 规划决策（KD1–KD14）已实施；v0.12 大 A+B 规划决策（AB-D1–AB-D8）已确认，AB-1–AB-5 待实施 |
 | 日期 | 2026-12-30（v0.10 K0 规划基线；历史 v0.8 决策保留） |
 | 对应架构 | [架构设计](architecture.md)（v0.9.1 实现基线 + v0.10 客户端内核规划） |
 | 规划与标准 | [v0.10 内核/CLI/Web 规划](v0.10-kernel-cli-web-plan.md)、[项目详细规划](project-planning.md)、[设计与工程标准](design-standards.md)、[共享与 WebDAV 架构](sharing-webdav-architecture.md)、[文件版本架构](file-versions-architecture.md)、[异步复制与清理架构](async-copy-cleanup-architecture.md)、[Web 指南](web-ui-guide.md)、[同步协议](sync-protocol.md) |
@@ -1003,6 +1003,21 @@ Rust 的 spec-first 工具链不如 Go 顺畅，因此选择“代码定义 DTO 
 - **KD12 服务端/API/迁移**：默认零服务端 API/迁移变更；只有在有明确收益时才改，可破坏但必须在对应 PR 单列并同步所有消费者/文档/测试/OpenAPI/TS schema；不为改而改。已发布迁移 `0001`–`0027` 不可修改；新 schema 变更新增迁移、更新 `scripts/released-migrations.sha256` 并保持从 `v0.9.0` 升级可执行。继续不新增内容/OCR 全文检索、标签/收藏/评论不进 `sync_change`、M21–M23 冻结。
 - **KD13 模块分层**：`cloudfile-sdk` 管 API/认证/错误/重试/取消/配置模型/SSE/核心 DTO/路径服务；`cloudfile-transfer` 管传输；`cloudfile-store` 管状态 trait + JSON v2 + 预留 DDL/缓存 trait/LocalFs/Clock/自检；`cloudfile-sync` 管同步状态机/watch/事件/预留选择性同步与离线队列接口；`cloudfile-client` 管聚合与所有域高层服务。
 - **KD14 13 PR 与发布**：K0 规划、K1 骨架、K2a/K2b/K2c sdk、K3a/K3b transfer+CLI、K4a/K4b store/sync+CLI、K5 CLI 收口+golden、K6a/K6b Web platform、K7 文档/验收/`v0.10.0`（已按 13 PR 分批实施，验收见 [v0.10 验收](v0.10-acceptance.md)）；每 PR 独立分支/PR/merge commit，全量 CI 绿灯后合并，中间不打 tag。K7 合并后按既有流程打 `v0.10.0` tag、验证 Release workflow、更新本地容器镜像与文档证据回填。
+
+---
+
+## v0.12 大 A+B（全格式预览与 Web 能力闭环）规划决策（AB-D1–AB-D8，2027-01-02 确认）
+
+规划详情、接口规格、前端组件与 PR 拆分见 [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md)。本节记录关键取舍：
+
+- **AB-D1 基线与零迁移约束**：以 `v0.11.4`（`main` `831e2ba`）为起点，保持迁移 `0001`–`0028` 不可变且本轮 **零新增数据库迁移**；不修改 CLI 行为与客户端内核协议；M21–M23 继续冻结、M17 保持取消。
+- **AB-D2 只做 A1，A2 后端缩略图延后**：本轮交付前端在线流式播放音视频 + PDF/文本/Markdown/代码安全预览（A1）；**不向主 `cloudfile` 生产镜像引入 `ffmpeg`/`poppler`**（A2），避免镜像体积剧增与 Trivy HIGH/CRITICAL CVE 频繁阻断。A2 后续如需落地应独立评估可选媒体 Worker 镜像。
+- **AB-D3 安全白名单 `?disposition=inline` 与 XSS 隔离**：下载与公开分享内容端点默认维持 `attachment` 向后兼容；仅白名单 MIME（PDF、音视频、安全图片、`text/plain`）允许 `inline`，并强制下发 `X-Content-Type-Options: nosniff`（对 `application/pdf` 与 `text/plain` 附加 `Content-Security-Policy: sandbox`）。`text/html`、`image/svg+xml`、`application/javascript` 等永远强制 `attachment`；前端一律按源码文本预览，禁用 `dangerouslySetInnerHTML`，Markdown 渲染禁用原始 HTML；文本/代码预览上限 1 MiB（`Range: bytes=0-1048575`）。
+- **AB-D4 公开分享 Range 206 与下载计数保护**：公开分享单文件内容端点补齐单字节 `Range`（`206 Partial Content` + `Accept-Ranges: bytes`）以支持音视频拖拽进度；仅在无 `Range` 头或 `range.start == 0` 时累加公开分享下载次数，防止中段播放请求耗尽次数限制。
+- **AB-D5 只读审计查询与导出职责分离**：新增 `GET /api/v1/admin/audit`（平台管理员、分页/筛选、**不写入 `audit.exported`**），专供管理后台检索翻页；原 `GET /api/v1/admin/audit/export` 继续专职 JSON/CSV 导出并记录 `audit.exported`，避免页面翻页污染审计日志。
+- **AB-D6 前端轻量依赖策略**：二维码弹窗直接复用已安装的 `qrcode.react`（零新依赖）；大目录虚拟滚动仅引入轻量的 `@tanstack/react-virtual`（低内存 VPS 通过 `.github/workflows/update-web-lockfile.yml` 同步 lockfile）；不引入 Monaco/CodeMirror 等重型编辑器或 Tauri 依赖。
+- **AB-D7 虚拟滚动阈值与 IndexedDB 三级降级**：`FilesPage` 仅在目录条目数 `>100` 时启用虚拟滚动，`<=100` 保持原渲染路径以保证 14 张现有视觉基线零漂移；`upload-core` 引入 `IndexedDbUploadSessionStore`（24h 过期自动清理 + 兼容旧 `localStorage`），并保留 `IndexedDB` → `LocalStorage` → `Memory` 自动降级。
+- **AB-D8 文档先行与小步 PR 节奏**：先合并 AB-0 文档先行 PR（规划、决策、API 契约、架构、UI 规范、部署漂移修正、STATUS/PROGRESS/INDEX/PROJECT/Wiki），再按 AB-1（后端 API）→ AB-2（全格式预览）→ AB-3（文件请求中心与二维码）→ AB-4（Admin Webhooks/Audit）→ AB-5（虚拟滚动与 IndexedDB 续传）→ AB-6（`v0.12.0` 发布验收与回填）分批推进，每个 PR 全部 6 个 CI job 绿灯后保留 merge commit 合并。
 
 ---
 

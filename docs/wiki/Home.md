@@ -54,7 +54,8 @@
 | [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.9.0（第二阶段+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
 | [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
-| [v0.10 内核/CLI/Web 规划](../v0.10-kernel-cli-web-plan.md) | 架构/开发/评审 | 共享 Rust 内核 crate/依赖、CLI 拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分、测试与验收（K0 规划已确认，K1–K7 待实施） |
+| [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md) | 架构/开发/评审 | 全格式在线预览（A1）、安全 `inline`/只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、虚拟滚动与 IndexedDB 续传（AB-0 规划已确认，AB-1–AB-5 待实施） |
+| [v0.10 内核/CLI/Web 规划](../v0.10-kernel-cli-web-plan.md) | 架构/开发/评审 | 共享 Rust 内核 crate/依赖、CLI 拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分、测试与验收（已完成并随 `v0.10.0` 发布） |
 | [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前阶段 v0.10 方向 1 的 13 个 PR 分步进度与历史阶段 v0.9.0/v0.8.1/F4 等目标、PR 与验证记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
 | [v0.5.0 规划（Wiki）](v0.5.0-Plan.md) | 管理员/用户/开发 | v0.5.x 范围：M18 共享限流、M19 边缘/部署、M20 TOTP；M17 已取消 |
@@ -91,7 +92,8 @@
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、多队列 Worker 隔离、任务归档与指标、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/后续**
-- 公开分享水印/二维码、访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；Webhook 管理 UI；通知渠道扩展（邮件/IM/站内）
+- **未实现/后续（部分已纳入 `v0.12.0` 大 A+B 规划，AB-0 文档已确认、尚未上线）**：见 [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md)（计划交付 A1 音视频/PDF/文本/Markdown/代码在线预览、公开分享二维码、文件请求中心、Webhook 管理 UI、审计检索与导出 UI、大目录虚拟滚动与 IndexedDB 上传续传持久化；A2 后端 `ffmpeg`/`poppler` 缩略图延后）。
+- 公开分享水印/访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；搜索不做文件内容/OCR 全文检索（已有 Playwright 路由 mock 截图视觉回归门禁，未接入完整后端 E2E）
 - **v0.5.2 已发布**：M18 Redis 共享限流、M19 Nginx 分类边缘限速/真实 IP/429 透传/Compose 与外部 overlay 启动验证、M20 TOTP 安全中心（`/mfa`、账号安全中心、128-bit 恢复码、`/admin/security`）均已完成验收。M21 组织/多组织、M22 OIDC RBAC、M23 Passkey 仍冻结且不在发布声明中。M17 可观测性已取消，不再列入路线。
@@ -104,7 +106,7 @@
 - **v0.7.0 已发布（F3）**：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论（硬删除）、统一搜索（名称/可见标签/评论/收藏）与 `include` 聚合；迁移 `0021`–`0025`；详见 [F3 验收](../f3-acceptance.md) 与 [发布说明](Release-Notes.md)。
 - **v0.6.0 已发布（F2）**：统一 node 主表与引用/权限/回收站；`/api/v1` 多态路径与 `nodeType` 清理为 `nodeId` + `kind`；同步游标 v2；`0018`–`0020` 迁移；升级前停机备份，详见 [F2 验收](../f2-acceptance.md) 与 [API 契约](../api-contract.md) 第 13 节。
 - **v0.5.13 已发布（F1）**：统一配置 schema/严格启动校验/失败退出、capabilities 同源配置、配置文档与 `.env.example` 生成/CI 漂移检查、生产/开发/测试差异矩阵；无新增业务 API/数据库迁移/Web 界面变更。见 [配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
-- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.10.1`，M21-M23 冻结能力勿用于生产
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.11.4`，M21-M23 冻结能力勿用于生产
 
 ## 5. 重要安全提示
 

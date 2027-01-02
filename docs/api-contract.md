@@ -282,3 +282,44 @@
    - 关键孤儿/跨租户引用可用 `cloudfile db check` 先排查；`0019` 会在 `node_grant`、`share_link`、`dav_lock`、`file_version`、`upload_session`、`file_request`、`upload_version_target`、`copy_job` 发现缺失/跨租户/kind 不匹配时中止迁移并报错，需先修复数据。
 4. 启动 `v0.6.0`（执行 append-only 迁移 `0018`→`0019`→`0020`），随后执行 `cloudfile db check`、`cloudfile config check --role api --json` 与 HTTP/HTTPS/WebDAV/分享/回收站/sync 冒烟。
 5. 回滚：停止 `v0.6.0`，恢复升级前的数据库备份与对象存储，再启动 `v0.5.13` 镜像；不支持 `v0.6.0` 数据直接降级到旧 schema。
+
+## 14. v0.12.0 大 A+B API 增量规划（规划中，未实现）
+
+> 状态：**规划中（未实现）**。以下契约将在 AB-1 分支落地，并通过 CI `generated-api-contract` artifact 同步 `openapi/openapi.json` 与 `web/src/api/schema.d.ts`；本轮**零数据库迁移**（维持 `0001`–`0028`）。详见 [v0.12 大 A+B 规划](v0.12-preview-web-closure-plan.md)。
+
+### 14.1 内容安全内联预览（`?disposition=inline`）
+
+- 适用端点：
+  - `GET /api/v1/files/{file_id}/content`
+  - `GET /api/v1/public/shares/{token}/content`
+  - `GET /api/v1/public/shares/{token}/entries/{file_id}/content`
+- 查询参数：`disposition`（可选，`attachment` 默认或 `inline`；非法值返回 `400 bad_request`）。
+- 安全白名单：仅当文件有效 `content_type` 属于以下列表时返回 `Content-Disposition: inline`：
+  - `application/pdf`
+  - `video/mp4`、`video/webm`、`video/ogg`
+  - `audio/mpeg`、`audio/mp4`、`audio/ogg`、`audio/wav`、`audio/webm`、`audio/flac`
+  - `image/jpeg`、`image/png`、`image/webp`、`image/gif`
+  - `text/plain`
+- 安全响应头：
+  - 返回 `inline` 时强制附带 `X-Content-Type-Options: nosniff`；
+  - 对 `application/pdf` 与 `text/plain` 强制附带 `Content-Security-Policy: sandbox`；
+  - `text/html`、`image/svg+xml`、`application/javascript`、`application/xhtml+xml`、`text/xml` 等不在白名单内的类型**永远强制返回 `attachment`**（并附带 `nosniff`），防止同源 XSS。
+
+### 14.2 公开分享单文件单字节 `Range` 支持
+
+- 适用端点：`GET /api/v1/public/shares/{token}/content` 与 `GET /api/v1/public/shares/{token}/entries/{file_id}/content`。
+- 行为：复用 `download::parse_range_header`；支持单字节范围 `Range: bytes=<start>-<end>`，返回 `206 Partial Content`、`Accept-Ranges: bytes`、`Content-Range` 与 `Content-Length`；非法范围返回 `400`/`416`。
+- 下载计数保护：仅在无 `Range` 头或 `range.start == 0` 时累加公开分享下载次数，避免音视频拖拽进度条的多段请求误耗尽次数上限。
+
+### 14.3 只读管理员审计分页查询 `GET /api/v1/admin/audit`
+
+- 权限：平台管理员（`require_platform_admin`）+ `spaces:read` scope。
+- 职责边界：**只读查询，不写入 `audit.exported`**；CSV/JSON 文件导出继续使用既有 `GET /api/v1/admin/audit/export`（保留 `audit.exported` 审计）。
+- 查询参数：
+  - `from`（可选 `DateTime<Utc>`）：起始时间（含）
+  - `to`（可选 `DateTime<Utc>`）：结束时间（含；晚于 `from` 约束校验，`from > to` 返回 `400`）
+  - `action`（可选 `String`）：精确动作名过滤
+  - `actorUserId`（可选 `Uuid`）：操作者过滤
+  - `limit`（可选 `i64`，默认 `50`，范围 `1..=200`）
+  - `offset`（可选 `i64`，默认 `0`，`>= 0`）
+- 响应 `200 AdminAuditListResponse`（`camelCase`）：`{ items: ActivityEventDto[], total: number, limit: number, offset: number }`；限定当前租户并排除 `webhook.created`/`webhook.deleted` 敏感元数据事件，按 `created_at DESC, id DESC` 排序。
