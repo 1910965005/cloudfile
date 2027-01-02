@@ -4673,3 +4673,102 @@ label > span {
   flex: 1;
   min-width: 0;
 }
+
+/* ==========================================================================
+   AB-4: Admin Webhooks & Audit Log pages
+   ========================================================================== */
+.webhook-secret-card {
+  border-color: var(--color-warning, var(--color-accent));
+  background: var(--color-surface-secondary);
+}
+
+.webhook-url-cell code {
+  display: inline-block;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.webhook-events-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.webhook-event-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-secondary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-xs);
+}
+
+.delivery-list {
+  display: grid;
+  gap: 10px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.delivery-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-secondary);
+}
+
+.delivery-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delivery-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: var(--font-size-sm);
+}
+
+.delivery-payload-details summary {
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  color: var(--color-accent);
+}
+
+.delivery-payload-pre,
+.audit-metadata-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.audit-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.audit-target-cell code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.audit-metadata-row td {
+  background: var(--color-surface-secondary);
+}
