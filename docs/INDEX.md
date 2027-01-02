@@ -20,8 +20,8 @@
 
 | 文档 | 状态 | 内容 |
 | --- | --- | --- |
-| [v0.12 大 A+B：全格式在线预览与 Web 能力闭环规划](v0.12-preview-web-closure-plan.md) | AB-0–AB-5 已合并（待 AB-6 发布验收） | A1 多格式在线预览（音视频/PDF/文本/MD/代码）、安全 `inline`、只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、大目录虚拟滚动、IndexedDB 续传、AB-0~AB-6 PR 拆分（零新迁移，A2 延后） |
-| [v0.12.0 大 A+B 验收](v0.12.0-acceptance.md) | 发布准备中（AB-0–AB-5 已合并，待 Release 验收） | PR #88–#93 实现范围、安全红线、CI 门禁记录与升级回滚边界 |
+| [v0.12 大 A+B：全格式在线预览与 Web 能力闭环规划](v0.12-preview-web-closure-plan.md) | 已完成并随 `v0.12.0` 发布 | A1 多格式在线预览（音视频/PDF/文本/MD/代码）、安全 `inline`、只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、大目录虚拟滚动、IndexedDB 续传、AB-0~AB-6 PR 拆分（零新迁移，A2 延后） |
+| [v0.12.0 大 A+B 验收](v0.12.0-acceptance.md) | 已完成发布验收（`v0.12.0` tag `bd0b17e`，Release run `53255970541`） | PR #88–#94 实现范围、安全红线、CI 门禁与 Release/本地容器验收记录 |
 | [v0.10 方向 1：共享 Rust 内核/CLI 拆分/Web 平台边界规划](v0.10-kernel-cli-web-plan.md) | K0–K7 已实施并验收（见验收记录） | 目标/非目标、内核 crate 边界与依赖、域服务下沉、v2 同步状态格式、SQLite/内容缓存 DDL 预留、SSE watch、强类型契约、Web `PlatformProvider`、13 个 PR 拆分与验收、风险与后续交接 |
 | [架构设计](architecture.md) | 当前有效（v0.9.1 实现基线 + v0.10 规划第 34 节） | 总体架构、模块边界、各子系统、v0.8 首批能力实现收敛、v0.9 加固与 v0.10 客户端内核规划边界 |
 | [架构总览（Wiki）](wiki/Architecture-Overview.md) | 当前有效 | 面向开发者/评审的架构摘要、进程拓扑、模块地图、核心数据流与数据模型速览 |
@@ -56,7 +56,7 @@
 | [v0.10.2 Web 交互与共享/回收站增强验收](v0.10.2-acceptance.md) | 已完成发布验收（`v0.10.2` tag `f53cff7`，Release run `53011779415`） | 文件选择/双击、网格缩略图、标签自动应用、共享信息/资料页、回收站只读详情、设置导航
 | [v0.10.3 CLI 路径语义与命令体验验收](v0.10.3-acceptance.md) | 已完成发布验收（`v0.10.3` tag `52021f9`，Release run `53016782533`） | 默认空间/`default:` 别名、位置目标 upload、目录语义 download、自动父目录 mkdir、Windows shell 路径与帮助示例
 | [v0.11.4 Web 体验/回收站/公开资料验收](v0.11.4-acceptance.md) | 已完成发布验收（`v0.11.4` tag `2f36a95`，Release run `53144577097`） | 悬停复选框与内联批量栏、网格 md 预览、实心文件夹图标、完整公开资料、回收站子页面/只读预览、上传队列 toggle、标签搜索多选、设置布局与导航防位移
-| [当前状态](STATUS.md) | **唯一状态源** | `v0.12.0` 发布准备中、`v0.11.4` 上一已发布基线、M21-M23 冻结、M17 取消与已知缺口 |
+| [当前状态](STATUS.md) | **唯一状态源** | `v0.12.0` 已发布基线、M21-M23 冻结、M17 取消与已知缺口 |
 | [v0.5.0 规划与设计](v0.5.0-planning.md) | M18/M19/M20 完成 | Redis 共享限流、Nginx 分类限速与 Compose 启动基线、TOTP；M17 已取消；Redis SSE 移出；组织/OIDC RBAC/Passkey 冻结 |
 
 ## 3. 规划、成本与运维
@@ -75,7 +75,7 @@
 ## 4. 测试与验证状态
 
 - GitHub Actions CI（`.github/workflows/ci.yml`）在 PR/push 到 `main` 时执行：`Rust workspace + integration`（含迁移校验/升级测试、配置 schema/漂移测试、CLI mock 测试与 `config check --role all --json`）、`OpenAPI contract + Web`（含配置文档/`.env.example` 生成 diff 检查、Web 类型检查/Vitest/构建与 Playwright 视觉回归）、`Edge limits config + container regression`、`Supply chain gates`（`cargo deny`）与 `Current-source Compose + overlays`（含镜像扫描、源码/overlay 冒烟、API 容器内 `config check`、`db check` 与备份恢复演练）。
-- 当前版本为 `v0.11.4` Web 体验/回收站/公开资料（已发布，tag `2f36a95`，Release run `53144577097`；见 [v0.11.4 验收](v0.11.4-acceptance.md)）；历史 `v0.10.3` CLI 路径语义与命令体验已发布（tag `52021f9`，Release run `53016782533`）；历史 `v0.10.2` Web 交互与共享/回收站增强已发布（tag `f53cff7`，Release run `53011779415`）；历史 `v0.10.1` P0-1 上传事务边界修复已发布（tag `227a6f0`，Release run `52857119699`）；历史基线 `v0.10.0`（方向 1 基础批次，见 [v0.10 验收](v0.10-acceptance.md)）、`v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）及更早版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
+- 当前版本为 `v0.12.0` 大 A+B（已发布，tag `bd0b17e`，Release run `53255970541`；见 [v0.12.0 验收](v0.12.0-acceptance.md)）；历史 `v0.11.4` Web 体验/回收站/公开资料已发布（tag `2f36a95`，Release run `53144577097`；见 [v0.11.4 验收](v0.11.4-acceptance.md)）；历史 `v0.10.3` CLI 路径语义与命令体验已发布（tag `52021f9`，Release run `53016782533`）；历史 `v0.10.2` Web 交互与共享/回收站增强已发布（tag `f53cff7`，Release run `53011779415`）；历史 `v0.10.1` P0-1 上传事务边界修复已发布（tag `227a6f0`，Release run `52857119699`）；历史基线 `v0.10.0`（方向 1 基础批次，见 [v0.10 验收](v0.10-acceptance.md)）、`v0.9.0`（第二阶段增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18/M19/M20）及更早版本。状态与验证结论统一记录在 [STATUS.md](STATUS.md)，不再在各文档复制“最近 CI 提交”。
 - Playwright 视觉回归（路由 mock 截图，13 张 Linux 基线）已接入 `OpenAPI contract + Web` CI 门禁；v0.10 K6 要求 13 张基线零差异。现有质量门禁由 Rust 测试、契约/类型漂移检查、Web Vitest/独立测试、视觉回归、边缘容器回归与 Compose/当前源码/外部 overlay 冒烟承担；v0.10 K1 起增加 Linux-only `kernel` job（内核测试/边界检查）。未接入完整后端 Playwright E2E；已知缺口见 [STATUS.md](STATUS.md)。
 
 ## 5. 文档维护要求
