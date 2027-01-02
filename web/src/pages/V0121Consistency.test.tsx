@@ -173,7 +173,9 @@ describe("v0.12.1 UX consistency, UUID search, and persistent nav", () => {
     renderAppAt(`/search?q=${fileAId}&scope=id`);
     expect(await screen.findByText("audio-note.mp3")).toBeInTheDocument();
     expect(screen.getByLabelText("匹配范围")).toHaveValue("id");
-    expect(screen.getByText(/节点 ID/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("table", { name: "搜索结果" })).getByText(/节点 ID/),
+    ).toBeInTheDocument();
     expect(
       calls.some(
         (call) =>

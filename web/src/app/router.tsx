@@ -258,6 +258,13 @@ const uploadsSettingsRoute = createRoute({
   component: UploadSettingsPage,
 });
 
+const asSearchString = (value: unknown): string | undefined =>
+  typeof value === "string"
+    ? value
+    : typeof value === "boolean" || typeof value === "number"
+      ? String(value)
+      : undefined;
+
 const searchRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "search",
@@ -272,13 +279,13 @@ const searchRoute = createRoute({
     tagIds?: string;
     tagId?: string;
   } => ({
-    q: typeof search.q === "string" ? search.q : undefined,
-    kind: typeof search.kind === "string" ? search.kind : undefined,
-    scope: typeof search.scope === "string" ? search.scope : undefined,
-    favorite: typeof search.favorite === "string" ? search.favorite : undefined,
-    hasComments: typeof search.hasComments === "string" ? search.hasComments : undefined,
-    tagIds: typeof search.tagIds === "string" ? search.tagIds : undefined,
-    tagId: typeof search.tagId === "string" ? search.tagId : undefined,
+    q: asSearchString(search.q),
+    kind: asSearchString(search.kind),
+    scope: asSearchString(search.scope),
+    favorite: asSearchString(search.favorite),
+    hasComments: asSearchString(search.hasComments),
+    tagIds: asSearchString(search.tagIds),
+    tagId: asSearchString(search.tagId),
   }),
   component: SearchPage,
 });
