@@ -521,7 +521,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
       throw new UploadAbortError();
     }
 
-    const stored = store.get(key);
+    const stored = await store.get(key);
     if (stored) {
       uploadId = stored.uploadId;
       let existing: UploadSessionDto | null = null;
@@ -534,7 +534,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
         );
       } catch (error) {
         if (error instanceof UploadCoreError && error.status === 404) {
-          store.remove(key);
+          await store.remove(key);
           uploadId = null;
         } else if (isAbortError(error)) {
           throw new UploadAbortError();
@@ -544,7 +544,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
       }
       if (existing) {
         if (!storedSessionMatches(stored, existing, options)) {
-          store.remove(key);
+          await store.remove(key);
           uploadId = null;
         } else if (existing.status === "committed") {
           session = existing;
@@ -554,7 +554,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
             `/api/v1/uploads/${existing.id}/complete`,
             { method: "POST", signal },
           );
-          store.remove(key);
+          await store.remove(key);
           report(
             "completed",
             file.size,
@@ -572,7 +572,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
           session = existing;
           resumed = true;
         } else {
-          store.remove(key);
+          await store.remove(key);
           uploadId = null;
         }
       }
@@ -599,7 +599,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
       );
       session = created;
       uploadId = created.id;
-      store.set(
+      await store.set(
         key,
         storedSessionFromCreate(created, {
           spaceId,
@@ -787,7 +787,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
       retryDelayMs,
       signal,
     );
-    store.remove(key);
+    await store.remove(key);
     report("completed", file.size, totalParts, totalParts);
     return {
       file: completed.file,
@@ -807,7 +807,7 @@ export async function uploadFile(options: UploadOptions): Promise<UploadResult> 
           // The upload may already be terminal; cancellation stays best-effort.
         }
       }
-      store.remove(key);
+      await store.remove(key);
       throw new UploadAbortError();
     }
     throw error;

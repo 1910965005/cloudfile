@@ -57,6 +57,11 @@ import { RenameDialog } from "../components/RenameDialog";
 import { ShareDialog } from "../components/ShareDialog";
 import { UploadVersionDialog } from "../components/UploadVersionDialog";
 import { FileRequestDialog } from "../components/FileRequestDialog";
+import {
+  VIRTUAL_SCROLL_THRESHOLD,
+  VirtualizedFileGrid,
+  VirtualizedFileList,
+} from "../components/VirtualizedFileEntries";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
 import { isPreviewableFile } from "../preview-utils";
@@ -909,29 +914,24 @@ export function FilesPage() {
           ) : null}
         </div>
       ) : view === "list" ? (
-        <div
-          className="file-table"
-          role="table"
-          aria-label="目录内容"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setSelectedIds(new Set());
-          }}
-        >
-          <div className="file-row file-row-head" role="row">
-            <span className="file-select-cell">
-              <input
-                type="checkbox"
-                aria-label="选择全部当前结果"
-                checked={allVisibleSelected}
-                onChange={toggleSelectAllVisible}
-              />
-            </span>
-            <span>名称</span>
-            <span>大小</span>
-            <span>修改时间</span>
-            <span className="actions-col">操作</span>
-          </div>
-          {visibleEntries.map((entry) => (
+        (() => {
+          const listHeader = (
+            <div className="file-row file-row-head" role="row">
+              <span className="file-select-cell">
+                <input
+                  type="checkbox"
+                  aria-label="选择全部当前结果"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                />
+              </span>
+              <span>名称</span>
+              <span>大小</span>
+              <span>修改时间</span>
+              <span className="actions-col">操作</span>
+            </div>
+          );
+          const renderListRow = (entry: EntryWithMeta) => (
             <div
               className={`file-row${selectedIds.has(entry.id) ? " selected" : ""}`}
               role="row"
@@ -1043,18 +1043,36 @@ export function FilesPage() {
                 />
               </div>
             </div>
-          ))}
-        </div>
+          );
+
+          if (visibleEntries.length > VIRTUAL_SCROLL_THRESHOLD) {
+            return (
+              <VirtualizedFileList
+                entries={visibleEntries}
+                header={listHeader}
+                renderRow={renderListRow}
+                onClearSelection={() => setSelectedIds(new Set())}
+              />
+            );
+          }
+
+          return (
+            <div
+              className="file-table"
+              role="table"
+              aria-label="目录内容"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedIds(new Set());
+              }}
+            >
+              {listHeader}
+              {visibleEntries.map(renderListRow)}
+            </div>
+          );
+        })()
       ) : (
-        <div
-          className="file-grid"
-          role="listbox"
-          aria-label="目录内容"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setSelectedIds(new Set());
-          }}
-        >
-          {visibleEntries.map((entry) => (
+        (() => {
+          const renderGridCard = (entry: EntryWithMeta) => (
             <article
               className={`file-card${selectedIds.has(entry.id) ? " selected" : ""}`}
               role="option"
@@ -1155,8 +1173,31 @@ export function FilesPage() {
                 />
               </div>
             </article>
-          ))}
-        </div>
+          );
+
+          if (visibleEntries.length > VIRTUAL_SCROLL_THRESHOLD) {
+            return (
+              <VirtualizedFileGrid
+                entries={visibleEntries}
+                renderCard={renderGridCard}
+                onClearSelection={() => setSelectedIds(new Set())}
+              />
+            );
+          }
+
+          return (
+            <div
+              className="file-grid"
+              role="listbox"
+              aria-label="目录内容"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedIds(new Set());
+              }}
+            >
+              {visibleEntries.map(renderGridCard)}
+            </div>
+          );
+        })()
       )}
 
       {liveDetails ? (

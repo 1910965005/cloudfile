@@ -16,6 +16,9 @@ import {
   UPLOAD_PREFERENCES_EVENT,
 } from "../features/uploads/preferences";
 import {
+  clearAllResumableSessions,
+  listResumableSessions,
+  type StoredUploadSessionRecord,
   UploadAbortError,
   type UploadMode,
   type UploadProgress,
@@ -119,6 +122,7 @@ export function UploadManager({
   const [dragging, setDragging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [preparationError, setPreparationError] = useState<string | null>(null);
+  const [resumableSessions, setResumableSessions] = useState<StoredUploadSessionRecord[]>([]);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const controllers = useRef(new Map<string, AbortController>());
@@ -328,6 +332,41 @@ export function UploadManager({
     }
   }, []);
 
+  const taskStatusSignature = tasks
+    .map((task) => `${task.id}:${task.status}`)
+    .join("|");
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let cancelled = false;
+    void listResumableSessions()
+      .then((records) => {
+        if (!cancelled) {
+          setResumableSessions(records);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResumableSessions([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, taskStatusSignature]);
+
+  async function handleClearResumable() {
+    try {
+      await clearAllResumableSessions();
+      setResumableSessions([]);
+      toast.notify("已清理未完成上传记录", "success");
+    } catch {
+      toast.notify("清理未完成上传记录失败", "error");
+    }
+  }
+
   function handlePickedFiles(files: File[]) {
     if (!canEdit || !spaceId || files.length === 0) return;
     const sources = collectFileSources(files);
@@ -392,6 +431,20 @@ export function UploadManager({
   }
 
   const activeCount = tasks.filter((task) => activeStatus(task.status)).length;
+  const visibleResumable = resumableSessions.filter(
+    (record) =>
+      !tasks.some(
+        (task) =>
+          task.spaceId === record.session.spaceId &&
+          (task.parentId ?? null) === (record.session.parentId ?? null) &&
+          task.file.name === record.session.name &&
+          task.file.size === record.session.sizeBytes,
+      ),
+  );
+  const resumablePreview = visibleResumable
+    .slice(0, 2)
+    .map((record) => record.session.name)
+    .join("、");
 
   const canUpload = canEdit && Boolean(spaceId);
 
@@ -480,6 +533,27 @@ export function UploadManager({
           </p>
         )}
       </div>
+
+      {visibleResumable.length > 0 ? (
+        <div className="upload-resumable-banner" role="status">
+          <div className="upload-resumable-copy">
+            <strong>
+              发现 {visibleResumable.length} 个未完成上传，重新选择同名文件即可断点续传
+            </strong>
+            <span className="cell-muted">
+              {resumablePreview}
+              {visibleResumable.length > 2 ? ` 等 ${visibleResumable.length} 项` : ""}
+            </span>
+          </div>
+          <button
+            className="text-button"
+            type="button"
+            onClick={() => void handleClearResumable()}
+          >
+            清理记录
+          </button>
+        </div>
+      ) : null}
 
       {tasks.length === 0 ? (
         <p className="upload-empty">尚未添加文件。每个分片都会显示进度，失败后可重试或取消。</p>
