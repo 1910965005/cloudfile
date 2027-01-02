@@ -3,9 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PreviewDialog } from "./components/PreviewDialog";
-import { PublicSharePage } from "./pages/PublicSharePage";
-import { MAX_TEXT_PREVIEW_BYTES } from "./preview-utils";
+import { PreviewDialog } from "./PreviewDialog";
+import { PublicSharePage } from "../pages/PublicSharePage";
+import { MAX_TEXT_PREVIEW_BYTES } from "../preview-utils";
 
 function renderWithQuery(ui: ReactElement) {
   const queryClient = new QueryClient({
