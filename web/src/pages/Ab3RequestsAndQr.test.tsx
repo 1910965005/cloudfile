@@ -273,11 +273,15 @@ describe("AB-3 /shares?tab=requests File Request Center", () => {
     renderAppAt("/shares?tab=requests");
 
     const table = (await screen.findByText("提交发票")).closest("table")!;
-    expect(within(table).getByText("生效中")).toBeInTheDocument();
-    expect(within(table).getByText("已过期")).toBeInTheDocument();
-    expect(within(table).getByText("已撤销")).toBeInTheDocument();
-    expect(within(table).getByText("application/pdf、image/*")).toBeInTheDocument();
-    expect(within(table).getByText("不限制")).toBeInTheDocument();
+    const activeRow = within(table).getByText("提交发票").closest("tr")!;
+    const expiredRow = within(table).getByText("已过期收集").closest("tr")!;
+    const revokedRow = within(table).getByText("已撤销收集").closest("tr")!;
+    expect(within(activeRow).getByText("生效中")).toBeInTheDocument();
+    expect(within(activeRow).getByText("application/pdf、image/*")).toBeInTheDocument();
+    expect(within(expiredRow).getByText("已过期")).toBeInTheDocument();
+    expect(within(expiredRow).getByText("不限制")).toBeInTheDocument();
+    expect(within(revokedRow).getByText("已撤销")).toBeInTheDocument();
+    expect(within(revokedRow).getByText("application/pdf、image/*")).toBeInTheDocument();
 
     // Revoke with confirmation
     fireEvent.click(screen.getByRole("button", { name: "撤销文件请求 提交发票" }));
