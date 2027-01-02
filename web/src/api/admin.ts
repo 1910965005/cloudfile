@@ -1,3 +1,4 @@
+import { getPlatform } from "../platform";
 import { api } from "./client";
 import type { components } from "./schema";
 
@@ -6,6 +7,12 @@ export type SpaceQuotaDto = components["schemas"]["SpaceQuotaDto"];
 export type EmergencyModeStatusResponse =
   components["schemas"]["EmergencyModeStatusResponse"];
 export type EmergencyModeDto = components["schemas"]["EmergencyModeDto"];
+export type WebhookDto = components["schemas"]["WebhookDto"];
+export type WebhookCreatedResponse = components["schemas"]["WebhookCreatedResponse"];
+export type WebhookDeliveryDto = components["schemas"]["WebhookDeliveryDto"];
+export type CreateWebhookRequest = components["schemas"]["CreateWebhookRequest"];
+export type AdminAuditListResponse = components["schemas"]["AdminAuditListResponse"];
+export type AuditEventDto = components["schemas"]["ActivityEventDto"];
 
 function errorMessage(error: unknown, status: number, prefix: string): string {
   if (typeof error === "object" && error !== null && "error" in error) {
@@ -90,4 +97,94 @@ export async function deactivateEmergencyMode(): Promise<EmergencyModeDto> {
     throw new Error(errorMessage(error, response.status, "解除应急模式失败"));
   }
   return data;
+}
+
+export async function fetchAdminWebhooks(): Promise<WebhookDto[]> {
+  const { data, error, response } = await api.GET("/api/v1/webhooks");
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "Webhook 列表请求失败"));
+  }
+  return data;
+}
+
+export async function createAdminWebhook(
+  body: CreateWebhookRequest,
+): Promise<WebhookCreatedResponse> {
+  const { data, error, response } = await api.POST("/api/v1/webhooks", { body });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "创建 Webhook 失败"));
+  }
+  return data;
+}
+
+export async function deleteAdminWebhook(webhookId: string): Promise<void> {
+  const { error, response } = await api.DELETE("/api/v1/webhooks/{webhook_id}", {
+    params: { path: { webhook_id: webhookId } },
+  });
+  if (!response.ok) {
+    throw new Error(errorMessage(error, response.status, "删除 Webhook 失败"));
+  }
+}
+
+export async function fetchWebhookDeliveries(
+  webhookId: string,
+  limit = 100,
+): Promise<WebhookDeliveryDto[]> {
+  const { data, error, response } = await api.GET(
+    "/api/v1/webhooks/{webhook_id}/deliveries",
+    {
+      params: {
+        path: { webhook_id: webhookId },
+        query: { limit },
+      },
+    },
+  );
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "Webhook 投递记录请求失败"));
+  }
+  return data;
+}
+
+export interface AdminAuditQueryInput {
+  from?: string;
+  to?: string;
+  action?: string;
+  actorUserId?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function fetchAdminAudit(
+  query: AdminAuditQueryInput = {},
+): Promise<AdminAuditListResponse> {
+  const { data, error, response } = await api.GET("/api/v1/admin/audit", {
+    params: {
+      query: {
+        from: query.from || undefined,
+        to: query.to || undefined,
+        action: query.action?.trim() || undefined,
+        actorUserId: query.actorUserId?.trim() || undefined,
+        limit: query.limit ?? 50,
+        offset: query.offset ?? 0,
+      },
+    },
+  });
+  if (!response.ok || !data) {
+    throw new Error(errorMessage(error, response.status, "审计日志请求失败"));
+  }
+  return data;
+}
+
+export function adminAuditExportUrl(query: {
+  format: "json" | "csv";
+  from?: string;
+  to?: string;
+  action?: string;
+}): string {
+  const params = new URLSearchParams();
+  params.set("format", query.format);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.action?.trim()) params.set("action", query.action.trim());
+  return getPlatform().media.mediaUrl(`/api/v1/admin/audit/export?${params.toString()}`);
 }

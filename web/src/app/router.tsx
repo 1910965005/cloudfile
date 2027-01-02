@@ -16,10 +16,12 @@ import { fetchSpaces } from "../api/workspace";
 import { AccountSettingsPage } from "../pages/AccountSettingsPage";
 import { ActivityPage } from "../pages/ActivityPage";
 import { DeviceAuthorizationPage } from "../pages/DeviceAuthorizationPage";
+import { AdminAuditPage } from "../pages/AdminAuditPage";
 import { AdminEmergencyPage } from "../pages/AdminEmergencyPage";
 import { AdminPage } from "../pages/AdminPage";
 import { AdminQuotaPage } from "../pages/AdminQuotaPage";
 import { AdminSecurityPage } from "../pages/AdminSecurityPage";
+import { AdminWebhooksPage } from "../pages/AdminWebhooksPage";
 import { FavoritesPage } from "../pages/FavoritesPage";
 import { FilesPage } from "../pages/FilesPage";
 import { LoginPage } from "../pages/LoginPage";
@@ -331,6 +333,18 @@ const adminEmergencyRoute = createRoute({
   component: AdminEmergencyPage,
 });
 
+const adminWebhooksRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/webhooks",
+  component: AdminWebhooksPage,
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  path: "admin/audit",
+  component: AdminAuditPage,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -361,6 +375,8 @@ const routeTree = rootRoute.addChildren([
     adminQuotaRoute,
     adminSecurityRoute,
     adminEmergencyRoute,
+    adminWebhooksRoute,
+    adminAuditRoute,
   ]),
 ]);
 
