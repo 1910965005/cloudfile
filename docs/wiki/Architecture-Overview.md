@@ -144,3 +144,11 @@ api
 ## F3（v0.7.0）模块补充
 
 新增 `authz`（统一权限/deny/过期解释与可见节点 CTE）、`tags`（空间字典+个人标签+node_tag）、`favorites`、`comments` 模块，并重构 `http::search` 为名称/标签/评论统一搜索与批量聚合；`http::metadata` 支持 `include=tags,favorite,commentCount`。标签/收藏/评论与搜索索引通过 append-only 迁移 `0021`–`0025` 引入；公共同步流不承载标签/收藏/评论。不做文件内容/OCR 全文检索。
+
+## v0.12 大 A+B 架构演进规划（规划中，未实现）
+
+> 状态：**规划中（AB-0 文档已确认，AB-1–AB-5 待实施，尚未上线）**。详见 [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md)。
+
+- **零迁移、零重媒体依赖**：保持 `0001`–`0028` 数据库迁移不变；A2（后端 `ffmpeg`/`poppler` 缩略图）延后，维持轻量 `cloudfile` 主镜像。
+- **后端增量边界**：下载与公开分享单文件端点增加严格白名单 `?disposition=inline`（`nosniff` + PDF/文本 `CSP: sandbox`；HTML/SVG 等永远强制 `attachment`）与公开单字节 `Range` 206（中段不计次）；新增只读 `GET /api/v1/admin/audit` 与导出端点解耦。
+- **前端预览与闭环**：统一 `PreviewDialog` 支持音视频/PDF/Markdown/文本/代码（源码模式防 XSS + 1 MiB Range 上限）；补齐 `/shares?tab=requests`、`QrCodeDialog`（复用 `qrcode.react`）、`/admin/webhooks`、`/admin/audit`；`FilesPage` 对 `>100` 条目录启用 `@tanstack/react-virtual` 虚拟滚动，`upload-core` 引入 `IndexedDbUploadSessionStore`（三级降级与 24h 清理）。
