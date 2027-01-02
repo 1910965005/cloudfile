@@ -258,13 +258,6 @@ const uploadsSettingsRoute = createRoute({
   component: UploadSettingsPage,
 });
 
-const asSearchString = (value: unknown): string | undefined =>
-  typeof value === "string"
-    ? value
-    : typeof value === "boolean" || typeof value === "number"
-      ? String(value)
-      : undefined;
-
 const searchRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "search",
@@ -274,19 +267,35 @@ const searchRoute = createRoute({
     q?: string;
     kind?: string;
     scope?: string;
-    favorite?: string;
-    hasComments?: string;
+    favorite?: boolean | string;
+    hasComments?: boolean | string;
     tagIds?: string;
     tagId?: string;
-  } => ({
-    q: asSearchString(search.q),
-    kind: asSearchString(search.kind),
-    scope: asSearchString(search.scope),
-    favorite: asSearchString(search.favorite),
-    hasComments: asSearchString(search.hasComments),
-    tagIds: asSearchString(search.tagIds),
-    tagId: asSearchString(search.tagId),
-  }),
+  } => {
+    const out: {
+      q?: string;
+      kind?: string;
+      scope?: string;
+      favorite?: boolean | string;
+      hasComments?: boolean | string;
+      tagIds?: string;
+      tagId?: string;
+    } = {};
+    if (typeof search.q === "string" || typeof search.q === "number") {
+      out.q = String(search.q);
+    }
+    if (typeof search.kind === "string") out.kind = search.kind;
+    if (typeof search.scope === "string") out.scope = search.scope;
+    if (typeof search.favorite === "boolean" || typeof search.favorite === "string") {
+      out.favorite = search.favorite;
+    }
+    if (typeof search.hasComments === "boolean" || typeof search.hasComments === "string") {
+      out.hasComments = search.hasComments;
+    }
+    if (typeof search.tagIds === "string") out.tagIds = search.tagIds;
+    if (typeof search.tagId === "string") out.tagId = search.tagId;
+    return out;
+  },
   component: SearchPage,
 });
 
