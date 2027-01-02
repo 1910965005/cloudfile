@@ -259,7 +259,8 @@ describe("AB-4 /admin/audit", () => {
 
     renderAppAt("/admin/audit");
 
-    const table = (await screen.findByText("Admin User")).closest("table")!;
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("Admin User")).toBeInTheDocument();
     expect(within(table).getByText("file.created")).toBeInTheDocument();
 
     // Expand metadata JSON
@@ -268,7 +269,7 @@ describe("AB-4 /admin/audit", () => {
 
     // Paginate to page 2 (offset=50)
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    expect(await screen.findByText("share.revoked")).toBeInTheDocument();
+    expect(await within(table).findByText("share.revoked")).toBeInTheDocument();
     expect(
       calls.some(
         (call) =>
