@@ -60,24 +60,25 @@ describe("AB-5 FilesPage virtual scrolling", () => {
   });
 
   it("virtualizes list and grid views when entries count > 100 (2000 items)", async () => {
-    const originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
-      this: Element,
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement,
     ) {
-      if (this.classList.contains("file-virtual-viewport")) {
-        return {
-          width: 1024,
-          height: 600,
-          top: 0,
-          left: 0,
-          right: 1024,
-          bottom: 600,
-          x: 0,
-          y: 0,
-          toJSON: () => ({}),
-        } as DOMRect;
-      }
-      return originalGetBoundingClientRect.call(this);
+      return this.classList.contains("file-virtual-viewport") ? 600 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("file-virtual-viewport") ? 1024 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("file-virtual-viewport") ? 600 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("file-virtual-viewport") ? 1024 : 0;
     });
 
     const entries = makeEntries(2000);
