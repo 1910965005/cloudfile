@@ -875,13 +875,18 @@ pub async fn get_public_share_content(
         .transpose()?;
     let db = database(&state)?;
     let access = public_access_token(&headers, &token);
-    let (file, range) =
-        match share::public_file_share_with_range(db, &token, access.as_deref(), range_header).await
-        {
-            Ok(result) => result,
-            Err(ShareError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
-            Err(error) => return Err(error.into()),
-        };
+    let (file, range) = match share::public_file_share_with_range(
+        db,
+        &token,
+        access.as_deref(),
+        range_header,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(ShareError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
+        Err(error) => return Err(error.into()),
+    };
     shared_file_response(&state, file, range, disposition_mode).await
 }
 

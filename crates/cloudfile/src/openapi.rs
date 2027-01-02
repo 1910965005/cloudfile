@@ -51,9 +51,8 @@ use crate::http::{
         CreateShareLinkRequest, CreatedShareLinkResponse, NodeGrantDto, OutgoingShareDto,
         PublicDownloadQuery, PublicLinkItemDto, PublicLinkListQuery, PublicManifestDto,
         PublicManifestEntryDto, PublicManifestQuery, PublicShareContentQuery, PublicShareDto,
-        PublicShareEntryDto,
-        PublicShareUnlockResponse, PublicUnlockRequest, ReceivedShareDto, ShareLinkDto,
-        ShareListQuery, SharedByDto, UpdateShareLinkRequest,
+        PublicShareEntryDto, PublicShareUnlockResponse, PublicUnlockRequest, ReceivedShareDto,
+        ShareLinkDto, ShareListQuery, SharedByDto, UpdateShareLinkRequest,
     },
     spaces::{
         CreateTeamRequest, CreateTeamSpaceRequest, DirectoryQuery, DirectoryTeamDto,

@@ -1172,7 +1172,7 @@ pub async fn resolve_public_download(
                 "entry/path selection is only supported for folder shares".to_owned(),
             ));
         }
-        let file = load_public_file(pool, token, access_token, None).await?;
+        let (file, _) = load_public_file(pool, token, access_token, None, None).await?;
         return Ok(PublicDownload::File(file));
     }
     if link.kind != "folder" {
@@ -1207,7 +1207,7 @@ pub async fn resolve_public_download(
         (true, link.node_id, name)
     };
     if !target.0 {
-        let file = load_public_file(pool, token, access_token, Some(target.1)).await?;
+        let (file, _) = load_public_file(pool, token, access_token, Some(target.1), None).await?;
         return Ok(PublicDownload::File(file));
     }
     let entries = collect_archive_entries(pool, link.tenant_id, target.1).await?;
