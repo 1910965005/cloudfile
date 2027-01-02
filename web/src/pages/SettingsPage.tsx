@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 
 import { fetchAuthMe } from "../api/auth";
-import { SettingsNav } from "../components/SettingsNav";
 import { StorageUsage } from "../components/StorageUsage";
 import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { modeLabels, useTheme, type ThemeMode } from "../theme/ThemeProvider";
@@ -77,7 +76,6 @@ export function SettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Settings</p>

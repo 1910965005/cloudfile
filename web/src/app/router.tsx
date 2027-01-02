@@ -39,7 +39,9 @@ import { TrashFolderPage } from "../pages/TrashFolderPage";
 import { TrashPage } from "../pages/TrashPage";
 import { UserProfilePage } from "../pages/UserProfilePage";
 import { WebdavSettingsPage } from "../pages/WebdavSettingsPage";
+import { AdminLayout } from "./AdminLayout";
 import { AppShell } from "./AppShell";
+import { SettingsLayout } from "./SettingsLayout";
 
 function HomeRedirect() {
   const authMe = useQuery({ queryKey: ["auth-me"], queryFn: fetchAuthMe, retry: false });
@@ -208,51 +210,76 @@ const folderRoute = createRoute({
   component: FilesPage,
 });
 
-const settingsRoute = createRoute({
+const settingsLayoutRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "settings",
+  component: SettingsLayout,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => settingsLayoutRoute,
+  path: "/",
   component: SettingsPage,
 });
 
 const securitySettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/security",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "security",
   component: SecurityPage,
 });
 
 const webdavSettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/webdav",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "webdav",
   component: WebdavSettingsPage,
 });
 
 const accountSettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/account",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "account",
   component: AccountSettingsPage,
 });
 
 const sessionsSettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/sessions",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "sessions",
   component: SessionsSettingsPage,
 });
 
 const tokensSettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/tokens",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "tokens",
   component: TokensSettingsPage,
 });
 
 const uploadsSettingsRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "settings/uploads",
+  getParentRoute: () => settingsLayoutRoute,
+  path: "uploads",
   component: UploadSettingsPage,
 });
 
 const searchRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "search",
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    q?: string;
+    kind?: string;
+    scope?: string;
+    favorite?: string;
+    hasComments?: string;
+    tagIds?: string;
+    tagId?: string;
+  } => ({
+    q: typeof search.q === "string" ? search.q : undefined,
+    kind: typeof search.kind === "string" ? search.kind : undefined,
+    scope: typeof search.scope === "string" ? search.scope : undefined,
+    favorite: typeof search.favorite === "string" ? search.favorite : undefined,
+    hasComments: typeof search.hasComments === "string" ? search.hasComments : undefined,
+    tagIds: typeof search.tagIds === "string" ? search.tagIds : undefined,
+    tagId: typeof search.tagId === "string" ? search.tagId : undefined,
+  }),
   component: SearchPage,
 });
 
@@ -303,45 +330,51 @@ const userProfileRoute = createRoute({
   component: UserProfilePage,
 });
 
-const adminRoute = createRoute({
+const adminLayoutRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: "admin",
+  component: AdminLayout,
+});
+
+const adminRoute = createRoute({
+  getParentRoute: () => adminLayoutRoute,
+  path: "/",
   component: () => <Navigate to="/admin/overview" replace />,
 });
 
 const adminOverviewRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/overview",
+  getParentRoute: () => adminLayoutRoute,
+  path: "overview",
   component: AdminPage,
 });
 
 const adminQuotaRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/quota",
+  getParentRoute: () => adminLayoutRoute,
+  path: "quota",
   component: AdminQuotaPage,
 });
 
 const adminSecurityRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/security",
+  getParentRoute: () => adminLayoutRoute,
+  path: "security",
   component: AdminSecurityPage,
 });
 
 const adminEmergencyRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/emergency",
+  getParentRoute: () => adminLayoutRoute,
+  path: "emergency",
   component: AdminEmergencyPage,
 });
 
 const adminWebhooksRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/webhooks",
+  getParentRoute: () => adminLayoutRoute,
+  path: "webhooks",
   component: AdminWebhooksPage,
 });
 
 const adminAuditRoute = createRoute({
-  getParentRoute: () => appLayoutRoute,
-  path: "admin/audit",
+  getParentRoute: () => adminLayoutRoute,
+  path: "audit",
   component: AdminAuditPage,
 });
 
@@ -356,13 +389,15 @@ const routeTree = rootRoute.addChildren([
     filesIndexRoute,
     spaceRoute,
     folderRoute,
-    settingsRoute,
-    securitySettingsRoute,
-    webdavSettingsRoute,
-    accountSettingsRoute,
-    sessionsSettingsRoute,
-    tokensSettingsRoute,
-    uploadsSettingsRoute,
+    settingsLayoutRoute.addChildren([
+      settingsRoute,
+      securitySettingsRoute,
+      webdavSettingsRoute,
+      accountSettingsRoute,
+      sessionsSettingsRoute,
+      tokensSettingsRoute,
+      uploadsSettingsRoute,
+    ]),
     searchRoute,
     favoritesRoute,
     activityRoute,
@@ -370,13 +405,15 @@ const routeTree = rootRoute.addChildren([
     trashRoute,
     trashFolderRoute,
     userProfileRoute,
-    adminRoute,
-    adminOverviewRoute,
-    adminQuotaRoute,
-    adminSecurityRoute,
-    adminEmergencyRoute,
-    adminWebhooksRoute,
-    adminAuditRoute,
+    adminLayoutRoute.addChildren([
+      adminRoute,
+      adminOverviewRoute,
+      adminQuotaRoute,
+      adminSecurityRoute,
+      adminEmergencyRoute,
+      adminWebhooksRoute,
+      adminAuditRoute,
+    ]),
   ]),
 ]);
 

@@ -173,8 +173,9 @@ export function TrashFolderPage() {
           </div>
           {entries.map((entry) => (
             <div
-              className="file-row trash-folder-row"
+              className={`file-row trash-folder-row${detailTarget?.nodeId === entry.nodeId ? " selected" : ""}`}
               role="row"
+              aria-selected={detailTarget?.nodeId === entry.nodeId}
               key={`${entry.kind}-${entry.nodeId}`}
               tabIndex={0}
               onClick={(event) => {

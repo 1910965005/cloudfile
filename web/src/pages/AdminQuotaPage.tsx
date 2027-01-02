@@ -11,7 +11,6 @@ import {
 } from "../api/admin";
 import { fetchAuthMe } from "../api/auth";
 import { useToast } from "../app/ToastProvider";
-import { AdminNav } from "../components/AdminNav";
 import { formatBytes, formatDate } from "../format";
 
 function quotaPercent(used: number, quota: number): number {
@@ -128,8 +127,6 @@ export function AdminQuotaPage() {
           刷新
         </button>
       </header>
-
-      <AdminNav />
 
       <div className="files-commandbar">
         <div className="commandbar-left">

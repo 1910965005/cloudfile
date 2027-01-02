@@ -18,7 +18,6 @@ import {
 import { useToast } from "../app/ToastProvider";
 import { AvatarCropDialog } from "../components/AvatarCropDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { SettingsNav } from "../components/SettingsNav";
 import { UserAvatar, UserStatus } from "../components/UserAvatar";
 
 const methodLabels: Record<string, string> = {
@@ -131,7 +130,6 @@ export function AccountSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="account-settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Account</p>

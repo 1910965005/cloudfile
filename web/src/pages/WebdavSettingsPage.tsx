@@ -2,7 +2,6 @@ import { getPlatform } from "../platform";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowLeft,
   Check,
   Copy,
   KeyRound,
@@ -16,7 +15,6 @@ import { type FormEvent, useState } from "react";
 import { createApiToken } from "../api/auth";
 import { fetchCapabilities } from "../api/system";
 import { fetchSpaces } from "../api/workspace";
-import { SettingsNav } from "../components/SettingsNav";
 import { useToast } from "../app/ToastProvider";
 import { formatBytes } from "../format";
 
@@ -207,7 +205,6 @@ export function WebdavSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="webdav-settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Settings · WebDAV</p>
@@ -216,10 +213,6 @@ export function WebdavSettingsPage() {
             使用 WebDAV 客户端挂载个人空间或指定团队空间；认证使用 API Token，不接受浏览器 Cookie。
           </p>
         </div>
-        <Link className="button secondary" to="/settings">
-          <ArrowLeft size={16} />
-          返回设置
-        </Link>
       </header>
 
       {capabilitiesQuery.isPending ? (
@@ -442,7 +435,7 @@ export function WebdavSettingsPage() {
               ) : null}
               <p className="settings-note">
                 建议为每台设备单独创建 Token，命名如 <code>webdav-laptop</code>，以便随时撤销。
-                Token 可在 <Link to="/settings">设置页</Link> 的 API Token 列表中查看和撤销。
+                Token 可在 <Link to="/settings/tokens">API Token 设置页</Link> 中查看和撤销。
               </p>
             </article>
 

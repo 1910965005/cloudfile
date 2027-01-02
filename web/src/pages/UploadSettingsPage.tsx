@@ -2,7 +2,6 @@ import { Save, UploadCloud } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { useToast } from "../app/ToastProvider";
-import { SettingsNav } from "../components/SettingsNav";
 import {
   readUploadPreferences,
   saveUploadPreferences,
@@ -22,7 +21,6 @@ export function UploadSettingsPage() {
 
   return (
     <section className="page-stack" aria-labelledby="uploads-settings-title">
-      <SettingsNav />
       <header className="page-header">
         <div>
           <p className="eyebrow">Uploads</p>

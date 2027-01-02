@@ -235,7 +235,16 @@ export function PublicSharePage({ token }: { token: string }) {
                   <div className="public-share-list">
                     {(entriesQuery.data ?? []).map((entry) =>
                       entry.kind === "folder" ? (
-                        <div className="public-share-row" key={entry.id}>
+                        <div
+                          className="public-share-row"
+                          key={entry.id}
+                          onDoubleClick={(event) => {
+                            if (event.target instanceof Element && event.target.closest("a, button")) {
+                              return;
+                            }
+                            setCrumbs((previous) => [...previous, { id: entry.id, name: entry.name }]);
+                          }}
+                        >
                           <FolderIcon size={20} />
                           <button
                             className="folder-link"
@@ -257,7 +266,18 @@ export function PublicSharePage({ token }: { token: string }) {
                           </a>
                         </div>
                       ) : (
-                        <div className="public-share-row" key={entry.id}>
+                        <div
+                          className="public-share-row"
+                          key={entry.id}
+                          onDoubleClick={(event) => {
+                            if (event.target instanceof Element && event.target.closest("a, button")) {
+                              return;
+                            }
+                            if (isPreviewableFile(entry.contentType, entry.name)) {
+                              setPreviewId(entry.id);
+                            }
+                          }}
+                        >
                           <span className="entry-icon file" aria-hidden="true">
                             FILE
                           </span>

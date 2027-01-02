@@ -31,6 +31,7 @@ export function FavoritesPage() {
   const [pageSize, setPageSize] = useState(50);
   const [view, setView] = useFileViewMode();
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   const favoritesQuery = useQuery({
@@ -108,7 +109,91 @@ export function FavoritesPage() {
     }
   }
 
+  const batchRemoveMutation = useMutation({
+    mutationFn: async (targets: FavoriteDto[]) => {
+      for (const item of targets) {
+        await removeFavorite(item.nodeId);
+      }
+    },
+    onMutate: async (targets) => {
+      const key = ["favorites", page, pageSize] as const;
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<FavoriteListResponse>(key);
+      const targetIds = new Set(targets.map((item) => item.nodeId));
+      setPendingIds((current) => {
+        const next = new Set(current);
+        targetIds.forEach((id) => next.add(id));
+        return next;
+      });
+      queryClient.setQueryData<FavoriteListResponse>(key, (current) =>
+        current
+          ? {
+              ...current,
+              total: Math.max(0, current.total - targetIds.size),
+              items: current.items.filter((entry) => !targetIds.has(entry.nodeId)),
+            }
+          : current,
+      );
+      return { previous, key, targetIds };
+    },
+    onSuccess: (_data, targets) => {
+      setSelectedIds(new Set());
+      toast.notify(`已取消收藏 ${targets.length} 项`, "success");
+    },
+    onError: (error, _targets, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(context.key, context.previous);
+      }
+      toast.notify(error.message, "error");
+    },
+    onSettled: async (_data, _error, _targets, context) => {
+      if (context?.targetIds) {
+        setPendingIds((current) => {
+          const next = new Set(current);
+          context.targetIds.forEach((id) => next.delete(id));
+          return next;
+        });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["favorites"] });
+      await queryClient.invalidateQueries({ queryKey: ["entries"] });
+    },
+  });
+
   const items = favoritesQuery.data?.items ?? [];
+  const selectedItems = items.filter((item) => selectedIds.has(item.nodeId));
+  const allSelected = items.length > 0 && selectedItems.length === items.length;
+
+  function toggleSelected(nodeId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  }
+
+  function selectSingle(nodeId: string, multi: boolean) {
+    setSelectedIds((current) => {
+      if (multi) {
+        const next = new Set(current);
+        if (next.has(nodeId)) next.delete(nodeId);
+        else next.add(nodeId);
+        return next;
+      }
+      if (current.size === 1 && current.has(nodeId)) {
+        return new Set();
+      }
+      return new Set([nodeId]);
+    });
+  }
+
+  function toggleAll() {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((item) => item.nodeId)));
+    }
+  }
   const previewItems: PreviewItem[] = items
     .filter((item) => item.kind === "file" && isPreviewableFile(item.contentType, item.name))
     .map((item) => ({
@@ -137,7 +222,10 @@ export function FavoritesPage() {
   }
 
   return (
-    <section className="page-stack" aria-labelledby="favorites-title">
+    <section
+      className={`page-stack favorites-page${selectedItems.length > 0 ? " selecting" : ""}`}
+      aria-labelledby="favorites-title"
+    >
       <header className="page-header">
         <div>
           <p className="eyebrow">Favorites</p>
@@ -181,9 +269,54 @@ export function FavoritesPage() {
         </div>
       ) : (
         <>
+          <div
+            className={`files-commandbar favorites-commandbar${selectedItems.length > 0 ? " selection-mode" : ""}`}
+          >
+            {selectedItems.length > 0 ? (
+              <>
+                <div className="commandbar-left selection-summary">
+                  <span aria-live="polite">已选择 {selectedItems.length} 项</span>
+                </div>
+                <div className="commandbar-right batch-actions" role="region" aria-label="批量操作">
+                  <button
+                    className="button secondary compact"
+                    type="button"
+                    disabled={batchRemoveMutation.isPending}
+                    onClick={() => batchRemoveMutation.mutate(selectedItems)}
+                  >
+                    批量取消收藏
+                  </button>
+                  <button
+                    className="button ghost compact"
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                  >
+                    取消选择
+                  </button>
+                </div>
+              </>
+            ) : (
+              <span className="cell-muted">共 {favoritesQuery.data?.total ?? items.length} 项收藏</span>
+            )}
+          </div>
           {view === "list" ? (
-            <div className="file-table" role="table" aria-label="收藏列表">
+            <div
+              className="file-table"
+              role="table"
+              aria-label="收藏列表"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedIds(new Set());
+              }}
+            >
               <div className="file-row favorites-row file-row-head" role="row">
+                <div className="file-select-cell">
+                  <input
+                    type="checkbox"
+                    aria-label={allSelected ? "取消全选" : "全选"}
+                    checked={allSelected}
+                    onChange={toggleAll}
+                  />
+                </div>
                 <span>名称</span>
                 <span>类型</span>
                 <span>空间</span>
@@ -193,14 +326,52 @@ export function FavoritesPage() {
               </div>
               {items.map((item) => {
                 const pending = pendingIds.has(item.nodeId);
+                const isSelected = selectedIds.has(item.nodeId);
                 return (
                   <div
-                    className="file-row favorites-row"
+                    className={`file-row favorites-row${isSelected ? " selected" : ""}`}
                     role="row"
                     key={`${item.kind}-${item.nodeId}`}
+                    aria-selected={isSelected}
+                    tabIndex={0}
                     aria-busy={pending || undefined}
-                    onDoubleClick={() => openPreviewForFavorite(item)}
+                    onClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("button, input, a, label")
+                      ) {
+                        return;
+                      }
+                      selectSingle(item.nodeId, event.ctrlKey || event.metaKey);
+                    }}
+                    onDoubleClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("button, input, a, label")
+                      ) {
+                        return;
+                      }
+                      openPreviewForFavorite(item);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === " ") {
+                        event.preventDefault();
+                        toggleSelected(item.nodeId);
+                      } else if (event.key === "Enter") {
+                        event.preventDefault();
+                        openFavorite(item);
+                      }
+                    }}
                   >
+                    <div className="file-select-cell">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${item.name}`}
+                        checked={isSelected}
+                        onChange={() => toggleSelected(item.nodeId)}
+                      />
+                    </div>
                     <div className="file-name-cell">
                       {item.kind === "folder" ? (
                         <FolderIcon size={21} />
@@ -248,16 +419,50 @@ export function FavoritesPage() {
               })}
             </div>
           ) : (
-            <div className="file-grid favorites-grid" aria-label="收藏列表">
+            <div
+              className="file-grid favorites-grid"
+              aria-label="收藏列表"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setSelectedIds(new Set());
+              }}
+            >
               {items.map((item) => {
                 const pending = pendingIds.has(item.nodeId);
+                const isSelected = selectedIds.has(item.nodeId);
                 return (
                   <article
-                    className="file-card favorite-card"
+                    className={`file-card favorite-card${isSelected ? " selected" : ""}`}
                     key={`${item.kind}-${item.nodeId}`}
+                    aria-selected={isSelected}
+                    tabIndex={0}
                     aria-busy={pending || undefined}
-                    onDoubleClick={() => openPreviewForFavorite(item)}
+                    onClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("button, input, a, label")
+                      ) {
+                        return;
+                      }
+                      selectSingle(item.nodeId, event.ctrlKey || event.metaKey);
+                    }}
+                    onDoubleClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest("button, input, a, label")
+                      ) {
+                        return;
+                      }
+                      openPreviewForFavorite(item);
+                    }}
                   >
+                    <label className="file-card-select">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${item.name}`}
+                        checked={isSelected}
+                        onChange={() => toggleSelected(item.nodeId)}
+                      />
+                    </label>
                     <div className="file-card-preview">
                       {item.kind === "folder" ? (
                         <FolderIcon size={76} className="file-card-folder-icon" />

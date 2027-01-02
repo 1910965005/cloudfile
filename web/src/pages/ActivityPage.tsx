@@ -1,40 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { fetchAuthMe } from "../api/auth";
 import { Activity, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { fetchActivity } from "../api/extras";
+import { AUDIT_ACTION_LABELS, describeAuditAction } from "../audit-actions";
 import { formatDate } from "../format";
-
-const actionLabels: Record<string, string> = {
-  "file.created": "创建文件",
-  "file.updated": "更新文件",
-  "file.version_created": "上传新版本",
-  "file.version_restored": "恢复历史版本",
-  "file.version_deleted": "删除历史版本",
-  "file.deleted": "删除文件",
-  "file.trashed": "移入回收站",
-  "file.purged": "永久删除文件",
-  "file.downloaded": "下载文件",
-  "folder.created": "创建文件夹",
-  "folder.trashed": "移入回收站",
-  "folder.purged": "永久删除文件夹",
-  "folder.copied": "复制文件夹",
-  "folder.copy_requested": "发起文件夹复制",
-  "folder.copy_failed": "文件夹复制失败",
-  "folder.copy_cancelled": "取消文件夹复制",
-  "share.created": "创建分享链接",
-  "share.revoked": "撤销分享链接",
-  "file_request.created": "创建文件请求",
-  "file_request.uploaded": "文件请求提交文件",
-  "quota.updated": "调整空间配额",
-  "trash.batch_created": "创建回收站批次",
-  "trash.batch_completed": "完成回收站批次",
-};
-
-function describeAction(action: string) {
-  return actionLabels[action] ?? action;
-}
 
 export function ActivityPage() {
   const [action, setAction] = useState("");
@@ -110,7 +82,7 @@ export function ActivityPage() {
             onChange={(event) => setAction(event.target.value)}
           >
             <option value="">全部操作</option>
-            {Object.entries(actionLabels).map(([value, label]) => (
+            {Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}（{value}）
               </option>
@@ -165,7 +137,7 @@ export function ActivityPage() {
             {events.map((event) => (
               <li className="activity-item" key={event.id}>
                 <div className="activity-item-head">
-                  <strong>{describeAction(event.action)}</strong>
+                  <strong>{describeAuditAction(event.action)}</strong>
                   <span className="cell-muted">{formatDate(event.createdAt)}</span>
                 </div>
                 <div className="activity-item-meta">
@@ -173,7 +145,23 @@ export function ActivityPage() {
                   {event.targetType ? (
                     <span>
                       对象：{event.targetType}
-                      {event.targetId ? ` · ${event.targetId}` : ""}
+                      {event.targetId ? (
+                        event.targetType === "file" || event.targetType === "folder" ? (
+                          <>
+                            {" · "}
+                            <Link
+                              className="audit-target-link"
+                              to="/search"
+                              search={{ q: event.targetId }}
+                              title="在全局搜索中定位此节点"
+                            >
+                              {event.targetId}
+                            </Link>
+                          </>
+                        ) : (
+                          ` · ${event.targetId}`
+                        )
+                      ) : null}
                     </span>
                   ) : null}
                   <code>{event.action}</code>
