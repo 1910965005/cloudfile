@@ -1,9 +1,195 @@
 //! Append-only audit trail shared by identity, space and metadata services.
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
 use chrono::{DateTime, Utc};
+use redis::aio::ConnectionManager;
 use serde_json::Value;
 use sqlx::PgConnection;
+use tokio::sync::OnceCell;
 use uuid::Uuid;
+
+/// Default window for deduplicating repeated read/preview/download audit events.
+pub const DEFAULT_ACCESS_AUDIT_DEDUPE_WINDOW: Duration = Duration::from_secs(600);
+const MAX_MEMORY_DEDUPE_ENTRIES: usize = 10_000;
+
+type DedupeKey = (Uuid, Uuid, Uuid, String);
+
+#[derive(Clone)]
+struct RedisAccessDedupe {
+    client: redis::Client,
+    prefix: String,
+    timeout: Duration,
+    connection: Arc<OnceCell<ConnectionManager>>,
+}
+
+impl std::fmt::Debug for RedisAccessDedupe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RedisAccessDedupe")
+            .field("prefix", &self.prefix)
+            .field("timeout_ms", &self.timeout.as_millis())
+            .finish()
+    }
+}
+
+impl RedisAccessDedupe {
+    fn new(client: redis::Client, prefix: String, timeout: Duration) -> Self {
+        Self {
+            client,
+            prefix,
+            timeout,
+            connection: Arc::new(OnceCell::new()),
+        }
+    }
+
+    async fn connection(&self) -> Result<ConnectionManager, String> {
+        let connection = self
+            .connection
+            .get_or_try_init(|| async {
+                tokio::time::timeout(self.timeout, self.client.get_connection_manager())
+                    .await
+                    .map_err(|_| "redis connection timed out".to_owned())?
+                    .map_err(|_| "redis connection failed".to_owned())
+            })
+            .await?;
+        Ok(connection.clone())
+    }
+
+    async fn claim(
+        &self,
+        tenant_id: Uuid,
+        actor_id: Uuid,
+        target_id: Uuid,
+        action: &str,
+        window: Duration,
+    ) -> Result<bool, String> {
+        let mut connection = self.connection().await?;
+        let key = format!(
+            "{}:audit_dedupe:{tenant_id}:{actor_id}:{target_id}:{action}",
+            self.prefix
+        );
+        let ttl_secs = window.as_secs().max(1);
+        let reply: Option<String> = tokio::time::timeout(
+            self.timeout,
+            redis::cmd("SET")
+                .arg(&key)
+                .arg("1")
+                .arg("EX")
+                .arg(ttl_secs)
+                .arg("NX")
+                .query_async(&mut connection),
+        )
+        .await
+        .map_err(|_| "redis audit dedupe timed out".to_owned())?
+        .map_err(|_| "redis audit dedupe failed".to_owned())?;
+        Ok(reply.is_some())
+    }
+}
+
+/// Suppresses duplicate high-frequency read audit entries (`file.previewed`,
+/// `file.downloaded`, `file.version_downloaded`) within a fixed window.
+/// Uses Redis `SET ... NX EX` when configured, falling back to a bounded
+/// in-memory map on single-instance deployments or Redis errors.
+#[derive(Clone, Debug)]
+pub struct AccessAuditDeduper {
+    window: Duration,
+    entries: Arc<Mutex<HashMap<DedupeKey, Instant>>>,
+    redis: Option<RedisAccessDedupe>,
+}
+
+impl Default for AccessAuditDeduper {
+    fn default() -> Self {
+        Self::new(DEFAULT_ACCESS_AUDIT_DEDUPE_WINDOW)
+    }
+}
+
+impl AccessAuditDeduper {
+    pub fn new(window: Duration) -> Self {
+        Self {
+            window,
+            entries: Arc::new(Mutex::new(HashMap::new())),
+            redis: None,
+        }
+    }
+
+    pub fn from_rate_limit_config(config: &crate::config::RateLimitConfig) -> Self {
+        let mut deduper = Self::default();
+        if let Some(url) = config
+            .redis_url
+            .as_ref()
+            .map(crate::config::SecretString::as_str)
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        {
+            match redis::Client::open(url) {
+                Ok(client) => {
+                    deduper.redis = Some(RedisAccessDedupe::new(
+                        client,
+                        config.redis_prefix.trim().trim_end_matches(':').to_owned(),
+                        Duration::from_millis(config.redis_operation_timeout_ms),
+                    ));
+                }
+                Err(_) => {
+                    tracing::warn!("invalid CLOUDFILE_REDIS_URL; access audit dedupe using memory");
+                }
+            }
+        }
+        deduper
+    }
+
+    pub async fn should_record(
+        &self,
+        tenant_id: Uuid,
+        actor_id: Uuid,
+        target_id: Uuid,
+        action: &str,
+    ) -> bool {
+        if self.window.is_zero() {
+            return true;
+        }
+        if let Some(redis) = &self.redis {
+            match redis
+                .claim(tenant_id, actor_id, target_id, action, self.window)
+                .await
+            {
+                Ok(should_record) => return should_record,
+                Err(reason) => {
+                    tracing::debug!(reason = %reason, "access audit dedupe falling back to memory");
+                }
+            }
+        }
+        let now = Instant::now();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if entries.len() >= MAX_MEMORY_DEDUPE_ENTRIES {
+            let window = self.window;
+            entries.retain(|_, seen| now.duration_since(*seen) < window);
+            if entries.len() >= MAX_MEMORY_DEDUPE_ENTRIES {
+                let drop_count = entries.len() - MAX_MEMORY_DEDUPE_ENTRIES / 2;
+                let mut oldest: Vec<(DedupeKey, Instant)> =
+                    entries.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                oldest.sort_by_key(|(_, seen)| *seen);
+                for (key, _) in oldest.into_iter().take(drop_count) {
+                    entries.remove(&key);
+                }
+            }
+        }
+        let key = (tenant_id, actor_id, target_id, action.to_owned());
+        if let Some(seen) = entries.get(&key)
+            && now.duration_since(*seen) < self.window
+        {
+            return false;
+        }
+        entries.insert(key, now);
+        true
+    }
+}
 
 /// Entry to append to `audit_log`.
 #[derive(Debug, Clone)]
@@ -86,4 +272,70 @@ pub async fn record(conn: &mut PgConnection, entry: &AuditEntry) -> Result<(), s
         .await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn access_audit_deduper_suppresses_within_window_and_separates_keys() {
+        let tenant = Uuid::now_v7();
+        let alice = Uuid::now_v7();
+        let bob = Uuid::now_v7();
+        let file_a = Uuid::now_v7();
+        let file_b = Uuid::now_v7();
+
+        let deduper = AccessAuditDeduper::new(Duration::from_millis(40));
+        assert!(
+            deduper
+                .should_record(tenant, alice, file_a, "file.previewed")
+                .await
+        );
+        assert!(
+            !deduper
+                .should_record(tenant, alice, file_a, "file.previewed")
+                .await
+        );
+        assert!(
+            deduper
+                .should_record(tenant, alice, file_a, "file.downloaded")
+                .await
+        );
+        assert!(
+            deduper
+                .should_record(tenant, bob, file_a, "file.previewed")
+                .await
+        );
+        assert!(
+            deduper
+                .should_record(tenant, alice, file_b, "file.previewed")
+                .await
+        );
+
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(
+            deduper
+                .should_record(tenant, alice, file_a, "file.previewed")
+                .await
+        );
+    }
+
+    #[tokio::test]
+    async fn access_audit_deduper_zero_window_always_records() {
+        let tenant = Uuid::now_v7();
+        let alice = Uuid::now_v7();
+        let file = Uuid::now_v7();
+        let deduper = AccessAuditDeduper::new(Duration::ZERO);
+        assert!(
+            deduper
+                .should_record(tenant, alice, file, "file.downloaded")
+                .await
+        );
+        assert!(
+            deduper
+                .should_record(tenant, alice, file, "file.downloaded")
+                .await
+        );
+    }
 }

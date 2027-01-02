@@ -17,8 +17,9 @@ use http_body_util::BodyExt;
 use uuid::Uuid;
 
 use cloudfile::{
+    audit::AccessAuditDeduper,
     copy::{self, CopyError},
-    download::{self, DownloadError},
+    download::{self, ContentDispositionMode, DownloadError, ProxyDownloadOptions},
     identity::{self, AuthContext, AuthMethod},
     metadata,
     spaces::{self, Space, SpaceRole},
@@ -53,6 +54,7 @@ pub struct DavState {
     pub upload: UploadSettings,
     pub upload_streams: std::sync::Arc<tokio::sync::Semaphore>,
     pub rate: std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<Uuid, (Instant, u64)>>>,
+    pub access_audit_deduper: AccessAuditDeduper,
 }
 
 impl DavState {
@@ -70,6 +72,7 @@ impl DavState {
                 UploadSettings::default().max_concurrent_streams,
             )),
             rate: std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
+            access_audit_deduper: AccessAuditDeduper::default(),
         }
     }
 
@@ -829,12 +832,18 @@ async fn handle_get_head(
     let range_header = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());
-    let prepared = match download::prepare_proxy_download(
+    let prepared = match download::prepare_proxy_download_with_options(
         &state.pool,
         &state.storage,
         auth.actor_id,
         file.id,
         range_header,
+        ProxyDownloadOptions {
+            disposition: ContentDispositionMode::Attachment,
+            record_audit: !head,
+            mode_label: "dav",
+            deduper: Some(&state.access_audit_deduper),
+        },
     )
     .await
     {

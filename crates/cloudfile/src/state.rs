@@ -6,6 +6,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use crate::{
+    audit::AccessAuditDeduper,
     config::{Config, ServiceRole},
     download::DownloadSettings,
     metrics::Metrics,
@@ -31,6 +32,7 @@ pub struct AppState {
     preview_cache: PreviewCache,
     metrics: Metrics,
     rate_limiter: RateLimiter,
+    access_audit_deduper: AccessAuditDeduper,
     webhook_allow_private_networks: bool,
 }
 
@@ -52,6 +54,7 @@ impl fmt::Debug for AppState {
             .field("preview_cache_max_bytes", &self.preview_cache.max_bytes())
             .field("metrics", &self.metrics)
             .field("rate_limiter", &self.rate_limiter)
+            .field("access_audit_deduper", &self.access_audit_deduper)
             .field(
                 "webhook_allow_private_networks",
                 &self.webhook_allow_private_networks,
@@ -64,6 +67,7 @@ impl AppState {
     fn build(config: Config, db: Option<PgPool>, storage: Option<S3Storage>) -> Self {
         let metrics = Metrics::new();
         let rate_limiter = RateLimiter::from_config(&config.rate_limit, metrics.clone());
+        let access_audit_deduper = AccessAuditDeduper::from_rate_limit_config(&config.rate_limit);
         let sync_hub = db.as_ref().map(|db| SyncHub::start(db.clone()));
         let upload = config.upload;
         let upload_streams = Arc::new(Semaphore::new(upload.sanitized().max_concurrent_streams));
@@ -83,6 +87,7 @@ impl AppState {
             preview_cache,
             metrics,
             rate_limiter,
+            access_audit_deduper,
             webhook_allow_private_networks,
         }
     }
@@ -191,6 +196,16 @@ impl AppState {
 
     pub fn rate_limiter(&self) -> &RateLimiter {
         &self.rate_limiter
+    }
+
+    pub fn access_audit_deduper(&self) -> &AccessAuditDeduper {
+        &self.access_audit_deduper
+    }
+
+    /// Override the access audit deduplication window (used by integration tests).
+    pub fn with_access_audit_dedupe_window(mut self, window: std::time::Duration) -> Self {
+        self.access_audit_deduper = AccessAuditDeduper::new(window);
+        self
     }
 
     /// Override rate limiting settings (used by integration tests).

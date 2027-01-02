@@ -39,7 +39,7 @@ pub struct SearchQuery {
     pub updated_before: Option<DateTime<Utc>>,
     pub min_size: Option<i64>,
     pub max_size: Option<i64>,
-    /// `all` (default), `name`, `tag`, `comment` or `favorite`.
+    /// `all` (default), `id`, `name`, `tag`, `comment` or `favorite`.
     pub scope: Option<String>,
     /// Comma-separated tag UUID filter (all listed tags must match).
     pub tag_ids: Option<String>,
@@ -95,6 +95,7 @@ struct SearchRow {
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    id_match: bool,
     name_match: bool,
     space_tag_match: bool,
     personal_tag_match: bool,
@@ -173,7 +174,7 @@ fn comment_snippet(body: &str, keyword: &str) -> String {
     tag = "search",
     operation_id = "searchFiles",
     params(
-        ("q" = Option<String>, Query, description = "Keyword matched against visible names, tags and comments (required, 1-200 chars)"),
+        ("q" = Option<String>, Query, description = "Keyword or node UUID matched against visible IDs, names, tags and comments (required, 1-200 chars)"),
         ("spaceId" = Option<Uuid>, Query, description = "Restrict to one space"),
         ("kind" = Option<String>, Query, description = "file or folder"),
         ("ownerId" = Option<Uuid>, Query, description = "Creator user ID"),
@@ -181,7 +182,7 @@ fn comment_snippet(body: &str, keyword: &str) -> String {
         ("updatedBefore" = Option<DateTime<Utc>>, Query, description = "ISO8601 upper bound"),
         ("minSize" = Option<i64>, Query, description = "Minimum file size"),
         ("maxSize" = Option<i64>, Query, description = "Maximum file size"),
-        ("scope" = Option<String>, Query, description = "all, name, tag, comment or favorite"),
+        ("scope" = Option<String>, Query, description = "all, id, name, tag, comment or favorite"),
         ("tagIds" = Option<String>, Query, description = "Comma-separated tag IDs; all must match"),
         ("favorite" = Option<bool>, Query, description = "Filter by caller favorite state"),
         ("hasComments" = Option<bool>, Query, description = "Filter nodes with or without comments"),
@@ -221,21 +222,24 @@ pub async fn search_metadata(
     };
     let scope = match query.scope.as_deref().map(str::trim) {
         None | Some("") | Some("all") => "all",
+        Some("id") => "id",
         Some("name") => "name",
         Some("tag") => "tag",
         Some("comment") => "comment",
         Some("favorite") => "favorite",
         Some(other) => {
             return Err(ApiError::bad_request(format!(
-                "scope must be all, name, tag, comment or favorite, got {other}"
+                "scope must be all, id, name, tag, comment or favorite, got {other}"
             )));
         }
     };
-    let (match_name, match_space_tag, match_personal_tag, match_comment) = match scope {
-        "name" => (true, false, false, false),
-        "tag" => (false, true, true, false),
-        "comment" => (false, false, false, true),
-        _ => (true, true, true, true),
+    let keyword_uuid = Uuid::parse_str(keyword).ok();
+    let (match_id, match_name, match_space_tag, match_personal_tag, match_comment) = match scope {
+        "id" => (true, false, false, false, false),
+        "name" => (false, true, false, false, false),
+        "tag" => (false, false, true, true, false),
+        "comment" => (false, false, false, false, true),
+        _ => (true, true, true, true, true),
     };
     let favorite_filter = match (scope, query.favorite) {
         ("favorite", Some(false)) => {
@@ -288,6 +292,7 @@ pub async fn search_metadata(
              SELECT n.id, n.kind, n.name, n.space_id, s.name AS space_name, \
                     n.parent_id, n.size_bytes, n.content_type, n.created_by, \
                     u.display_name AS created_by_name, n.created_at, n.updated_at, \
+                    ($18::boolean AND $19::uuid IS NOT NULL AND n.id = $19) AS id_match, \
                     ($14::boolean AND lower(n.name) LIKE $3 ESCAPE '\\') AS name_match, \
                     ($15::boolean AND EXISTS ( \
                         SELECT 1 FROM node_tag nt \
@@ -353,20 +358,21 @@ pub async fn search_metadata(
                ) = $13::boolean) \
          ), filtered AS ( \
              SELECT * FROM candidates \
-             WHERE name_match OR space_tag_match OR personal_tag_match OR comment_match \
+             WHERE id_match OR name_match OR space_tag_match OR personal_tag_match OR comment_match \
          ) \
          SELECT id AS node_id, kind, name, space_id, space_name, parent_id, size_bytes, \
                 content_type, created_by, created_by_name, created_at, updated_at, \
-                name_match, space_tag_match, personal_tag_match, comment_match, \
+                id_match, name_match, space_tag_match, personal_tag_match, comment_match, \
                 matched_comment_body, comment_count, favorited, \
                 count(*) OVER() AS total_count \
          FROM filtered \
          ORDER BY CASE \
+             WHEN id_match THEN 0 \
              WHEN name_match THEN 1 \
              WHEN (space_tag_match OR personal_tag_match) THEN 2 \
              ELSE 3 \
          END, updated_at DESC, node_id DESC \
-         LIMIT $18 OFFSET $19",
+         LIMIT $20 OFFSET $21",
         crate::authz::ACCESSIBLE_NODES_CTE
     );
     let mut conn = db.acquire().await.map_err(db_error)?;
@@ -388,6 +394,8 @@ pub async fn search_metadata(
         .bind(match_space_tag)
         .bind(match_personal_tag)
         .bind(match_comment)
+        .bind(match_id)
+        .bind(keyword_uuid)
         .bind(limit)
         .bind(offset)
         .fetch_all(&mut *conn)
@@ -407,6 +415,9 @@ pub async fn search_metadata(
         .into_iter()
         .map(|row| {
             let mut matched_fields = Vec::new();
+            if row.id_match {
+                matched_fields.push("id".to_owned());
+            }
             if row.name_match {
                 matched_fields.push("name".to_owned());
             }

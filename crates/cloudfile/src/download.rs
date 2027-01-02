@@ -403,20 +403,25 @@ async fn resolve_target(
     Ok(ResolvedTarget { file, blob })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn audit_download(
     pool: &PgPool,
     actor_id: Uuid,
     file: &File,
+    action: &str,
+    intent: &str,
     mode: &str,
     range: Option<ResolvedRange>,
 ) -> Result<(), DownloadError> {
     let metadata = match range {
         Some(range) => json!({
+            "intent": intent,
             "mode": mode,
             "sizeBytes": file.size_bytes,
             "range": { "start": range.start, "end": range.end },
         }),
         None => json!({
+            "intent": intent,
             "mode": mode,
             "sizeBytes": file.size_bytes,
         }),
@@ -424,7 +429,7 @@ async fn audit_download(
     let mut conn = pool.acquire().await?;
     audit::record(
         &mut conn,
-        &AuditEntry::new("file.downloaded")
+        &AuditEntry::new(action)
             .tenant(file.tenant_id)
             .actor(actor_id)
             .target("file", file.id)
@@ -432,6 +437,27 @@ async fn audit_download(
     )
     .await?;
     Ok(())
+}
+
+/// Options controlling content disposition and access audit recording for
+/// proxied downloads (API content streaming, inline preview, WebDAV GET/HEAD).
+#[derive(Debug, Clone, Copy)]
+pub struct ProxyDownloadOptions<'a> {
+    pub disposition: ContentDispositionMode,
+    pub record_audit: bool,
+    pub mode_label: &'a str,
+    pub deduper: Option<&'a audit::AccessAuditDeduper>,
+}
+
+impl Default for ProxyDownloadOptions<'_> {
+    fn default() -> Self {
+        Self {
+            disposition: ContentDispositionMode::Attachment,
+            record_audit: true,
+            mode_label: "proxy",
+            deduper: None,
+        }
+    }
 }
 
 /// Decide the download mode for a file and, for direct mode, issue a
@@ -446,6 +472,32 @@ pub async fn plan_download(
     preferred_mode: Option<&str>,
     allow_fallback: bool,
     settings: DownloadSettings,
+) -> Result<DownloadPlan, DownloadError> {
+    plan_download_with_deduper(
+        pool,
+        storage,
+        actor_id,
+        file_id,
+        preferred_mode,
+        allow_fallback,
+        settings,
+        None,
+    )
+    .await
+}
+
+/// Decide the download mode for a file, optionally deduplicating direct
+/// `file.downloaded` audit records within the configured window.
+#[allow(clippy::too_many_arguments)]
+pub async fn plan_download_with_deduper(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    file_id: Uuid,
+    preferred_mode: Option<&str>,
+    allow_fallback: bool,
+    settings: DownloadSettings,
+    deduper: Option<&audit::AccessAuditDeduper>,
 ) -> Result<DownloadPlan, DownloadError> {
     let settings = settings.sanitized();
     let (mode, requested_mode, fallback_used) =
@@ -476,7 +528,31 @@ pub async fn plan_download(
                 ttl,
             )
             .await?;
-        audit_download(pool, actor_id, &target.file, "direct", None).await?;
+        let should_audit = match deduper {
+            Some(deduper) => {
+                deduper
+                    .should_record(
+                        target.file.tenant_id,
+                        actor_id,
+                        target.file.id,
+                        "file.downloaded",
+                    )
+                    .await
+            }
+            None => true,
+        };
+        if should_audit {
+            audit_download(
+                pool,
+                actor_id,
+                &target.file,
+                "file.downloaded",
+                "download",
+                "direct",
+                None,
+            )
+            .await?;
+        }
         Ok(DownloadPlan {
             file: target.file,
             mode,
@@ -506,6 +582,27 @@ pub async fn prepare_proxy_download(
     file_id: Uuid,
     range_header: Option<&str>,
 ) -> Result<ProxyDownload, DownloadError> {
+    prepare_proxy_download_with_options(
+        pool,
+        storage,
+        actor_id,
+        file_id,
+        range_header,
+        ProxyDownloadOptions::default(),
+    )
+    .await
+}
+
+/// Authorize and prepare a proxy download with explicit disposition and
+/// deduplicated preview/download audit behavior.
+pub async fn prepare_proxy_download_with_options(
+    pool: &PgPool,
+    storage: &S3Storage,
+    actor_id: Uuid,
+    file_id: Uuid,
+    range_header: Option<&str>,
+    options: ProxyDownloadOptions<'_>,
+) -> Result<ProxyDownload, DownloadError> {
     let target = resolve_target(pool, actor_id, file_id).await?;
     let (object_key, size_bytes) = match target.blob.as_ref() {
         Some(blob) => {
@@ -524,10 +621,39 @@ pub async fn prepare_proxy_download(
         None => (None, 0),
     };
     let range = parse_range_header(range_header, size_bytes)?;
-    audit_download(pool, actor_id, &target.file, "proxy", range).await?;
+    let content_type = effective_content_type(&target.file, target.blob.as_ref());
+    let (content_disposition, is_inline) =
+        content_disposition_for(&target.file.name, &content_type, options.disposition);
+    if options.record_audit && range.is_none_or(|r| r.start == 0) {
+        let (action, intent) = if is_inline {
+            ("file.previewed", "preview")
+        } else {
+            ("file.downloaded", "download")
+        };
+        let should_audit = match options.deduper {
+            Some(deduper) => {
+                deduper
+                    .should_record(target.file.tenant_id, actor_id, target.file.id, action)
+                    .await
+            }
+            None => true,
+        };
+        if should_audit {
+            audit_download(
+                pool,
+                actor_id,
+                &target.file,
+                action,
+                intent,
+                options.mode_label,
+                range,
+            )
+            .await?;
+        }
+    }
     Ok(ProxyDownload {
-        content_type: effective_content_type(&target.file, target.blob.as_ref()),
-        content_disposition: content_disposition(&target.file.name),
+        content_type,
+        content_disposition,
         file: target.file,
         object_key,
         size_bytes,

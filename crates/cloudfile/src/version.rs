@@ -707,6 +707,18 @@ pub async fn version_download(
     file_id: Uuid,
     version_id: Uuid,
 ) -> Result<VersionDownload, VersionError> {
+    version_download_with_deduper(pool, actor_id, file_id, version_id, None).await
+}
+
+/// Resolve version bytes metadata for download, optionally deduplicating
+/// `file.version_downloaded` audit entries within the configured window.
+pub async fn version_download_with_deduper(
+    pool: &PgPool,
+    actor_id: Uuid,
+    file_id: Uuid,
+    version_id: Uuid,
+    deduper: Option<&audit::AccessAuditDeduper>,
+) -> Result<VersionDownload, VersionError> {
     let file = metadata::get_file(pool, actor_id, file_id).await?;
     let mut conn = pool.acquire().await?;
     let version = fetch_version_by_id(&mut conn, file.tenant_id, file_id, version_id).await?;
@@ -735,18 +747,33 @@ pub async fn version_download(
             ("".to_owned(), None)
         }
     };
-    audit::record(
-        &mut conn,
-        &AuditEntry::new("file.version_downloaded")
-            .tenant(file.tenant_id)
-            .actor(actor_id)
-            .target("file", file.id)
-            .metadata(json!({
-                "versionId": version.id,
-                "versionNo": version.version_no,
-            })),
-    )
-    .await?;
+    let should_audit = match deduper {
+        Some(deduper) => {
+            deduper
+                .should_record(
+                    file.tenant_id,
+                    actor_id,
+                    version.id,
+                    "file.version_downloaded",
+                )
+                .await
+        }
+        None => true,
+    };
+    if should_audit {
+        audit::record(
+            &mut conn,
+            &AuditEntry::new("file.version_downloaded")
+                .tenant(file.tenant_id)
+                .actor(actor_id)
+                .target("file", file.id)
+                .metadata(json!({
+                    "versionId": version.id,
+                    "versionNo": version.version_no,
+                })),
+        )
+        .await?;
+    }
     Ok(VersionDownload {
         file,
         version,
