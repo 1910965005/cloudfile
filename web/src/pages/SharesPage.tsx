@@ -32,17 +32,19 @@ import {
 import { useToast } from "../app/ToastProvider";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DirectoryPicker, type DirectorySelection } from "../components/DirectoryPicker";
+import { FileRequestsManager } from "../components/FileRequestsManager";
 import { PublicLinksManager } from "../components/PublicLinksManager";
 import { FolderIcon } from "../components/FolderIcon";
 import { UserAvatar, UserStatus } from "../components/UserAvatar";
 import { formatDate } from "../format";
 
-type ShareTab = "received" | "outgoing" | "public";
+type ShareTab = "received" | "outgoing" | "public" | "requests";
 
 const tabs: Array<{ id: ShareTab; label: string }> = [
   { id: "received", label: "与我共享" },
   { id: "outgoing", label: "我共享的" },
   { id: "public", label: "公开链接" },
+  { id: "requests", label: "文件请求" },
 ];
 
 const roleLabels: Record<string, string> = {
@@ -63,7 +65,11 @@ export function SharesPage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: string };
   const activeTab: ShareTab =
-    search.tab === "outgoing" || search.tab === "public" ? search.tab : "received";
+    search.tab === "outgoing" ||
+    search.tab === "public" ||
+    search.tab === "requests"
+      ? search.tab
+      : "received";
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [revokeGrantTarget, setRevokeGrantTarget] = useState<{
     nodeId: string;
@@ -265,6 +271,8 @@ export function SharesPage() {
     void activeQuery?.refetch();
     if (activeTab === "public") {
       void queryClient.invalidateQueries({ queryKey: ["shares", "public"] });
+    } else if (activeTab === "requests") {
+      void queryClient.invalidateQueries({ queryKey: ["file-requests"] });
     }
   }
 
@@ -281,7 +289,7 @@ export function SharesPage() {
           <p className="eyebrow">Sharing</p>
           <h1 id="shares-title">共享</h1>
           <p className="page-desc">
-            管理租户内的节点授权、团队共享空间与公开只读链接；内部共享内容继续在文件页中浏览。
+            管理租户内的节点授权、团队共享空间、公开只读链接与文件请求；内部共享内容继续在文件页中浏览。
           </p>
         </div>
         <button
@@ -821,8 +829,10 @@ export function SharesPage() {
             )}
           </article>
         </div>
-      ) : (
+      ) : activeTab === "public" ? (
         <PublicLinksManager />
+      ) : (
+        <FileRequestsManager />
       )}
 
       <Dialog.Root

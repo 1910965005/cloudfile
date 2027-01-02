@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Copy, Link2, Trash2, Users, X } from "lucide-react";
+import { Copy, Link2, QrCode, Trash2, Users, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import {
@@ -19,6 +19,7 @@ import { useToast } from "../app/ToastProvider";
 import { formatBytes, formatDate } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DirectoryPicker, type DirectorySelection } from "./DirectoryPicker";
+import { QrCodeDialog } from "./QrCodeDialog";
 
 interface ShareDialogProps {
   entry: EntryDto;
@@ -52,6 +53,7 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
   const [pinnedVersionId, setPinnedVersionId] = useState("");
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
   const [createdDownloadUrl, setCreatedDownloadUrl] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<ShareLinkDto | null>(null);
   const [grantSelection, setGrantSelection] = useState<DirectorySelection | null>(null);
   const [grantPermission, setGrantPermission] = useState("viewer");
@@ -300,6 +302,15 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
                     <Copy size={16} />
                     复制
                   </button>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    aria-label="查看分享二维码"
+                    onClick={() => setQrOpen(true)}
+                  >
+                    <QrCode size={16} />
+                    二维码
+                  </button>
                 </div>
                 {createdDownloadUrl ? (
                   <>
@@ -493,6 +504,14 @@ export function ShareDialog({ entry, onClose }: ShareDialogProps) {
         onClose={() => {
           if (!revokeMutation.isPending) setRevokeTarget(null);
         }}
+      />
+      <QrCodeDialog
+        open={qrOpen && Boolean(createdUrl)}
+        url={createdUrl ?? ""}
+        title="分享链接二维码"
+        subtitle={entry.name}
+        fileName={`share-${entry.id.slice(0, 8)}.png`}
+        onClose={() => setQrOpen(false)}
       />
     </>
   );

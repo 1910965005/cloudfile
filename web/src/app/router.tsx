@@ -271,9 +271,12 @@ const sharesRoute = createRoute({
   path: "shares",
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "received" | "outgoing" | "public" } => ({
+  ): { tab?: "received" | "outgoing" | "public" | "requests" } => ({
     tab:
-      search.tab === "outgoing" || search.tab === "public" || search.tab === "received"
+      search.tab === "outgoing" ||
+      search.tab === "public" ||
+      search.tab === "received" ||
+      search.tab === "requests"
         ? search.tab
         : undefined,
   }),

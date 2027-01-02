@@ -4561,3 +4561,115 @@ label > span {
     width: auto;
   }
 }
+
+/* ==========================================================================
+   AB-3: File Request Center, MIME presets, QR code dialog
+   ========================================================================== */
+.qr-dialog-content {
+  max-width: 440px;
+}
+
+.qr-dialog-body {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 8px 0 4px;
+}
+
+.qr-dialog-surface {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+}
+
+.qr-dialog-url {
+  width: 100%;
+  word-break: break-all;
+}
+
+.file-request-mime-section {
+  display: grid;
+  gap: 8px;
+}
+
+.file-request-preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-request-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--color-surface-secondary);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.file-request-preset-chip.active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.file-request-preset-chip input {
+  margin: 0;
+}
+
+.file-requests-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.file-requests-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.file-request-progress-cell {
+  min-width: 140px;
+}
+
+.file-request-progress-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-surface-hover);
+  overflow: hidden;
+}
+
+.file-request-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+
+.folder-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.folder-picker-row.selected {
+  background: var(--color-accent-soft);
+}
+
+.folder-picker-select {
+  flex: 1;
+  min-width: 0;
+}
