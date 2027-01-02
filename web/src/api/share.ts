@@ -1,3 +1,4 @@
+import { getPlatform } from "../platform";
 import { api } from "./client";
 import type { components } from "./schema";
 
@@ -153,12 +154,23 @@ export async function fetchPublicShareEntries(
   return data;
 }
 
-export function publicShareContentUrl(token: string): string {
-  return `/api/v1/public/shares/${encodeURIComponent(token)}/content`;
+export function publicShareContentUrl(
+  token: string,
+  disposition?: "attachment" | "inline",
+): string {
+  const base = `/api/v1/public/shares/${encodeURIComponent(token)}/content`;
+  const path = disposition === "inline" ? `${base}?disposition=inline` : base;
+  return getPlatform().media.mediaUrl(path);
 }
 
-export function publicSharedFileContentUrl(token: string, fileId: string): string {
-  return `/api/v1/public/shares/${encodeURIComponent(token)}/entries/${encodeURIComponent(fileId)}/content`;
+export function publicSharedFileContentUrl(
+  token: string,
+  fileId: string,
+  disposition?: "attachment" | "inline",
+): string {
+  const base = `/api/v1/public/shares/${encodeURIComponent(token)}/entries/${encodeURIComponent(fileId)}/content`;
+  const path = disposition === "inline" ? `${base}?disposition=inline` : base;
+  return getPlatform().media.mediaUrl(path);
 }
 
 export function publicShareManifestUrl(token: string, format: "json" | "aria2"): string {

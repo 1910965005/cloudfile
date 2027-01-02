@@ -59,7 +59,7 @@ import { UploadVersionDialog } from "../components/UploadVersionDialog";
 import { FileRequestDialog } from "../components/FileRequestDialog";
 import { canEditSpace, roleLabel } from "../features/files/permissions";
 import { formatBytes, formatDate } from "../format";
-import { isPreviewableImage } from "../preview-utils";
+import { isPreviewableFile } from "../preview-utils";
 import {
   type FileViewMode,
   readFileViewMode,
@@ -335,7 +335,7 @@ export function FilesPage() {
   const previewableEntries = useMemo(
     () =>
       visibleEntries.filter(
-        (entry) => entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name),
+        (entry) => entry.kind === "file" && isPreviewableFile(entry.contentType, entry.name),
       ),
     [visibleEntries],
   );
@@ -555,7 +555,7 @@ export function FilesPage() {
       });
       return;
     }
-    if (isPreviewableImage(entry.contentType, entry.name)) {
+    if (isPreviewableFile(entry.contentType, entry.name)) {
       openPreview(entry);
     } else {
       setDetailsEntry(entry as EntryWithMeta);
@@ -1002,7 +1002,7 @@ export function FilesPage() {
                   label={entry.name}
                   compact
                 />
-                {entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name) ? (
+                {entry.kind === "file" && isPreviewableFile(entry.contentType, entry.name) ? (
                   <button
                     className="icon-button"
                     type="button"
@@ -1030,7 +1030,7 @@ export function FilesPage() {
                   canEdit={canEdit}
                   previewable={
                     entry.kind === "file" &&
-                    isPreviewableImage(entry.contentType, entry.name)
+                    isPreviewableFile(entry.contentType, entry.name)
                   }
                   downloading={downloadingId === entry.id}
                   onPreview={() => openPreview(entry)}
@@ -1116,7 +1116,7 @@ export function FilesPage() {
                   label={entry.name}
                   compact
                 />
-                {entry.kind === "file" && isPreviewableImage(entry.contentType, entry.name) ? (
+                {entry.kind === "file" && isPreviewableFile(entry.contentType, entry.name) ? (
                   <button
                     className="icon-button"
                     type="button"
@@ -1142,7 +1142,7 @@ export function FilesPage() {
                   canEdit={canEdit}
                   previewable={
                     entry.kind === "file" &&
-                    isPreviewableImage(entry.contentType, entry.name)
+                    isPreviewableFile(entry.contentType, entry.name)
                   }
                   downloading={downloadingId === entry.id}
                   onPreview={() => openPreview(entry)}

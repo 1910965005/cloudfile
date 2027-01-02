@@ -9,6 +9,7 @@ import {
   listFavorites,
   removeFavorite,
 } from "../api/f3";
+import { performDownload, requestDownload } from "../api/workspace";
 import { useToast } from "../app/ToastProvider";
 import { SectionError } from "../components/AsyncState";
 import { FavoriteToggle } from "../components/FavoriteToggle";
@@ -16,8 +17,11 @@ import { FileThumbnail } from "../components/FileThumbnail";
 import { FolderIcon } from "../components/FolderIcon";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
+import { PreviewDialog } from "../components/PreviewDialog";
+import type { PreviewItem } from "../components/MediaPreviewStage";
 import { useFileViewMode } from "../features/files/view-mode";
 import { formatBytes, formatDate } from "../format";
+import { isPreviewableFile } from "../preview-utils";
 
 export function FavoritesPage() {
   const navigate = useNavigate();
@@ -27,6 +31,7 @@ export function FavoritesPage() {
   const [pageSize, setPageSize] = useState(50);
   const [view, setView] = useFileViewMode();
   const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const favoritesQuery = useQuery({
     queryKey: ["favorites", page, pageSize],
@@ -104,6 +109,32 @@ export function FavoritesPage() {
   }
 
   const items = favoritesQuery.data?.items ?? [];
+  const previewItems: PreviewItem[] = items
+    .filter((item) => item.kind === "file" && isPreviewableFile(item.contentType, item.name))
+    .map((item) => ({
+      id: item.nodeId,
+      name: item.name,
+      contentType: item.contentType,
+      sizeBytes: item.sizeBytes,
+    }));
+  const previewIndex = previewId
+    ? previewItems.findIndex((item) => item.id === previewId)
+    : -1;
+
+  function openPreviewForFavorite(item: FavoriteDto) {
+    if (item.kind === "file" && isPreviewableFile(item.contentType, item.name)) {
+      setPreviewId(item.nodeId);
+    }
+  }
+
+  async function handlePreviewDownload(item: PreviewItem) {
+    try {
+      const ticket = await requestDownload(item.id, "direct", true);
+      await performDownload(ticket);
+    } catch (error) {
+      toast.notify(error instanceof Error ? error.message : "下载失败", "error");
+    }
+  }
 
   return (
     <section className="page-stack" aria-labelledby="favorites-title">
@@ -168,6 +199,7 @@ export function FavoritesPage() {
                     role="row"
                     key={`${item.kind}-${item.nodeId}`}
                     aria-busy={pending || undefined}
+                    onDoubleClick={() => openPreviewForFavorite(item)}
                   >
                     <div className="file-name-cell">
                       {item.kind === "folder" ? (
@@ -224,6 +256,7 @@ export function FavoritesPage() {
                     className="file-card favorite-card"
                     key={`${item.kind}-${item.nodeId}`}
                     aria-busy={pending || undefined}
+                    onDoubleClick={() => openPreviewForFavorite(item)}
                   >
                     <div className="file-card-preview">
                       {item.kind === "folder" ? (
@@ -289,6 +322,18 @@ export function FavoritesPage() {
           />
         </>
       )}
+      {previewId && previewIndex >= 0 ? (
+        <PreviewDialog
+          entries={previewItems}
+          index={previewIndex}
+          onIndexChange={(nextIndex) => {
+            const next = previewItems[nextIndex];
+            if (next) setPreviewId(next.id);
+          }}
+          onClose={() => setPreviewId(null)}
+          onDownload={(item) => void handlePreviewDownload(item)}
+        />
+      ) : null}
     </section>
   );
 }

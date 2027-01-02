@@ -13,7 +13,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 import type { EntryWithMeta } from "../api/f3";
 import type { FolderDto } from "../api/workspace";
 import { describeEntryType, formatBytes, formatDate } from "../format";
-import { isPreviewableImage } from "../preview-utils";
+import { getPreviewKind, isPreviewableFile } from "../preview-utils";
 import { FavoriteToggle } from "./FavoriteToggle";
 import { FileVersionsList } from "./FileVersionsList";
 import { NodeCommentsSection } from "./NodeCommentsSection";
@@ -167,7 +167,25 @@ export function FileDetailsDrawer({
     };
   }, []);
 
-  const previewable = !isFolder && isPreviewableImage(entry.contentType, entry.name);
+  const previewKind = isFolder ? "none" : getPreviewKind(entry.contentType, entry.name);
+  const previewable = !isFolder && isPreviewableFile(entry.contentType, entry.name);
+  const badgeLabel = isFolder
+    ? "DIR"
+    : previewKind === "image"
+      ? "IMG"
+      : previewKind === "video"
+        ? "VID"
+        : previewKind === "audio"
+          ? "AUD"
+          : previewKind === "pdf"
+            ? "PDF"
+            : previewKind === "markdown"
+              ? "MD"
+              : previewKind === "code"
+                ? "CODE"
+                : previewKind === "text"
+                  ? "TXT"
+                  : "FILE";
   const entryTypeLabel = describeEntryType(entry);
   const parentPath = path.length > 0 ? `/${path.map((folder) => folder.name).join("/")}` : "/";
 
@@ -209,7 +227,7 @@ export function FileDetailsDrawer({
 
         <div className="details-summary">
           <div className="details-icon" aria-hidden="true">
-            {isFolder ? "DIR" : previewable ? "IMG" : "FILE"}
+            {badgeLabel}
           </div>
           <div className="details-title">
             <strong>{entry.name}</strong>

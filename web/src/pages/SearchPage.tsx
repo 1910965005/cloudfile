@@ -5,15 +5,19 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { listPersonalTags, listSpaceTags } from "../api/f3";
 import { searchFiles, type SearchHit } from "../api/extras";
-import { fetchSpaces } from "../api/workspace";
+import { fetchSpaces, performDownload, requestDownload } from "../api/workspace";
+import { useToast } from "../app/ToastProvider";
 import { SectionError } from "../components/AsyncState";
 import { FileThumbnail } from "../components/FileThumbnail";
 import { FolderIcon } from "../components/FolderIcon";
+import { PreviewDialog } from "../components/PreviewDialog";
+import type { PreviewItem } from "../components/MediaPreviewStage";
 import { TagMultiSelect, type TagOption } from "../components/TagMultiSelect";
 import { FileViewToggle } from "../components/FileViewToggle";
 import { Pagination } from "../components/Pagination";
 import { useFileViewMode } from "../features/files/view-mode";
 import { describeEntryType, formatBytes, formatDate } from "../format";
+import { isPreviewableFile } from "../preview-utils";
 
 type SearchKind = "all" | "file" | "folder";
 type SearchScope = "all" | "name" | "tag" | "comment" | "favorite";
@@ -69,7 +73,9 @@ const matchedFieldLabels: Record<string, string> = {
 
 export function SearchPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const initial = readInitialFilters();
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [draft, setDraft] = useState(initial.q);
   const [query, setQuery] = useState(initial.q);
   const [kind, setKind] = useState<SearchKind>(initial.kind);
@@ -203,6 +209,32 @@ export function SearchPage() {
   }
 
   const items = resultsQuery.data?.items ?? [];
+  const previewItems: PreviewItem[] = items
+    .filter((hit) => hit.kind === "file" && isPreviewableFile(hit.contentType, hit.name))
+    .map((hit) => ({
+      id: hit.nodeId,
+      name: hit.name,
+      contentType: hit.contentType,
+      sizeBytes: hit.sizeBytes,
+    }));
+  const previewIndex = previewId
+    ? previewItems.findIndex((item) => item.id === previewId)
+    : -1;
+
+  function openPreviewForHit(hit: SearchHit) {
+    if (hit.kind === "file" && isPreviewableFile(hit.contentType, hit.name)) {
+      setPreviewId(hit.nodeId);
+    }
+  }
+
+  async function handlePreviewDownload(item: PreviewItem) {
+    try {
+      const ticket = await requestDownload(item.id, "direct", true);
+      await performDownload(ticket);
+    } catch (error) {
+      toast.notify(error instanceof Error ? error.message : "下载失败", "error");
+    }
+  }
   const hasActiveFilters =
     query.trim() !== "" ||
     kind !== "all" ||
@@ -381,6 +413,7 @@ export function SearchPage() {
                   className="file-row search-hit-row"
                   role="row"
                   key={`${hit.kind}-${hit.nodeId}`}
+                  onDoubleClick={() => openPreviewForHit(hit)}
                 >
                   <div className="file-name-cell">
                     {hit.kind === "folder" ? (
@@ -456,6 +489,7 @@ export function SearchPage() {
                 <article
                   className="file-card search-card"
                   key={`${hit.kind}-${hit.nodeId}`}
+                  onDoubleClick={() => openPreviewForHit(hit)}
                 >
                   <div className="file-card-preview">
                     {hit.kind === "folder" ? (
@@ -552,6 +586,18 @@ export function SearchPage() {
           </div>
         </>
       )}
+      {previewId && previewIndex >= 0 ? (
+        <PreviewDialog
+          entries={previewItems}
+          index={previewIndex}
+          onIndexChange={(nextIndex) => {
+            const next = previewItems[nextIndex];
+            if (next) setPreviewId(next.id);
+          }}
+          onClose={() => setPreviewId(null)}
+          onDownload={(item) => void handlePreviewDownload(item)}
+        />
+      ) : null}
     </section>
   );
 }
