@@ -751,10 +751,10 @@ pub async fn complete_preview_generation(
         preview_asset_id = %asset.id,
         source_blob_id = %asset.source_blob_id,
         variant = %asset.variant,
-        content_type = %asset.content_type,
-        width = asset.width,
-        height = asset.height,
-        byte_length = asset.byte_length,
+        content_type = ?asset.content_type,
+        width = ?asset.width,
+        height = ?asset.height,
+        byte_length = ?asset.byte_length,
         "preview generated"
     );
     maybe_enqueue_pack_seal(&mut tx, tenant_id, asset.id, pack_settings).await?;
