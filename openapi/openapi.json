@@ -4928,7 +4928,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Keyword matched against visible names, tags and comments (required, 1-200 chars)",
+            "description": "Keyword or node UUID matched against visible IDs, names, tags and comments (required, 1-200 chars)",
             "required": false,
             "schema": {
               "type": "string"
@@ -5006,7 +5006,7 @@
           {
             "name": "scope",
             "in": "query",
-            "description": "all, name, tag, comment or favorite",
+            "description": "all, id, name, tag, comment or favorite",
             "required": false,
             "schema": {
               "type": "string"
@@ -11792,7 +11792,7 @@
               "string",
               "null"
             ],
-            "description": "`all` (default), `name`, `tag`, `comment` or `favorite`."
+            "description": "`all` (default), `id`, `name`, `tag`, `comment` or `favorite`."
           },
           "spaceId": {
             "type": [

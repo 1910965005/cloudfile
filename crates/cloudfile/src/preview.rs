@@ -21,7 +21,6 @@ use uuid::Uuid;
 use cloudfile_storage::{S3Storage, StorageError};
 
 use crate::{
-    audit::{self, AuditEntry},
     metadata::{self, File, MetadataError},
     task::{self, NewTask},
 };
@@ -747,21 +746,17 @@ pub async fn complete_preview_generation(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(PreviewError::NotReady)?;
-    audit::record(
-        &mut tx,
-        &AuditEntry::new("preview.generated")
-            .tenant(tenant_id)
-            .target("preview_asset", asset.id)
-            .metadata(json!({
-                "sourceBlobId": asset.source_blob_id,
-                "variant": asset.variant,
-                "contentType": asset.content_type,
-                "width": asset.width,
-                "height": asset.height,
-                "byteLength": asset.byte_length,
-            })),
-    )
-    .await?;
+    tracing::info!(
+        tenant_id = %tenant_id,
+        preview_asset_id = %asset.id,
+        source_blob_id = %asset.source_blob_id,
+        variant = %asset.variant,
+        content_type = ?asset.content_type,
+        width = ?asset.width,
+        height = ?asset.height,
+        byte_length = ?asset.byte_length,
+        "preview generated"
+    );
     maybe_enqueue_pack_seal(&mut tx, tenant_id, asset.id, pack_settings).await?;
     tx.commit().await?;
     Ok(asset)
@@ -1145,19 +1140,15 @@ pub async fn seal_ready_previews(
                     ));
                 }
             }
-            audit::record(
-                &mut finalize_tx,
-                &AuditEntry::new("preview.pack.sealed")
-                    .tenant(tenant_id)
-                    .target("preview_pack", pack_id)
-                    .metadata(json!({
-                        "assetCount": placements.len(),
-                        "sizeBytes": size_bytes,
-                        "bucket": storage.bucket(),
-                        "objectKey": pack_key,
-                    })),
-            )
-            .await?;
+            tracing::info!(
+                tenant_id = %tenant_id,
+                preview_pack_id = %pack_id,
+                asset_count = placements.len(),
+                size_bytes = size_bytes,
+                bucket = %storage.bucket(),
+                object_key = %pack_key,
+                "preview pack sealed"
+            );
             Ok(())
         }
         .await;

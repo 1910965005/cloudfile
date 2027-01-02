@@ -156,7 +156,7 @@ pub async fn download_file(
     let storage = storage(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
-    let plan = download::plan_download(
+    let plan = download::plan_download_with_deduper(
         db,
         storage,
         context.user.id,
@@ -164,6 +164,7 @@ pub async fn download_file(
         request.preferred_mode.as_deref(),
         request.allow_fallback.unwrap_or(false),
         state.download_settings(),
+        Some(state.access_audit_deduper()),
     )
     .await?;
     let ticket = match plan.presigned {
@@ -235,14 +236,25 @@ pub async fn download_file_content(
                 .map_err(|_| ApiError::bad_request("Range header is not valid ASCII"))
         })
         .transpose()?;
-    let prepared =
-        match download::prepare_proxy_download(db, storage, context.user.id, file_id, range_header)
-            .await
-        {
-            Ok(prepared) => prepared,
-            Err(DownloadError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
-            Err(error) => return Err(error.into()),
-        };
+    let prepared = match download::prepare_proxy_download_with_options(
+        db,
+        storage,
+        context.user.id,
+        file_id,
+        range_header,
+        download::ProxyDownloadOptions {
+            disposition: disposition_mode,
+            record_audit: true,
+            mode_label: "proxy",
+            deduper: Some(state.access_audit_deduper()),
+        },
+    )
+    .await
+    {
+        Ok(prepared) => prepared,
+        Err(DownloadError::RangeNotSatisfiable(size)) => return range_not_satisfiable(size),
+        Err(error) => return Err(error.into()),
+    };
 
     let (status, expected_length) = match prepared.range {
         Some(range) => (StatusCode::PARTIAL_CONTENT, range.length()),

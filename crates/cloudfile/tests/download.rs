@@ -579,7 +579,8 @@ async fn proxy_and_direct_downloads_support_range_permissions_and_audit(pool: Pg
     assert_eq!(fallback["fallbackUsed"], true);
     assert_eq!(fallback["url"], content_uri);
 
-    // Proxy and direct grants both append download audit entries.
+    // Proxy GET records one download audit per actor; repeated ranged requests
+    // and an immediate direct ticket within the dedupe window do not flood it.
     let audit_rows: Vec<(Value,)> = sqlx::query_as(
         "SELECT metadata FROM audit_log \
          WHERE target_type = 'file' AND target_id = $1 AND action = 'file.downloaded'",
@@ -588,23 +589,16 @@ async fn proxy_and_direct_downloads_support_range_permissions_and_audit(pool: Pg
     .fetch_all(&pool)
     .await
     .expect("audit rows");
-    assert!(
-        audit_rows
-            .iter()
-            .any(|(metadata,)| metadata["mode"] == "proxy"),
-        "expected proxy download audit"
+    assert_eq!(
+        audit_rows.len(),
+        2,
+        "expected one download audit for Alice and one for Bob, got {audit_rows:?}"
     );
     assert!(
         audit_rows
             .iter()
-            .any(|(metadata,)| metadata["mode"] == "direct"),
-        "expected direct download audit"
-    );
-    assert!(
-        audit_rows
-            .iter()
-            .any(|(metadata,)| metadata["mode"] == "proxy" && metadata["range"].is_object()),
-        "expected ranged download audit"
+            .all(|(metadata,)| metadata["mode"] == "proxy" && metadata["intent"] == "download"),
+        "expected proxy download audits with intent=download: {audit_rows:?}"
     );
 
     // A missing storage object maps to 404 on proxy download.
@@ -796,4 +790,171 @@ async fn content_disposition_inline_enforces_safe_allowlist_and_headers(pool: Pg
     )
     .await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn access_audit_separates_preview_and_deduplicates_ranges(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "dedupe.admin",
+        "dedupe-admin-password",
+    )
+    .await
+    .expect("bootstrap succeeds");
+    let alice = create_user(&pool, admin.tenant_id, "alice-dedupe").await;
+    let bob = create_user(&pool, admin.tenant_id, "bob-dedupe").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let alice_token = token_for(&pool, alice, "alice-rw", &["spaces:read", "spaces:write"]).await;
+    let bob_token = token_for(&pool, bob, "bob-r", &["spaces:read"]).await;
+    let storage = storage_from_env();
+    let app = router(AppState::with_dependencies(pool.clone(), storage.clone()));
+
+    let audio_bytes = vec![0x41u8; 200];
+    let audio_id = upload_file(
+        &app,
+        &alice_token,
+        alice_space,
+        "track.mp3",
+        "audio/mpeg",
+        &audio_bytes,
+    )
+    .await;
+    let readme_id = upload_file(
+        &app,
+        &alice_token,
+        alice_space,
+        "readme.txt",
+        "text/plain",
+        b"hello dedupe window",
+    )
+    .await;
+
+    let inline_uri = format!("/api/v1/files/{audio_id}/content?disposition=inline");
+    for range in ["bytes=0-1", "bytes=0-99", "bytes=100-199", "bytes=0-"] {
+        let res = send(&app, range_request(&inline_uri, &alice_token, range)).await;
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    }
+
+    let preview_rows: Vec<(Option<Uuid>, Value)> = sqlx::query_as(
+        "SELECT actor_user_id, metadata FROM audit_log \
+         WHERE target_type = 'file' AND target_id = $1 AND action = 'file.previewed'",
+    )
+    .bind(Uuid::parse_str(&audio_id).expect("audio uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("preview audit rows");
+    assert_eq!(preview_rows.len(), 1, "expected 1 preview row for Alice");
+    assert_eq!(preview_rows[0].0, Some(alice));
+    assert_eq!(preview_rows[0].1["intent"], "preview");
+
+    let download_rows: Vec<(Option<Uuid>, Value)> = sqlx::query_as(
+        "SELECT actor_user_id, metadata FROM audit_log \
+         WHERE target_type = 'file' AND target_id = $1 AND action = 'file.downloaded'",
+    )
+    .bind(Uuid::parse_str(&audio_id).expect("audio uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("download audit rows");
+    assert!(
+        download_rows.is_empty(),
+        "inline preview must not record file.downloaded"
+    );
+
+    // Attachment download + ranged chunks produce exactly one file.downloaded row.
+    let content_uri = format!("/api/v1/files/{audio_id}/content");
+    let res = send(
+        &app,
+        json_request(Method::GET, &content_uri, &alice_token, None),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    for range in ["bytes=0-10", "bytes=50-99"] {
+        let res = send(&app, range_request(&content_uri, &alice_token, range)).await;
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    }
+    let download_rows: Vec<(Option<Uuid>, Value)> = sqlx::query_as(
+        "SELECT actor_user_id, metadata FROM audit_log \
+         WHERE target_type = 'file' AND target_id = $1 AND action = 'file.downloaded'",
+    )
+    .bind(Uuid::parse_str(&audio_id).expect("audio uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("download audit rows");
+    assert_eq!(download_rows.len(), 1);
+    assert_eq!(download_rows[0].0, Some(alice));
+    assert_eq!(download_rows[0].1["intent"], "download");
+
+    // Distinct actor (Bob) receives his own preview audit entry.
+    let res = send(
+        &app,
+        json_request(
+            Method::PUT,
+            &format!("/api/v1/nodes/{audio_id}/grants/user/{bob}"),
+            &alice_token,
+            Some(json!({ "permission": "viewer" })),
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let res = send(
+        &app,
+        json_request(Method::GET, &inline_uri, &bob_token, None),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let preview_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log \
+         WHERE target_type = 'file' AND target_id = $1 AND action = 'file.previewed'",
+    )
+    .bind(Uuid::parse_str(&audio_id).expect("audio uuid"))
+    .fetch_one(&pool)
+    .await
+    .expect("preview count");
+    assert_eq!(preview_count, 2);
+
+    // Direct ticket on a separate file records mode=direct, and a short dedupe
+    // window allows re-recording once expired.
+    let short_app = router(
+        AppState::with_dependencies(pool.clone(), storage)
+            .with_access_audit_dedupe_window(std::time::Duration::from_millis(50)),
+    );
+    let res = send(
+        &short_app,
+        json_request(
+            Method::POST,
+            &format!("/api/v1/files/{readme_id}/download"),
+            &alice_token,
+            Some(json!({ "preferredMode": "direct", "allowFallback": false })),
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let res = send(
+        &short_app,
+        json_request(
+            Method::GET,
+            &format!("/api/v1/files/{readme_id}/content"),
+            &alice_token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let readme_rows: Vec<(Value,)> = sqlx::query_as(
+        "SELECT metadata FROM audit_log \
+         WHERE target_type = 'file' AND target_id = $1 AND action = 'file.downloaded' \
+         ORDER BY created_at ASC",
+    )
+    .bind(Uuid::parse_str(&readme_id).expect("readme uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("readme audit rows");
+    assert_eq!(readme_rows.len(), 2);
+    assert_eq!(readme_rows[0].0["mode"], "direct");
+    assert_eq!(readme_rows[0].0["intent"], "download");
+    assert_eq!(readme_rows[1].0["mode"], "proxy");
+    assert_eq!(readme_rows[1].0["intent"], "download");
 }

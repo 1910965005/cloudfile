@@ -521,3 +521,98 @@ async fn list_and_detail_include_aggregation_is_batched(pool: PgPool) {
     .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn search_matches_file_and_folder_by_uuid_with_authz(pool: PgPool) {
+    let admin = bootstrap_local_admin(
+        &pool,
+        "default",
+        "Default tenant",
+        "idsearch.admin",
+        "stage1-admin-password",
+    )
+    .await
+    .expect("bootstrap");
+    let alice = create_user(&pool, admin.tenant_id, "alice-id").await;
+    let bob = create_user(&pool, admin.tenant_id, "bob-id").await;
+    let alice_space = personal_space(&pool, alice).await;
+    let bob_space = personal_space(&pool, bob).await;
+    let alice_token = token_for(&pool, alice, "alice-id-search").await;
+    let app = router(AppState::with_db(pool.clone()));
+
+    let folder = metadata::create_folder(&pool, alice, alice_space, None, "Docs")
+        .await
+        .expect("folder");
+    let file = metadata::create_file(
+        &pool,
+        alice,
+        alice_space,
+        Some(folder.id),
+        "audio-note.mp3",
+        Some("audio/mpeg"),
+        0,
+        None,
+    )
+    .await
+    .expect("file");
+    let trashed = metadata::create_file(
+        &pool,
+        alice,
+        alice_space,
+        None,
+        "trashed.txt",
+        Some("text/plain"),
+        0,
+        None,
+    )
+    .await
+    .expect("trashed file");
+    cloudfile::trash::trash_file(&pool, alice, trashed.id)
+        .await
+        .expect("trash file");
+    let bob_file = metadata::create_file(
+        &pool,
+        bob,
+        bob_space,
+        None,
+        "secret.txt",
+        Some("text/plain"),
+        0,
+        None,
+    )
+    .await
+    .expect("bob file");
+
+    // Exact file UUID with scope=all and scope=id.
+    for scope in ["all", "id"] {
+        let body = search(&app, &alice_token, &format!("q={}&scope={scope}", file.id)).await;
+        assert_eq!(body["total"], 1, "scope={scope}");
+        let item = &body["items"][0];
+        assert_eq!(item["nodeId"], file.id.to_string());
+        assert!(
+            item["matchedFields"]
+                .as_array()
+                .expect("matchedFields")
+                .iter()
+                .any(|field| field == "id"),
+            "expected id in matchedFields for scope={scope}: {item}"
+        );
+    }
+
+    // Exact folder UUID with scope=id.
+    let folder_body = search(&app, &alice_token, &format!("q={}&scope=id", folder.id)).await;
+    assert_eq!(folder_body["total"], 1);
+    assert_eq!(folder_body["items"][0]["kind"], "folder");
+    assert_eq!(folder_body["items"][0]["nodeId"], folder.id.to_string());
+
+    // Non-UUID query with scope=id returns 0 results cleanly.
+    let non_uuid = search(&app, &alice_token, "q=not-a-uuid&scope=id").await;
+    assert_eq!(non_uuid["total"], 0);
+    assert!(non_uuid["items"].as_array().expect("items").is_empty());
+
+    // Inaccessible and trashed UUIDs return 0 results.
+    let bob_body = search(&app, &alice_token, &format!("q={}&scope=id", bob_file.id)).await;
+    assert_eq!(bob_body["total"], 0);
+    let trashed_body = search(&app, &alice_token, &format!("q={}&scope=id", trashed.id)).await;
+    assert_eq!(trashed_body["total"], 0);
+}

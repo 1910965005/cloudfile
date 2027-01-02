@@ -231,7 +231,14 @@ pub async fn download_file_version(
     let db = database(&state)?;
     let context = authenticate(&state, &headers).await?;
     require_scope(&context, SCOPE_SPACES_READ)?;
-    let target = version::version_download(db, context.user.id, file_id, version_id).await?;
+    let target = version::version_download_with_deduper(
+        db,
+        context.user.id,
+        file_id,
+        version_id,
+        Some(state.access_audit_deduper()),
+    )
+    .await?;
     let content_type = target
         .version
         .content_type
