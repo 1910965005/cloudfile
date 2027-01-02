@@ -1,4 +1,6 @@
 # cloudfile Wiki · 操作手册首页
+> **v0.12.1 发布准备中**：访问审计去重、预览/下载拆分、节点 UUID 搜索、全站 hover/复选框统一与安卓 WebDAV/导航修复（零新增迁移），PR #96–#97 已合并全绿，待打 tag 与 Release 验收；详见 [v0.12.1 验收](../v0.12.1-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。上一正式版本 `v0.12.0`（Release run `53255970541`）。
+>
 > **v0.12.0 已发布**：大 A+B（全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、`>100` 虚拟滚动与 IndexedDB 续传，零新增迁移）已完成发布验收（tag `bd0b17e`，Release run `53255970541`）；详见 [v0.12.0 验收](../v0.12.0-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。上一正式版本 `v0.11.4`（Release run `53144577097`）。
 >
 > **v0.10.0 已发布（历史版本）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）。

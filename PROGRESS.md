@@ -1,11 +1,19 @@
 # PROGRESS
 
-> 当前阶段：`v0.12.0` 大 A+B 已发布（AB-0–AB-6 全部完成并验收）；上一正式版本：`v0.11.4`
-> 版本状态：`v0.12.0` 已发布（Release run `53255970541`，tag `bd0b17e`）；历史 `v0.11.4` 已发布（Release run `53144577097`，tag `2f36a95`）；`v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
+> 当前阶段：`v0.12.1` 阶段 1 体验止血与体感统一发布准备中（PR #96–#97 已合并全绿，待打 tag 与 Release 验收）；上一正式版本：`v0.12.0`
+> 版本状态：`v0.12.1` 准备发布（`release/v0.12.1`）；历史 `v0.12.0` 已发布（Release run `53255970541`，tag `bd0b17e`）；`v0.11.4` 已发布（Release run `53144577097`，tag `2f36a95`）；`v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
 > v0.12 详细规范：[docs/v0.12-preview-web-closure-plan.md](docs/v0.12-preview-web-closure-plan.md) · 决策：[docs/decisions.md](docs/decisions.md)（AB-D1–AB-D8）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `vX.Y.Z` tag。
+
+## v0.12.1 体验止血、全站体感统一与节点 UUID 搜索（发布准备中）
+
+> 验收记录：[docs/v0.12.1-acceptance.md](docs/v0.12.1-acceptance.md)；零新增数据库迁移（保持 `0001`–`0028`）。
+
+- [x] 后端 PR #96（merge `1564b1a`）：`AccessAuditDeduper` 10 分钟去重、`file.previewed`/`file.downloaded` 拆分、跳过 `start > 0` Range 与 WebDAV `HEAD`、移除 `preview.generated`/`preview.pack.sealed` 噪音审计、`/api/v1/search` 支持文件/目录 UUID 与 `scope=id`、OpenAPI/TS schema 同步
+- [x] 前端 PR #97（merge `ca3e4d6`）：统一 `audit-actions.ts` 与可点击节点 ID 链接、`SearchPage` `scope=id`/表头/选中态、`SettingsLayout`/`AdminLayout` 持久化路由与自动滚入视野、回收站/收藏/公开分享/表格 hover 与复选框统一、安卓 WebDAV 及窄屏防溢出、`webdav?.endpoints` 空值保护、2 项 390px Playwright 回归测试
+- [ ] `release/v0.12.1` 合并、打 tag `v0.12.1`、Release workflow 验证、本地容器验收与 backfill 回填
 
 ## v0.12.0 大 A+B：全格式在线预览与 Web 能力闭环（已发布）
 

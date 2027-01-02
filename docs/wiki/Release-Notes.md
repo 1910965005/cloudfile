@@ -4,6 +4,13 @@
 
 > **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
 
+## 0.27 v0.12.1 发布：访问审计去重、全站体感统一、安卓修复与节点 UUID 搜索（发布准备中）
+
+- **版本策略**：`v0.12.1`；**零新增数据库迁移**（保持 `0001`–`0028` 不可变）；PR #96（`1564b1a`）与 PR #97（`ca3e4d6`）已全部通过全量 CI 并保留 merge commit 合并；待 `release/v0.12.1` 合并、打 `v0.12.1` tag、Release workflow 与本地容器验收后回填。
+- **后端访问审计去重与节点 UUID 搜索（PR #96 / `1564b1a`）**：新增 `AccessAuditDeduper`（默认 10 分钟窗口、Redis + 有界内存回退）；拆分 `?disposition=inline` 为 `file.previewed` 与 `file.downloaded`，跳过 `range.start > 0` 与 WebDAV `HEAD`，并覆盖 API 下载、WebDAV 与历史版本下载；移除 `preview.generated` / `preview.pack.sealed` 噪音审计；`/api/v1/search` 支持文件/目录 UUID 精确匹配与 `scope=id`。
+- **Web 体感统一、安卓修复与 UUID 搜索（PR #97 / `ca3e4d6`）**：新增 `audit-actions.ts` 修复 `share_link.*`/`emergency.*` 筛选错名并支持点击文件/目录 `targetId` 跳转搜索；搜索页支持 `scope=id`、表头行与单击选中态；`SettingsLayout`/`AdminLayout` 持久化布局保持移动端滚动位置并自动滚入激活项；回收站、收藏（含批量取消收藏）、公开分享与全站表格统一 hover/复选框交互，触屏保持可见；根治安卓 WebDAV 页与窄屏横向溢出及 `webdav?.endpoints` 空值保护。
+- **验收与兼容**：详见 [v0.12.1 验收](../v0.12.1-acceptance.md)。零新增迁移，可从 `v0.12.0` 直接升级；M21–M23 继续冻结。
+
 ## 0.26 v0.12.0 发布：大 A+B 全格式在线预览、Web 能力闭环与大目录/续传增强（已发布）
 
 - **版本策略**：`v0.12.0`；**零新增数据库迁移**（保持 `0001`–`0028` 不可变）；AB-0–AB-5（PR #88–#93）与 release PR #94（merge `bd0b17e`，CI run `53254655967`）全部通过全量 CI 并保留 merge commit 合并；`v0.12.0` tag 指向 `bd0b17e`，Release workflow run `53255970541` 成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web:v0.12.0` 镜像、GitHub Release 4 assets、单实例 HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.12.0` 并验证 `/healthz` version 0.12.0、`/readyz` database/storage ok、Web 200、CLI `cloudfile-cli 0.12.0`、`db check` 19 项不变量 clean。
