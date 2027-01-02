@@ -1,5 +1,5 @@
 # cloudfile Wiki · 操作手册首页
-> **v0.12.0 发布准备中**：大 A+B（全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、`>100` 虚拟滚动与 IndexedDB 续传，零新增迁移）AB-0–AB-5 已合并全绿，待 AB-6 打 tag 与 Release 验收；详见 [v0.12.0 验收](../v0.12.0-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。上一正式版本 `v0.11.4`（Release run `53144577097`）。
+> **v0.12.0 已发布**：大 A+B（全格式在线预览、文件请求中心与二维码、Admin Webhooks/Audit、`>100` 虚拟滚动与 IndexedDB 续传，零新增迁移）已完成发布验收（tag `bd0b17e`，Release run `53255970541`）；详见 [v0.12.0 验收](../v0.12.0-acceptance.md) 与 [PROGRESS.md](../../PROGRESS.md)。上一正式版本 `v0.11.4`（Release run `53144577097`）。
 >
 > **v0.10.0 已发布（历史版本）**：方向 1 基础批次（共享 Rust 客户端内核、CLI「内核库 + 外壳」拆分与同步状态 v2、Web `PlatformProvider` 边界）；详见 [v0.10 验收](../v0.10-acceptance.md)、[v0.10 规划](../v0.10-kernel-cli-web-plan.md)、[决策记录](../decisions.md)（KD1–KD14）。
 
@@ -20,9 +20,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品 | API-first、自托管、基于 PostgreSQL + S3 兼容对象存储的云盘 |
-| 当前基线 | **`v0.11.4` 已发布（Web 体验/回收站/公开资料增强，无新增迁移；tag `2f36a95`，Release run `53144577097`）**；历史 `v0.10.3` 已发布（CLI 路径/命令体验，tag `52021f9`）、 `v0.10.2` 已发布（Web 交互/共享/回收站增强，tag `f53cff7`）、 `v0.10.1` 已发布（P0-1，迁移 `0028`，tag `227a6f0`）、 `v0.10.0` 已发布（方向 1 基础批次）、`v0.9.0`（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
+| 当前基线 | **`v0.12.0` 已发布（大 A+B 全格式在线预览与 Web 能力闭环，零新增迁移；tag `bd0b17e`，Release run `53255970541`）**；历史 `v0.11.4` 已发布（Web 体验/回收站/公开资料增强，tag `2f36a95`，Release run `53144577097`）、`v0.10.3` 已发布（CLI 路径/命令体验，tag `52021f9`）、 `v0.10.2` 已发布（Web 交互/共享/回收站增强，tag `f53cff7`）、 `v0.10.1` 已发布（P0-1，迁移 `0028`，tag `227a6f0`）、 `v0.10.0` 已发布（方向 1 基础批次）、`v0.9.0`（公开链接/API Token/个人资料与配额增强 + v0.8.1 + F4 + F3 + F2 + F1 + F0，包含 M18/M19/M20；未创建 `v0.5.0` tag）。M21/M22/M23 继续冻结；M17 已取消；详见[当前状态](../STATUS.md) |
 | 当前验证状态 | 不再在本页复制“最近提交/CI”。当前状态、未验收缺口与解冻条件统一见[当前状态](../STATUS.md) |
-| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.11.4`](https://github.com/1910965005/cloudfile/releases/tag/v0.11.4)（Web 体验/回收站/公开资料增强；Release run `53144577097` 成功）；历史 [`v0.10.3`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.3)（CLI 路径/命令体验修复）、[`v0.10.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.2)；历史 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1，迁移 `0028`）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次 + v0.9.0 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
+| 发布与部署 | 统一 `vX.Y.Z` tag 发布 CLI（Linux/Windows x86_64、Android arm64-v8a）与 GHCR 镜像（`cloudfile`、`cloudfile-web`，linux/amd64，已公开）；当前发布 [`v0.12.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.12.0)（大 A+B 全格式在线预览与 Web 能力闭环；Release run `53255970541` 成功）；历史 [`v0.11.4`](https://github.com/1910965005/cloudfile/releases/tag/v0.11.4)（Web 体验/回收站/公开资料增强；Release run `53144577097` 成功）、[`v0.10.3`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.3)（CLI 路径/命令体验修复）、[`v0.10.2`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.2)；历史 [`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1，迁移 `0028`）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)（方向 1 基础批次 + v0.9.0 + v0.8.1 + F4 + F3 + F2 + F1 + F0 + M18 + M19 + M20；未创建 `v0.5.0` tag）；生产 Compose 组位于 `deploy/compose/`（默认内部网络；HTTP overlay 默认 80；HTTPS overlay 默认 Caddy） |
 | 架构 | v0.10.1（模块化单体 API + 隔离 Worker：cleanup/copy/scan/preview + 独立 WebDAV 网关 `cloudfile-dav` + Web SPA + 共享 Rust 客户端内核/CLI 拆分 + Web PlatformProvider + P0-1 上传控制/数据面分离） |
 | 本地开发入口 | `http://127.0.0.1:5173` |
 | API | `http://127.0.0.1:8080`（生产通过同源 `/api` 访问） |
@@ -54,7 +54,7 @@
 | [当前状态](../STATUS.md) | 所有人/管理员/开发 | **唯一状态源**：v0.9.0（第二阶段+F4+F3+F2+F1+F0）生产基线、M18/M19/M20 已完成、M21-M23 冻结、已知缺口 |
 | [配置参考](../configuration.md)、[F1 验收](../f1-acceptance.md) | 运维/开发/评审 | 统一配置 schema、严格校验/差异矩阵、配置文档/`.env.example` 生成与漂移检查 |
 | [F0 迁移与数据安全网验收](../f0-acceptance.md)、[数据库迁移](../database-migrations.md)、[数据不变量](../data-invariants.md)、[备份恢复](../backup-restore.md)、[供应链门禁](../supply-chain.md) | 运维/开发/评审 | F0 迁移不可变/升级测试、`cloudfile db check`、备份恢复演练、`cargo deny`/镜像扫描 |
-| [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md) | 架构/开发/评审 | 全格式在线预览（A1）、安全 `inline`/只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、虚拟滚动与 IndexedDB 续传（AB-0–AB-5 已合并，待 AB-6 发布验收；详见 [v0.12.0 验收](../v0.12.0-acceptance.md)） |
+| [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md) | 架构/开发/评审 | 全格式在线预览（A1）、安全 `inline`/只读审计 API、文件请求中心、二维码、Admin Webhooks/Audit、虚拟滚动与 IndexedDB 续传（已随 `v0.12.0` 发布；详见 [v0.12.0 验收](../v0.12.0-acceptance.md)） |
 | [v0.10 内核/CLI/Web 规划](../v0.10-kernel-cli-web-plan.md) | 架构/开发/评审 | 共享 Rust 内核 crate/依赖、CLI 拆分与 v2 同步状态、Web `PlatformProvider`、13 PR 拆分、测试与验收（已完成并随 `v0.10.0` 发布） |
 | [PROGRESS.md](../../PROGRESS.md) | 所有人/开发 | 当前阶段 v0.10 方向 1 的 13 个 PR 分步进度与历史阶段 v0.9.0/v0.8.1/F4 等目标、PR 与验证记录 |
 | [低内存开发环境](../development-environment.md) | 开发者/运维 | 2 核 2 GiB 主机规则：本地只跑轻量依赖，编译/测试/镜像由 Actions 构建 |
@@ -92,7 +92,7 @@
 - 运维：`/metrics`、请求 ID、分类限流/并发保护、多队列 Worker 隔离、任务归档与指标、生产 Web 静态镜像与 Compose 生产栈、备份恢复指南
 
 **未实现/后续**
-- **未实现/后续（部分已纳入 `v0.12.0` 大 A+B 规划，AB-0 文档已确认、尚未上线）**：见 [v0.12 大 A+B 规划](../v0.12-preview-web-closure-plan.md)（计划交付 A1 音视频/PDF/文本/Markdown/代码在线预览、公开分享二维码、文件请求中心、Webhook 管理 UI、审计检索与导出 UI、大目录虚拟滚动与 IndexedDB 上传续传持久化；A2 后端 `ffmpeg`/`poppler` 缩略图延后）。
+- **v0.12.0 已发布（大 A+B）**：A1 音视频/PDF/文本/Markdown/代码在线预览、公开分享二维码、文件请求中心、Webhook 管理 UI、审计检索与导出 UI、大目录 `>100` 虚拟滚动与 IndexedDB 上传续传持久化（零新增迁移；tag `bd0b17e`，Release run `53255970541`）；A2 后端 `ffmpeg`/`poppler` 缩略图延后。详见 [v0.12.0 验收](../v0.12.0-acceptance.md)。
 - 公开分享水印/访问分析图表（当前仅计数/最近访问/审计）；文件请求可选审核/隔离目录与更强匿名限流；通知渠道扩展（邮件/IM/站内）
 - WebDAV `PROPPATCH`/死属性、跨空间 MOVE/COPY、>5 GiB 分片 PUT、桌面客户端手工验收；搜索全文/标签/收藏（当前首批仅 `pg_trgm` 名称索引）
 - Web 虚拟滚动、IndexedDB 上传续传持久化、审计检索页；ClamAV、视频/PDF/Office 预览、内容扫描/去重、未知大小流式上传、Tauri 桌面端、SDK；搜索不做文件内容/OCR 全文检索（已有 Playwright 路由 mock 截图视觉回归门禁，未接入完整后端 E2E）
@@ -106,7 +106,7 @@
 - **v0.7.0 已发布（F3）**：统一权限内核/deny/过期/批量授权、空间+个人标签、个人收藏、扁平评论（硬删除）、统一搜索（名称/可见标签/评论/收藏）与 `include` 聚合；迁移 `0021`–`0025`；详见 [F3 验收](../f3-acceptance.md) 与 [发布说明](Release-Notes.md)。
 - **v0.6.0 已发布（F2）**：统一 node 主表与引用/权限/回收站；`/api/v1` 多态路径与 `nodeType` 清理为 `nodeId` + `kind`；同步游标 v2；`0018`–`0020` 迁移；升级前停机备份，详见 [F2 验收](../f2-acceptance.md) 与 [API 契约](../api-contract.md) 第 13 节。
 - **v0.5.13 已发布（F1）**：统一配置 schema/严格启动校验/失败退出、capabilities 同源配置、配置文档与 `.env.example` 生成/CI 漂移检查、生产/开发/测试差异矩阵；无新增业务 API/数据库迁移/Web 界面变更。见 [配置参考](../configuration.md) 与 [F1 验收](../f1-acceptance.md)。
-- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.11.4`，M21-M23 冻结能力勿用于生产
+- 计费/套餐/支付模块（当前无内置商业化计费）；当前生产支持 `v0.12.0`，M21-M23 冻结能力勿用于生产
 
 ## 5. 重要安全提示
 

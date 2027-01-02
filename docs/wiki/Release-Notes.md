@@ -1,12 +1,12 @@
 # 发布说明与里程碑（Release Notes）
 
-当前稳定版本：`0.11.4`（Web 悬停复选框/网格 md 预览/实心文件夹图标/完整公开资料/回收站独立子页面与只读预览/上传队列 toggle/标签多选/设置布局与导航稳定；无新增迁移；Release run `53144577097` 成功；历史 `0.10.3` CLI 修复，Release run `53016782533` 成功；历史 `0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
+当前稳定版本：`0.12.0`（大 A+B 全格式在线预览、安全 `inline`/公开 `Range`/只读审计 API、文件请求中心与二维码、`/admin/webhooks` 与 `/admin/audit`、`>100` 虚拟滚动与 IndexedDB 断点续传；零新增迁移；Release run `53255970541` 成功；历史 `0.11.4` Web 体验/回收站/公开资料，Release run `53144577097` 成功；历史 `0.10.3` CLI 修复，Release run `53016782533` 成功；历史 `0.10.2` Web 交互/共享/回收站增强，Release run `53011779415` 成功；历史 `0.10.1` P0-1 上传控制面/数据面分离与一致性修复，Release run `52857119699` 成功；历史 `0.10.0` 方向 1 基础批次：共享 Rust 内核、CLI 拆分与同步 v2、Web PlatformProvider；历史 `0.9.0`、`0.8.1`、`0.8.0`、`0.7.0`、`0.6.0`、`0.5.13`、`0.5.9`、`0.5.2`、`0.5.1`、`0.4.0` 为历史版本）。M21-M23 继续冻结且不在本次发布声明中。实际状态统一见 [STATUS.md](../STATUS.md)。
 
 > **v0.10.1 已发布**：`v0.10.1` tag 指向 `227a6f0`，Release workflow run `52857119699` 成功，镜像/资产/Compose 冒烟与本地容器已验证；详见 [P0-1 验收](../p0-1-acceptance.md)。
 
-## 0.26 v0.12.0 发布：大 A+B 全格式在线预览、Web 能力闭环与大目录/续传增强（发布准备中）
+## 0.26 v0.12.0 发布：大 A+B 全格式在线预览、Web 能力闭环与大目录/续传增强（已发布）
 
-- **版本策略**：`v0.12.0`；**零新增数据库迁移**（保持 `0001`–`0028` 不可变）；AB-0–AB-5（PR #88–#93）已全部通过全量 CI 并保留 merge commit 合并；待 `release/v0.12.0` 合并、打 `v0.12.0` tag、Release workflow 与本地容器验收后回填。
+- **版本策略**：`v0.12.0`；**零新增数据库迁移**（保持 `0001`–`0028` 不可变）；AB-0–AB-5（PR #88–#93）与 release PR #94（merge `bd0b17e`，CI run `53254655967`）全部通过全量 CI 并保留 merge commit 合并；`v0.12.0` tag 指向 `bd0b17e`，Release workflow run `53255970541` 成功：CLI 三平台归档 + `SHA256SUMS`、`cloudfile`/`cloudfile-web:v0.12.0` 镜像、GitHub Release 4 assets、单实例 HTTP/HTTPS Compose 冒烟全部通过；本地容器已切换 `v0.12.0` 并验证 `/healthz` version 0.12.0、`/readyz` database/storage ok、Web 200、CLI `cloudfile-cli 0.12.0`、`db check` 19 项不变量 clean。
 - **后端增量 API（AB-1，PR #89 / `84aea91`）**：文件内容与公开分享内容端点新增 `?disposition=inline` 安全白名单（默认 `attachment`），强制 `X-Content-Type-Options: nosniff`，对 PDF 与纯文本附加 `Content-Security-Policy: sandbox`，HTML/SVG/JS/XML 等永远强制 `attachment`；公开分享支持单字节 `Range` `206` 且仅无 `Range` 或 `start == 0` 计次；新增只读 `GET /api/v1/admin/audit`（不写 `audit.exported`，排除 `webhook.created`/`webhook.deleted`）；OpenAPI/TS schema 已同步。
 - **全格式在线预览（AB-2，PR #90 / `da16df0`）**：支持图片、视频、音频、PDF、纯 React 安全 Markdown（禁 raw HTML、链接括号平衡与协议白名单）、代码与纯文本（1 MiB `Range` 截断提示、空文件保护、换行/复制、HTML/SVG 源码模式）；打通文件页、详情抽屉、搜索页、收藏页及公开分享页（单文件与目录）；回收站保持只读图片预览边界。
 - **文件请求中心与二维码（AB-3，PR #91 / `9e5da94`）**：新增 `/shares?tab=requests`（空间切换、状态筛选、进度条、MIME 摘要、目标目录跳转、确认撤销、页内选目录新建）；`FileRequestDialog` 增加 MIME 预设与自定义校验（留空省略字段，严禁提交 `[]`）；新增 `QrCodeDialog`（复用既有 `qrcode.react`，白底高对比度、复制链接、导出 PNG）并接入 `FileRequestDialog`、`PublicLinksManager` 与 `ShareDialog`。

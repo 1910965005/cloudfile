@@ -4,7 +4,7 @@
 | --- | --- |
 | 适用范围 | GitHub Release 产物、GHCR 镜像、`deploy/compose/` 生产 Compose 模板与 Caddy HTTPS overlay |
 | 相关文档 | [部署优化架构](deployment-optimization-architecture.md)、[运维手册](operations.md)、[Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md) |
-| 说明 | 当前生产支持发布：[`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1 上传控制面/数据面分离与安全/一致性修复，含迁移 `0028`；Release run `52857119699` 成功）；`v0.10.2` Web 交互/共享/回收站增强已发布（无新增迁移；tag `f53cff7`，Release run `53011779415` 成功）；`v0.10.3` CLI 路径/命令体验修复已发布（无 API/迁移变更；tag `52021f9`，Release run `53016782533` 成功）；`v0.11.4` Web 体验/回收站/公开资料增强已发布（无新增迁移；tag `2f36a95`，Release run `53144577097` 成功）；历史 [`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
+| 说明 | 当前生产支持发布：[`v0.12.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.12.0)（大 A+B 全格式在线预览与 Web 能力闭环，零新增迁移；tag `bd0b17e`，Release run `53255970541` 成功）；历史 `v0.11.4` Web 体验/回收站/公开资料增强（无新增迁移；tag `2f36a95`，Release run `53144577097` 成功）、`v0.10.3` CLI 路径/命令体验修复（无 API/迁移变更；tag `52021f9`，Release run `53016782533` 成功）、`v0.10.2` Web 交互/共享/回收站增强（无新增迁移；tag `f53cff7`，Release run `53011779415` 成功）、[`v0.10.1`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.1)（P0-1，含迁移 `0028`；Release run `52857119699` 成功）、[`v0.10.0`](https://github.com/1910965005/cloudfile/releases/tag/v0.10.0)、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 为历史版本。M21-M23 仍冻结；状态见 [STATUS.md](STATUS.md)。开发环境仍使用根目录 `compose.yaml` 的 `app` profile；生产环境使用 `deploy/compose/` 的 Compose 组，互不覆盖 |
 
 ## 1. 发布产物（统一 `vX.Y.Z` tag）
 
@@ -204,12 +204,12 @@ docker compose -f compose.yaml -f compose.caddy.yaml --env-file .env up -d
 
 更细的日常运维与故障处理见 [Wiki 部署指南](wiki/Deployment-Guide.md)、[运维 Runbook](wiki/Operations-Runbook.md)、[运维手册](operations.md) 与 [故障排查 FAQ](wiki/Troubleshooting-FAQ.md)。
 
-## 8. 当前部署基线（v0.12.0 发布准备中 / v0.11.4）与历史边界
+## 8. 当前部署基线（v0.12.0）与历史边界
 
 状态以 [STATUS.md](STATUS.md) 为准，本次发布验收见 [v0.12.0 验收](v0.12.0-acceptance.md)，上一版验收见 [v0.11.4 验收](v0.11.4-acceptance.md)，历史验收见 [v0.10.0 验收](v0.10-acceptance.md) 与 [v0.5.0 规划与设计](v0.5.0-planning.md)。
 
-- **当前发布准备版本**：`v0.12.0`（大 A+B：全格式在线预览 A1、安全 `inline`/公开 `Range`/只读审计 API、文件请求中心与二维码、`/admin/webhooks` 与 `/admin/audit`、`>100` 虚拟滚动与 IndexedDB 断点续传；**零新增数据库迁移**，A2 延后，不向主 `cloudfile` 镜像引入 `ffmpeg`/`poppler`，部署形态与 `v0.11.4` 一致；待打 tag 与 Release workflow 验收）。
-- **上一生产支持版本**：`v0.11.4`（Release run `53144577097` 成功）。历史 `v0.10.3`、`v0.10.2`、`v0.10.1`、`v0.10.0`、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
+- **当前生产支持版本**：`v0.12.0`（大 A+B：全格式在线预览 A1、安全 `inline`/公开 `Range`/只读审计 API、文件请求中心与二维码、`/admin/webhooks` 与 `/admin/audit`、`>100` 虚拟滚动与 IndexedDB 断点续传；**零新增数据库迁移**，A2 延后，不向主 `cloudfile` 镜像引入 `ffmpeg`/`poppler`，部署形态与 `v0.11.4` 一致；tag `bd0b17e`，Release run `53255970541` 成功）。
+- **历史生产版本**：`v0.11.4`（Release run `53144577097` 成功）、`v0.10.3`、`v0.10.2`、`v0.10.1`、`v0.10.0`、`v0.9.0`、`v0.8.1`、`v0.8.0`、`v0.7.0`、`v0.6.0`、`v0.5.13`、`v0.5.9`、`v0.5.2`、`v0.5.1`、`v0.4.0` 保留为历史版本；未创建 `v0.5.0` tag。
 - **v0.10.1 升级边界**：从 `v0.10.0` 应用 `0028` 增量迁移（上传 status/control token/lease 与预览 pack claim 字段；无数据回填）；升级前停止旧栈并备份 PostgreSQL/对象存储/TOTP 密钥，升级后运行 `cloudfile db check` / `cloudfile config check` 与冒烟；回滚通过备份 + `v0.10.0` 镜像，不支持新旧 schema 混跑。
 - **v0.6.0 历史边界（F2 起）**：`v0.6.0` 为停机/协调升级的破坏性 schema/API 版本，包含 F2 统一 node 模型 + F1 配置 schema + F0 数据安全网 + M18/M19/M20；下列 F2 迁移/API 边界说明保留为历史背景。
 - **F2 统一 node 模型（v0.6.0 起，破坏性升级）**：`0018`–`0020` 将 `file`/`folder` 双表及多态引用统一为单一 `node` 表；生产升级必须停止旧栈、使用 `scripts/backup-prod.sh` 备份数据库并独立备份对象存储/TOTP 密钥，再启动 `v0.6.0` 执行迁移并通过 `cloudfile db check`/`config check` 与冒烟；不支持旧二进制与新 schema 混跑；回滚恢复备份 + `v0.5.13` 镜像。详细预检/步骤见 [API 契约第 13 节](api-contract.md) 与 [数据库迁移规范](database-migrations.md)。

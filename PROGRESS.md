@@ -1,13 +1,13 @@
 # PROGRESS
 
-> 当前阶段：`v0.12.0` 大 A+B 发布准备中（AB-0–AB-5 已合并全绿，AB-6 待打 tag 与 Release 验收）；上一正式版本：`v0.11.4`
-> 版本状态：`v0.12.0` 准备发布（`release/v0.12.0`）；历史 `v0.11.4` 已发布（Release run `53144577097`，tag `2f36a95`）；`v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
+> 当前阶段：`v0.12.0` 大 A+B 已发布（AB-0–AB-6 全部完成并验收）；上一正式版本：`v0.11.4`
+> 版本状态：`v0.12.0` 已发布（Release run `53255970541`，tag `bd0b17e`）；历史 `v0.11.4` 已发布（Release run `53144577097`，tag `2f36a95`）；`v0.10.3` 已发布（Release run `53016782533`，tag `52021f9`）；`v0.10.2` 已发布（Release run `53011779415`，tag `f53cff7`）；`v0.10.1` 已发布（Release run `52857119699`，tag `227a6f0`）；`v0.10.0` 已发布（Release run `52671017757`）
 > v0.12 详细规范：[docs/v0.12-preview-web-closure-plan.md](docs/v0.12-preview-web-closure-plan.md) · 决策：[docs/decisions.md](docs/decisions.md)（AB-D1–AB-D8）
 > v0.10 详细规范：[docs/v0.10-kernel-cli-web-plan.md](docs/v0.10-kernel-cli-web-plan.md)
 > v0.10 决策：[docs/decisions.md](docs/decisions.md)（KD1–KD14）
 > 执行规则：本地只编辑文档/源码与格式化/静态检查；编译、测试、镜像构建全部在 GitHub Actions；每个 PR 独立分支/PR/merge commit，保留 merge commit，**全量 CI 绿灯后合并**；仅正式发布打 `vX.Y.Z` tag。
 
-## v0.12.0 大 A+B：全格式在线预览与 Web 能力闭环（发布准备中）
+## v0.12.0 大 A+B：全格式在线预览与 Web 能力闭环（已发布）
 
 **目标**：交付 A1 全格式在线预览（视频/音频/PDF/文本/Markdown/代码，含公开分享）与 B Web 能力闭环及性能优化（`/shares?tab=requests` 文件请求中心、复用 `qrcode.react` 二维码弹窗、`/admin/webhooks`、`/admin/audit`、大目录 `>100` 虚拟滚动、`upload-core` IndexedDB 断点续传持久化）。**零新增数据库迁移**（保持 `0001`–`0028`），A2（后端 `ffmpeg`/`poppler` 缩略图）延后，M21–M23 继续冻结。验收记录：[docs/v0.12.0-acceptance.md](docs/v0.12.0-acceptance.md)。
 
@@ -21,7 +21,7 @@
 | 3 | AB-3 文件请求中心与二维码 | `feat/v0.12-ab3-requests-and-qr` | [x] 已合并 | `/shares?tab=requests`、`FileRequestDialog` MIME 预设与 P0-6 校验、`QrCodeDialog`（复用 `qrcode.react`） | PR #91 / merge `9e5da94` / CI run `53243821479` |
 | 4 | AB-4 管理后台补全 | `feat/v0.12-ab4-admin-webhooks-audit` | [x] 已合并 | `/admin/webhooks`（CRUD/一次性 Secret/投递记录）与 `/admin/audit`（筛选/分页/展开/JSON·CSV 导出） | PR #92 / merge `b98db98` / CI run `53247974176` |
 | 5 | AB-5 虚拟滚动与 IndexedDB 续传 | `feat/v0.12-ab5-virtual-and-idb-resume` | [x] 已合并 | `upload-core` IndexedDB 续传（24h 清理 + 三级降级）与提示；`FilesPage` `>100` 条虚拟滚动 | PR #93 / merge `95ee093` / CI run `53251063410` |
-| 6 | AB-6 发布与验收回填 | `release/v0.12.0` + `docs/v0.12.0-release-backfill` | [ ] 发布中 | 版本统一 `0.12.0`、验收文档、tag 发布、本地 `compose.images.yaml` 容器验收、回填文档 | 待合并与回填 |
+| 6 | AB-6 发布与验收回填 | `release/v0.12.0` + `docs/v0.12.0-release-backfill` | [x] 已发布 | 版本统一 `0.12.0`、验收文档、tag 发布、本地 `compose.images.yaml` 容器验收、回填文档 | PR #94 / merge `bd0b17e` / CI run `53254655967` / tag `v0.12.0` / Release run `53255970541` |
 
 ### 分步清单
 
@@ -31,7 +31,7 @@
 - [x] **AB-3**：文件请求中心、MIME 预设与 `QrCodeDialog` + Vitest + 视觉回归通过（PR #91 / `9e5da94`）
 - [x] **AB-4**：`/admin/webhooks` 与 `/admin/audit` + Vitest（PR #92 / `b98db98`）
 - [x] **AB-5**：IndexedDB 续传持久化 + `>100` 虚拟滚动（`update-web-lockfile.yml` 同步 `@tanstack/react-virtual`）+ 2000 条渲染测试与视觉基线零漂移（PR #93 / `95ee093`）
-- [ ] **AB-6**：`v0.12.0` 正式发版、Release workflow 验证、本机容器验收与 backfill 回填
+- [x] **AB-6**：release PR #94（merge `bd0b17e`，CI run `53254655967`）全量 CI 全绿；tag `v0.12.0` 指向 `bd0b17e`；Release run `53255970541` 成功（三平台 CLI+`SHA256SUMS`、GHCR 镜像、GitHub Release 4 assets、HTTP/HTTPS Compose 冒烟）；本地容器已切换 `v0.12.0` 并验证 `/healthz` version 0.12.0、`/readyz` database/storage ok、Web 200、CLI `cloudfile-cli 0.12.0`、`db check` 19 项不变量 clean
 
 ## v0.11.4 Web 体验、回收站与公开资料（已发布）
 
