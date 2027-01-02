@@ -1,6 +1,6 @@
 [package]
 name = "cloudfile-store"
-version = "0.11.4"
+version = "0.12.0"
 edition = "2024"
 publish = false
 description = "Local state, cache and platform traits for the shared cloudfile client kernel"
